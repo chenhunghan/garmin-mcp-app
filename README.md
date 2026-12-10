@@ -85,6 +85,42 @@ When Garmin's sign-in expires you never need to reconnect: the app shows its sig
 
 </details>
 
+### Muse (web, iOS, Android): self-host (free)
+
+Run your own Run Coach on Cloudflare's free plan (no credit card) and
+add it to Muse. It works in Muse on the web, on your computer and on
+your phone. One Run Coach can serve your household: everyone signs in
+with their own Garmin account and sees only their own data.
+
+**1. Deploy your own Run Coach**
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
+
+1. Click **Deploy to Cloudflare**, sign in or sign up (Cloudflare, and GitHub for your copy of the code).
+2. When it asks for `OWNER_PASSPHRASE`, choose a password only you know.
+3. Open your Run Coach address when the deploy finishes — `https://run-coach.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
+
+**2. Paste this into Muse — just replace the URL:**
+
+```
+Install Run Coach. My Worker is https://run-coach.<you>.workers.dev
+Follow https://raw.githubusercontent.com/chenhunghan/garmin-mcp-app/main/docs/muse.md for the setup.
+```
+
+Muse reads the setup from that URL, sends you a secure connect link,
+and tests it with your daily briefing. Then ask “How am I today?”
+
+<details>
+<summary>Household, updates, and what Muse can and can't do</summary>
+
+- **Household:** open the **Owner page** (linked from your Worker page), choose **Invite someone**, and send them the message. They deploy nothing — they paste the same 2-line prompt into their own Muse with your Worker address, choose *I'm a household member*, enter the invite code, and sign in with their own Garmin account.
+- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update Run Coach** → Run workflow.
+- **Sign-in expired:** open your Worker address and sign in to Garmin again. Where Muse can't show the sign-in form, a tool answer will carry a one-time sign-in link (valid 10 minutes).
+- **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
+- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.
+
+</details>
+
 ## What you can do
 
 Ask Claude about your health, training, and fitness — it reads your Garmin data and shows interactive charts right in the conversation.

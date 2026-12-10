@@ -92,86 +92,34 @@ add it to Muse. It works in Muse on the web, on your computer and on
 your phone. One Run Coach can serve your household: everyone signs in
 with their own Garmin account and sees only their own data.
 
-**You need:** a Muse account, a free Cloudflare account, a GitHub
-account, and a Garmin Connect account. About 5 minutes, plus sign-ins.
-
 **1. Deploy your own Run Coach**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
 1. Click **Deploy to Cloudflare**, sign in or sign up (Cloudflare, and GitHub for your copy of the code).
 2. When it asks for `OWNER_PASSPHRASE`, choose a password only you know.
-3. When the deploy finishes, open your Run Coach address. It looks like this:
-   `https://run-coach.<you>.workers.dev`
-4. On that page, connect with your password and sign in to Garmin. This is the only place you ever type your Garmin password or your `OWNER_PASSPHRASE` — never paste either into Muse chat.
+3. Open your Run Coach address when the deploy finishes — `https://run-coach.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
 
-**2. Connect it in Muse — copy and paste this prompt into Muse:**
+**2. Paste this into Muse — just replace the URL:**
 
 ```
-Install Run Coach from chenhunghan/garmin-mcp-app.
-
-I have deployed my own copy to Cloudflare Workers. My Worker URL is:
-https://run-coach.<you>.workers.dev
-[replace <you> with your real Worker address]
-
-Walk me through connecting it in Muse, then test it:
-1. Connect it as a custom MCP server with OAuth:
-   - MCP endpoint: https://run-coach.<you>.workers.dev/mcp
-   - Resource: https://run-coach.<you>.workers.dev/mcp
-   - Authorize: https://run-coach.<you>.workers.dev/authorize
-   - Token: https://run-coach.<you>.workers.dev/token
-   - Registration: https://run-coach.<you>.workers.dev/register
-   - Provider slug: garmin (custom.garmin)
-   - Auth: OAuth 2.0 authorization code + PKCE, dynamic client
-     registration, token auth method: none, no scopes
-   - API host: run-coach.<you>.workers.dev
-2. Use the custom-connector setup flow. Save it as custom.garmin,
-   with a Streamable HTTP MCP client at the /mcp endpoint above.
-3. List tools, then allow-list the read tools first — get-daily-briefing,
-   get-training-context, get-training-readiness, get-training-status,
-   get-steps, get-heart-rates, get-sleep, get-stress, get-hrv,
-   get-body-battery, get-activities, get-vo2-max, get-race-predictions,
-   and the other get-* tools. Ask me before enabling any workout
-   write tools (create-workout, schedule-workout, and similar).
-4. Do NOT allow-list garmin-login, garmin-submit-mfa, or
-   garmin-get-login-key. On the Worker, Garmin sign-in happens on
-   the Worker's own /authorize page, not through Muse.
-5. Verify with a harmless read: garmin-check-auth, then
-   get-daily-briefing. Tell me what you found.
+Install Run Coach. My Worker is https://run-coach.<you>.workers.dev
+Follow https://raw.githubusercontent.com/chenhunghan/garmin-mcp-app/main/docs/muse.md for the setup.
 ```
 
-Muse will send you a secure connect link. Tap it, approve the
-connection, and sign in on your Worker page if it asks. Then ask Muse
-something like “How am I today?”
+Muse reads the setup from that URL, sends you a secure connect link,
+and tests it with your daily briefing. Then ask “How am I today?”
 
-**Your household:** open the **Owner page** (linked from your Worker
-page), choose **Invite someone** and send them the message. They deploy
-nothing — they paste the same prompt into their own Muse with your
-Worker address, choose *I'm a household member* on your Worker page,
-enter the invite code, and sign in with their own Garmin account.
-Later they connect with their Garmin sign-in alone. You can remove
-someone anytime, which deletes their sign-in and disconnects their apps.
+<details>
+<summary>Household, updates, and what Muse can and can't do</summary>
 
-**Updates install themselves:** your copy checks for a new release
-every Monday and Cloudflare redeploys it. The owner page shows your
-version. To update right away: GitHub → your copy → Actions →
-**Update Run Coach** → Run workflow.
+- **Household:** open the **Owner page** (linked from your Worker page), choose **Invite someone**, and send them the message. They deploy nothing — they paste the same 2-line prompt into their own Muse with your Worker address, choose *I'm a household member*, enter the invite code, and sign in with their own Garmin account.
+- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update Run Coach** → Run workflow.
+- **Sign-in expired:** open your Worker address and sign in to Garmin again. Where Muse can't show the sign-in form, a tool answer will carry a one-time sign-in link (valid 10 minutes).
+- **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
+- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.
 
-When Garmin's sign-in expires you never need to reconnect in Muse:
-open your Worker address, sign in to Garmin again, and Muse keeps
-working. Where Muse can't show the sign-in form, a tool answer will
-carry a one-time sign-in link (valid 10 minutes).
-
-**What you get in Muse, and what you don't:** Muse reads your Garmin
-data and coaches you from it — morning briefing, readiness, sleep,
-HRV, body battery, trends, training plans, and workout analysis.
-Muse does not render Run Coach's interactive charts. Those need an
-MCP Apps client such as Claude Desktop or VS Code. In Muse you get
-the numbers and the coaching in text.
-
-**Forgot the password:** Cloudflare dashboard → your Worker →
-Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps
-that are already connected keep working.
+</details>
 
 ## What you can do
 

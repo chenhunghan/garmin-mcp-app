@@ -60,6 +60,8 @@ Clients that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/
 
 Run your own garmin-mcp-app on Cloudflare's free plan (no credit card) and add it to Claude. It works in Claude on the web, on your computer and on your phone. One garmin-mcp-app can serve your household: everyone signs in with their own Garmin account and sees only their own data.
 
+Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys and auto-updates. Tick **Create private Git repository**.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
 1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates deploy automatically.
@@ -94,6 +96,8 @@ your phone. One garmin-mcp-app can serve your household: everyone signs in
 with their own Garmin account and sees only their own data.
 
 **1. Deploy your own garmin-mcp-app**
+
+Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys and auto-updates. Tick **Create private Git repository**.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 

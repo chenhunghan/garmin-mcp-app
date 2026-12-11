@@ -439,3 +439,32 @@ describe("activity leftovers / DST sleep", () => {
     expect(shaped.sleepLevels[0]?.end).toBe("2026-03-29T06:00:00.000Z");
   });
 });
+
+describe("DST transition days", () => {
+  const dstDay = {
+    startTimestampLocal: "2026-03-29T00:00:00.0",
+    startTimestampGMT: "2026-03-28T23:00:00.0",
+    endTimestampLocal: "2026-03-30T00:00:00.0",
+    endTimestampGMT: "2026-03-29T22:00:00.0",
+  };
+
+  it("keeps hourly heart rate in UTC when the offset changes", () => {
+    const shaped = shapeHeartRates({
+      ...dstDay,
+      calendarDate: "2026-03-29",
+      heartRateValues: [[Date.UTC(2026, 2, 29, 6, 30), 60]],
+    }) as { hourly: { start: string }[] };
+    expect(shaped.hourly[0]?.start).toBe("2026-03-29T06:00:00.000Z");
+  });
+
+  it("retains body battery timestamp pairs and the end offset", () => {
+    const [day] = shapeBodyBattery([{ date: "2026-03-29", charged: 10, drained: 5, ...dstDay }]) as Record<
+      string,
+      unknown
+    >[];
+    expect(day.startTimestampLocal).toBe(dstDay.startTimestampLocal);
+    expect(day.endTimestampGMT).toBe(dstDay.endTimestampGMT);
+    expect(day.utcOffsetMinutes).toBe(60);
+    expect(day.utcOffsetMinutesEnd).toBe(120);
+  });
+});

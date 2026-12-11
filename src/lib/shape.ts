@@ -428,7 +428,7 @@ export function shapeFloors(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   let ascended = 0;
   let descended = 0;
-  const periods: { start: unknown; ascended: number; descended: number }[] = [];
+  const periods: { startTimeGMT: unknown; ascended: number; descended: number }[] = [];
   if (Array.isArray(raw.floorValuesArray)) {
     for (const entry of raw.floorValuesArray) {
       if (!Array.isArray(entry) || entry.length < 4) continue;
@@ -437,7 +437,13 @@ export function shapeFloors(raw: unknown): unknown {
       const d = typeof desc === "number" ? desc : 0;
       ascended += a;
       descended += d;
-      if (a > 0 || d > 0) periods.push({ start, ascended: a, descended: d });
+      if (a > 0 || d > 0) {
+        // Column 0 is startTimeGMT but Garmin's strings carry no zone
+        // suffix; make the UTC explicit so nobody reads it as local time
+        const startTimeGMT =
+          typeof start === "string" && !/(Z|[+-]\d{2}:?\d{2})$/.test(start) ? `${start}Z` : start;
+        periods.push({ startTimeGMT, ascended: a, descended: d });
+      }
     }
   }
   return {
@@ -633,6 +639,8 @@ export function shapePersonalRecords(raw: unknown): unknown {
           "activityName",
           "activityType",
           "activityStartDateTimeLocalFormatted",
+          // Records with no activity (activityId 0) carry only this date
+          "prStartTimeLocalFormatted",
           "value",
           "prTypeLabelKey",
         ])

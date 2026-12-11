@@ -1,9 +1,9 @@
 ---
 name: garmin
-description: Run Coach — read the user's Garmin health and training data and show it in interactive views — daily briefing, performance trends, training week, activity splits and workouts.
+description: garmin-mcp-app — read the user's Garmin health and training data and show it in interactive views — daily briefing, performance trends, training week, activity splits and workouts.
 ---
 
-# Run Coach (Garmin data)
+# garmin-mcp-app (Garmin data)
 
 Prefer the tools that open a view, and let the view carry the numbers — answer with what they mean, not a list of values:
 

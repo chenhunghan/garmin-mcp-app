@@ -37,6 +37,12 @@ type ToolResult = {
  * today/latest. Clients that can't render the app get the text only
  * (`viewRouting`).
  */
+/**
+ * Note: results are NOT pruned here. Curated results (briefing, week,
+ * dashboard) use explicit nulls the app checks for, and app-only replay
+ * results carry GPS channels that rounding would destroy. Raw Garmin
+ * passthroughs prune/shape at their own call sites.
+ */
 export function authed(server: McpServer, deps: ServerDeps) {
   return async function withAuth(
     fn: () => Promise<unknown>,
@@ -58,7 +64,7 @@ export function authed(server: McpServer, deps: ServerDeps) {
       try {
         const data = await fn();
         return {
-          content: [{ type: "text", text: JSON.stringify(prune(data)) }],
+          content: [{ type: "text", text: JSON.stringify(data) }],
           ...structured,
         };
       } catch (err) {
@@ -67,7 +73,7 @@ export function authed(server: McpServer, deps: ServerDeps) {
           await deps.auth.waitForSignIn();
           const data = await fn();
           return {
-            content: [{ type: "text", text: JSON.stringify(prune(data)) }],
+            content: [{ type: "text", text: JSON.stringify(data) }],
             ...structured,
           };
         }
@@ -209,7 +215,10 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(() => getClient().getSteps(date, endDate), "steps", { date, endDate }),
+      withAuth(async () => prune(await getClient().getSteps(date, endDate)), "steps", {
+        date,
+        endDate,
+      }),
   );
 
   registerAppTool(
@@ -309,7 +318,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(() => getClient().getTrainingReadiness(date), "training", { date }),
+      withAuth(async () => prune(await getClient().getTrainingReadiness(date)), "training", {
+        date,
+      }),
   );
 
   registerAppTool(
@@ -322,7 +333,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       inputSchema: z.object(dateSchema),
       _meta: { ui: { resourceUri } },
     },
-    async ({ date }) => withAuth(() => getClient().getTrainingStatus(date), "training", { date }),
+    async ({ date }) =>
+      withAuth(async () => prune(await getClient().getTrainingStatus(date)), "training", { date }),
   );
 
   registerAppTool(
@@ -407,7 +419,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(() => getClient().getActivityHrZones(activityId), "hr-zones", { activityId }),
+      withAuth(async () => prune(await getClient().getActivityHrZones(activityId)), "hr-zones", {
+        activityId,
+      }),
   );
 
   // ── Fitness Benchmarks ──────────────────────────────
@@ -440,7 +454,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       inputSchema: z.object({}),
       _meta: { ui: { resourceUri } },
     },
-    async () => withAuth(() => getClient().getRacePredictions(), "race-predictions"),
+    async () =>
+      withAuth(async () => prune(await getClient().getRacePredictions()), "race-predictions"),
   );
 
   // ── Composite: Training Context ───────────────────────

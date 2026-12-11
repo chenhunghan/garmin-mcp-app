@@ -1,6 +1,6 @@
 import type { GeoFetchOptions } from "../deps.js";
 
-export const USER_AGENT = "RunCoach/1.0 (+https://github.com/chenhunghan/garmin-mcp-app)";
+export const USER_AGENT = "garmin-mcp-app/1.0 (+https://github.com/chenhunghan/garmin-mcp-app)";
 
 /** One request to a public map service, as both map caches send it. */
 export async function geoRequest(url: string, opts: GeoFetchOptions = {}): Promise<Uint8Array> {

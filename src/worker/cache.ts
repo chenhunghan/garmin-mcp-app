@@ -1,5 +1,5 @@
 /**
- * The Worker's stand-ins for the local disk caches (~/.cache/run-coach): the
+ * The Worker's stand-ins for the local disk caches (~/.cache/garmin-mcp-app): the
  * Cache API of the data center serving the request. Best-effort: on a
  * workers.dev hostname the Cache API stores nothing, so every call fetches.
  */
@@ -20,8 +20,8 @@ async function cached(
   maxAgeDays: number,
   load: () => Promise<Uint8Array>,
 ): Promise<Uint8Array> {
-  const req = new Request(`https://run-coach.cache/${key}`);
-  const cache = await caches.open("run-coach");
+  const req = new Request(`https://garmin-mcp-app.cache/${key}`);
+  const cache = await caches.open("garmin-mcp-app");
   const hit = await cache.match(req);
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const buf = await load();

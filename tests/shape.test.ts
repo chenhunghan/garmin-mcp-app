@@ -10,6 +10,8 @@ import {
   shapeCalendar,
   shapeChartData,
   shapeDevices,
+  shapeFloors,
+  shapePersonalRecords,
   shapeHeartRates,
   shapePrimaryDevice,
   shapeSplits,
@@ -232,5 +234,35 @@ describe("shapeSplits / shapePrimaryDevice", () => {
       deviceWeights: [{ displayName: "Watch", deviceId: 42, weight: 3, primaryWearableDevice: true }],
     });
     expect(shaped.RegisteredDevices).toEqual([{ deviceId: 42, productDisplayName: "Watch" }]);
+  });
+});
+
+describe("shapeFloors / shapePersonalRecords", () => {
+  it("marks floor period starts as UTC explicitly", () => {
+    const shaped = shapeFloors({
+      startTimestampLocal: "2026-12-11T00:00:00.0",
+      floorValuesArray: [
+        ["2026-12-10T22:00:00.0", "2026-12-10T22:15:00.0", 0, 0],
+        ["2026-12-11T06:00:00.0", "2026-12-11T06:15:00.0", 3, 1],
+      ],
+    }) as { floorsAscended: number; periods: unknown[] };
+    expect(shaped.floorsAscended).toBe(3);
+    expect(shaped.periods).toEqual([
+      { startTimeGMT: "2026-12-11T06:00:00.0Z", ascended: 3, descended: 1 },
+    ]);
+  });
+
+  it("keeps the PR-start date on records with no activity", () => {
+    const [r] = shapePersonalRecords([
+      {
+        typeId: 7,
+        activityId: 0,
+        value: 10000,
+        prStartTimeLocalFormatted: "2026-10-14T17:08:12.0",
+        prStartTimeGmtFormatted: "2026-10-14T14:08:12.0",
+      },
+    ]) as Record<string, unknown>[];
+    expect(r.prStartTimeLocalFormatted).toBe("2026-10-14T17:08:12.0");
+    expect(r).not.toHaveProperty("prStartTimeGmtFormatted");
   });
 });

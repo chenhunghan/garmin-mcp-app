@@ -426,6 +426,9 @@ export function shapeRespiration(raw: unknown): unknown {
 /** Floors: totals and the periods that actually had floors. */
 export function shapeFloors(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
+  // No readings is not zero floors: pass the raw shape through so the
+  // absence stays distinguishable from a day with no climbing
+  if (!Array.isArray(raw.floorValuesArray) || raw.floorValuesArray.length === 0) return prune(raw);
   let ascended = 0;
   let descended = 0;
   const periods: { startTimeGMT: unknown; ascended: number; descended: number }[] = [];

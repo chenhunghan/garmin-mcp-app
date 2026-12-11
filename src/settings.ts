@@ -1,5 +1,5 @@
 /**
- * User preferences kept next to the sign-in tokens (run-coach-settings.json).
+ * User preferences kept next to the sign-in tokens (garmin-mcp-app-settings.json).
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -13,7 +13,7 @@ function settingsPath() {
     /^~(?=$|\/)/,
     homedir(),
   );
-  return join(dir, "run-coach-settings.json");
+  return join(dir, "garmin-mcp-app-settings.json");
 }
 
 export async function readSettings(): Promise<Settings> {

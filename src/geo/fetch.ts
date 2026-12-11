@@ -1,5 +1,5 @@
 /**
- * HTTP for public map services, with a disk cache (~/.cache/run-coach) so an
+ * HTTP for public map services, with a disk cache (~/.cache/garmin-mcp-app) so an
  * area is fetched once: elevation tiles never change, OSM data is kept 30 days.
  */
 import { createHash } from "node:crypto";
@@ -10,7 +10,7 @@ import type { GeoFetchOptions } from "../deps.js";
 import { geoRequest } from "./request.js";
 
 function cacheDir() {
-  return process.env.RUN_COACH_CACHE ?? join(homedir(), ".cache", "run-coach");
+  return process.env.GARMIN_MCP_APP_CACHE ?? join(homedir(), ".cache", "garmin-mcp-app");
 }
 
 export async function cachedFetch(url: string, opts: GeoFetchOptions = {}): Promise<Uint8Array> {

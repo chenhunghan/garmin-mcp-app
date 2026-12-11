@@ -4,13 +4,13 @@
  *
  *   node scripts/assets/build.mjs [id-prefix …]
  *
- * 1. downloads each source once into ~/.cache/run-coach/asset-sources
+ * 1. downloads each source once into ~/.cache/garmin-mcp-app/asset-sources
  * 2. processes it (ImageMagick for images, Blender for models) into
  *    build/replay-assets/, file names carrying a hash of their content
  * 3. writes src/replay-assets.json (the manifest: files, checksums, licenses,
  *    and what the view needs to know, e.g. a texture's real-world size)
  * 4. installs the files where the server looks for them
- *    (~/.cache/run-coach/replay-assets), so a local build works without the
+ *    (~/.cache/garmin-mcp-app/replay-assets), so a local build works without the
  *    published pack
  *
  * Needs `magick` (ImageMagick 7), `cwebp`, `unzip`, and Blender for models
@@ -30,13 +30,13 @@ import { readRgbe, processSky } from "./sky.mjs";
 
 const execFile = promisify(execFileCb);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CACHE = process.env.RUN_COACH_CACHE ?? join(homedir(), ".cache", "run-coach");
+const CACHE = process.env.GARMIN_MCP_APP_CACHE ?? join(homedir(), ".cache", "garmin-mcp-app");
 const SRC_DIR = join(CACHE, "asset-sources");
 const OUT_DIR = join(ROOT, "build", "replay-assets");
 const INSTALL_DIR = join(CACHE, "replay-assets");
 const MANIFEST = join(ROOT, "src", "replay-assets.json");
 const BLENDER = process.env.BLENDER ?? "/Applications/Blender.app/Contents/MacOS/Blender";
-const UA = "RunCoach-assets/1.0 (+https://github.com/chenhunghan/garmin-mcp-app)";
+const UA = "garmin-mcp-app-assets/1.0 (+https://github.com/chenhunghan/garmin-mcp-app)";
 
 const run = async (cmd, args, opts = {}) => {
   try {

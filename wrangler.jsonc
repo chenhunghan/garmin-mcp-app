@@ -6,6 +6,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "garmin-mcp-app",
   "main": "src/worker/index.ts",
+  // Explicit: the Deploy to Cloudflare flow left workers.dev disabled in testing,
+  // which leaves the Worker with no public address. Don't rely on the default.
+  "workers_dev": true,
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // `npm run build` copies dist/app.html here

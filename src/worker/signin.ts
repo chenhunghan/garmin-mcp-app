@@ -28,7 +28,7 @@ export class WrongAccountError extends Error {
     readonly garminId: string,
     readonly tokens: Tokens,
   ) {
-    super("This Run Coach is linked to another Garmin account. Sign in with that account.");
+    super("This garmin-mcp-app is linked to another Garmin account. Sign in with that account.");
     this.name = "WrongAccountError";
   }
 }

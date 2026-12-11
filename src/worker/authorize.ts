@@ -1,6 +1,6 @@
 /**
  * The sign-in pages. `/authorize` connects an MCP client (Claude, ChatGPT).
- * The owner enters the Run Coach password, then signs in to Garmin (skipped
+ * The owner enters the garmin-mcp-app password, then signs in to Garmin (skipped
  * when their vault already has tokens). A household member signs in to Garmin,
  * with an invite code the first time: their Garmin account says who they are.
  * `/signin?t=…` (a one-time link) is the Garmin step alone, for when one
@@ -268,7 +268,7 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
   if (!tx.invite) {
     return {
       error:
-        "This Garmin account hasn't joined this Run Coach yet. Ask the person who runs it for an invite code, then connect again and enter it.",
+        "This Garmin account hasn't joined this garmin-mcp-app yet. Ask the person who runs it for an invite code, then connect again and enter it.",
     };
   }
   if (!(await site.findInvite(tx.invite))) {
@@ -276,14 +276,14 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
   }
   const added = await site.addMember(signedIn.garminId, signedIn.name);
   if (!added) {
-    return { error: `This Run Coach already has ${LIMITS.maxMembers} household members.` };
+    return { error: `This garmin-mcp-app already has ${LIMITS.maxMembers} household members.` };
   }
   await site.consumeInvite(tx.invite);
   return keepIn(added.id);
 }
 
 function memberAccountError(name: string | undefined): string {
-  return `This Garmin account belongs to ${name ? shortName(name) : "a household member"} on this Run Coach. Sign in with the owner's Garmin account.`;
+  return `This Garmin account belongs to ${name ? shortName(name) : "a household member"} on this garmin-mcp-app. Sign in with the owner's Garmin account.`;
 }
 
 /** Names go into plain-text messages that pages escape; keep them short. */
@@ -331,7 +331,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   const err = error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : "";
   const c = tx.kind === "authorize" ? tx.client : undefined;
   const who = c
-    ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to use Run Coach. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
+    ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to use garmin-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
         c.known
           ? ""
           : `<p class="error" role="alert">${escapeHtml(c.host)} isn't Claude or ChatGPT. Continue only if you're connecting an app there yourself: whoever runs it gets access to your Garmin data.</p>`
@@ -342,10 +342,10 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   let title: string;
   let fields: string;
   if (tx.stage === "passphrase") {
-    title = "Connect to Run Coach";
-    fields = `<label for="passphrase">Run Coach password</label>
+    title = "Connect to garmin-mcp-app";
+    fields = `<label for="passphrase">garmin-mcp-app password</label>
 <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
-<p class="muted">The password chosen when this Run Coach was set up.</p>
+<p class="muted">The password chosen when this garmin-mcp-app was set up.</p>
 <button type="submit">Continue</button>
 </form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="member">
 <button type="submit" class="secondary">I'm a household member</button>`;
@@ -356,13 +356,13 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <p class="muted">First time? Enter the code you were sent. Already joined? Leave it empty and continue: your Garmin sign-in is enough.</p>
 <button type="submit">Continue</button>
 </form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="owner">
-<button type="submit" class="secondary">I run this Run Coach</button>`;
+<button type="submit" class="secondary">I run this garmin-mcp-app</button>`;
   } else if (tx.stage === "garmin") {
     title = "Sign in to Garmin Connect";
     const joining = tx.invite
       ? `<p class="muted">Invite ${escapeHtml(formatInviteCode(tx.invite))} accepted. Sign in with your own Garmin account.</p>`
       : "";
-    fields = `${joining}<p class="muted">Your password goes to Garmin only, once. Run Coach keeps the sign-in Garmin returns, encrypted.</p>
+    fields = `${joining}<p class="muted">Your password goes to Garmin only, once. garmin-mcp-app keeps the sign-in Garmin returns, encrypted.</p>
 <label for="email">Garmin email</label>
 <input id="email" name="email" type="email" autocomplete="username" required autofocus>
 <label for="password">Garmin password</label>
@@ -370,7 +370,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <button type="submit">Sign in</button>`;
   } else if (tx.stage === "switch") {
     title = "Another Garmin account";
-    fields = `<p>This Run Coach is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
+    fields = `<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
 <button type="submit" name="switch" value="yes">Switch to this account</button>
 <button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`;
   } else {

@@ -11,6 +11,8 @@ import {
   shapeChartData,
   shapeDevices,
   shapeHeartRates,
+  shapePrimaryDevice,
+  shapeSplits,
   shapeSleep,
   shapeStress,
 } from "../src/lib/shape.ts";
@@ -197,5 +199,38 @@ describe("shapeCalendar / shapeDevices", () => {
       primary: true,
       currentFirmwareVersion: "17.22",
     });
+  });
+});
+
+describe("shapeSplits / shapePrimaryDevice", () => {
+  it("keeps lap intensityType for phase labels", () => {
+    const shaped = shapeSplits({
+      activityId: 1,
+      lapDTOs: [{ lapIndex: 1, intensityType: "WARMUP", distance: 1000, startLatitude: 60.1 }],
+      eventDTOs: [{ sectionTypeDTO: { key: "timerTrigger" } }],
+    }) as { lapDTOs: Record<string, unknown>[] };
+    expect(shaped.lapDTOs[0]).toEqual({ lapIndex: 1, intensityType: "WARMUP", distance: 1000 });
+    expect(shaped).not.toHaveProperty("eventDTOs");
+  });
+
+  it("keeps primary-device wrapper metadata, shapes registered devices", () => {
+    const shaped = shapePrimaryDevice({
+      PrimaryTrainingDevice: { deviceId: 42 },
+      WearableDevices: {
+        wearableDeviceCount: 1,
+        deviceWeights: [
+          { displayName: "Watch", deviceId: 42, weight: 3, primaryWearableDevice: true, imageUrl: "x" },
+        ],
+      },
+      RegisteredDevices: [
+        { deviceId: 42, productDisplayName: "Watch", capabilities: ["X"], serialNumber: "S" },
+      ],
+    }) as Record<string, unknown>;
+    expect(shaped.PrimaryTrainingDevice).toEqual({ deviceId: 42 });
+    expect(shaped.WearableDevices).toEqual({
+      wearableDeviceCount: 1,
+      deviceWeights: [{ displayName: "Watch", deviceId: 42, weight: 3, primaryWearableDevice: true }],
+    });
+    expect(shaped.RegisteredDevices).toEqual([{ deviceId: 42, productDisplayName: "Watch" }]);
   });
 });

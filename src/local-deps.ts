@@ -1,6 +1,6 @@
 /**
  * The stdio server's dependencies: tokens and settings in ~/.garminconnect
- * (or GARMIN_TOKEN_PATH), caches in ~/.cache/run-coach, sign-in through the
+ * (or GARMIN_TOKEN_PATH), caches in ~/.cache/garmin-mcp-app, sign-in through the
  * app with a key held in memory.
  */
 import { readFile } from "node:fs/promises";

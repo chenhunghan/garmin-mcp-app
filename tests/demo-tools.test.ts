@@ -221,7 +221,7 @@ describe("ChatGPT (openai/mcp-extensions) metadata", () => {
   });
 
   it("the UI is self-contained and declares its display modes", async () => {
-    const { contents } = await client.readResource({ uri: "ui://garmin-mcp/app.html" });
+    const { contents } = await client.readResource({ uri: "ui://garmin-mcp-app/app.html" });
     const meta = contents[0]!._meta as Record<string, Record<string, unknown>>;
     expect(meta["openai/ui"]).toEqual({ availableDisplayModes: ["inline", "fullscreen"] });
     expect(meta.ui).toEqual({ csp: { resourceDomains: [], connectDomains: [] } });

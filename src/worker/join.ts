@@ -34,13 +34,13 @@ export async function joinPage(request: Request, env: Env): Promise<Response> {
   const owner = await vault.getName();
   const inviter = owner ? escapeHtml(owner) : "Someone";
   return page({
-    title: "Join Run Coach",
-    body: `<h1>${inviter} invited you to Run Coach</h1>
+    title: "Join garmin-mcp-app",
+    body: `<h1>${inviter} invited you to garmin-mcp-app</h1>
 <p>Ask Claude about your runs, sleep and recovery, with charts from <strong>your own</strong> Garmin data.</p>
 ${connectSteps(`${url.origin}/mcp`, invite.code)}
 ${chatGptSteps(`${url.origin}/mcp`)}
 <h2>Your privacy</h2>
-<p class="muted">You sign in with your own Garmin account and only you see your data in your chats. Your Garmin sign-in is stored encrypted on a server that ${inviter === "Someone" ? "the person who invited you" : inviter} runs in their own Cloudflare account, so join only if you trust them. To leave, remove Run Coach from Claude's connectors and ask them to remove you, which deletes your sign-in. ${DISCLAIMER}</p>`,
+<p class="muted">You sign in with your own Garmin account and only you see your data in your chats. Your Garmin sign-in is stored encrypted on a server that ${inviter === "Someone" ? "the person who invited you" : inviter} runs in their own Cloudflare account, so join only if you trust them. To leave, remove garmin-mcp-app from Claude's connectors and ask them to remove you, which deletes your sign-in. ${DISCLAIMER}</p>`,
     script: await copyScript(),
   });
 }

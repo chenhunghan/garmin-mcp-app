@@ -3,6 +3,22 @@ import { z, type ZodRawShape } from "zod";
 import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
+import {
+  prune,
+  shapeActivities,
+  shapeActivityTypes,
+  shapeCalendar,
+  shapeChartData,
+  shapeDailySummary,
+  shapeDevices,
+  shapeFloors,
+  shapeGear,
+  shapePersonalRecords,
+  shapePrimaryDevice,
+  shapeRespiration,
+  shapeTypedSplits,
+  shapeUserSettings,
+} from "../lib/shape.js";
 
 /**
  * Data-only tools (no UI). They can't show the sign-in form, so when the user
@@ -31,7 +47,7 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
   }
   try {
     const data = await fn(client);
-    return { content: [{ type: "text" as const, text: JSON.stringify(data ?? null) }] };
+    return { content: [{ type: "text" as const, text: JSON.stringify(prune(data ?? null)) }] };
   } catch (err) {
     // Saved tokens that Garmin no longer accepts: same advice as not being signed in
     if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
@@ -65,14 +81,14 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     "Get Daily Summary",
     "Daily totals: steps, calories, distance, floors, intensity minutes, stress and body battery for a date",
     { date },
-    (c, a) => c.getUserSummary(a.date),
+    async (c, a) => shapeDailySummary(await c.getUserSummary(a.date)),
   );
   tool(
     "get-respiration",
     "Get Respiration",
-    "Breathing rate (breaths/min) through the day and during sleep for a date",
+    "Breathing rate (breaths/min): waking/sleep averages and hourly shape for a date",
     { date },
-    (c, a) => c.getRespiration(a.date),
+    async (c, a) => shapeRespiration(await c.getRespiration(a.date)),
   );
   tool(
     "get-spo2",
@@ -91,9 +107,9 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-floors",
     "Get Floors",
-    "Floors climbed and descended through the day for a date",
+    "Floors climbed and descended for a date: totals and the periods that had floors",
     { date },
-    (c, a) => c.getFloors(a.date),
+    async (c, a) => shapeFloors(await c.getFloors(a.date)),
   );
   tool(
     "get-resting-heart-rate",
@@ -210,7 +226,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     "Get Personal Records",
     "Personal records (fastest 1K/5K/10K, longest run, etc.)",
     {},
-    (c) => c.getPersonalRecords(),
+    async (c) => shapePersonalRecords(await c.getPersonalRecords()),
   );
   tool(
     "get-progress-summary",
@@ -236,14 +252,17 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
       start: z.number().int().optional(),
       limit: z.number().int().max(100).optional(),
     },
-    (c, a) => c.getActivitiesByDate(a.startDate, a.endDate, a.activityType, a.start, a.limit),
+    async (c, a) =>
+      shapeActivities(
+        await c.getActivitiesByDate(a.startDate, a.endDate, a.activityType, a.start, a.limit),
+      ),
   );
   tool(
     "get-activity-typed-splits",
     "Get Activity Typed Splits",
     "Run/walk/rest splits of an activity",
     { activityId },
-    (c, a) => c.getActivityTypedSplits(a.activityId),
+    async (c, a) => shapeTypedSplits(await c.getActivityTypedSplits(a.activityId)),
   );
   tool(
     "get-activity-weather",
@@ -262,7 +281,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-activity-chart-data",
     "Get Activity Chart Data",
-    "Time series (HR, pace, cadence, elevation...) of an activity, downsampled",
+    "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled",
     {
       activityId,
       maxPoints: z
@@ -273,7 +292,8 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
         .optional()
         .describe("Max samples (default 200)"),
     },
-    (c, a) => c.getActivityChartDetails(a.activityId, a.maxPoints ?? 200),
+    async (c, a) =>
+      shapeChartData(await c.getActivityChartDetails(a.activityId, a.maxPoints ?? 200)),
   );
   tool(
     "get-activity-gear",
@@ -282,8 +302,8 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     { activityId },
     (c, a) => c.getActivityGear(a.activityId),
   );
-  tool("get-activity-types", "Get Activity Types", "All Garmin activity type keys", {}, (c) =>
-    c.getActivityTypes(),
+  tool("get-activity-types", "Get Activity Types", "All Garmin activity type keys", {}, async (c) =>
+    shapeActivityTypes(await c.getActivityTypes()),
   );
 
   // ── Devices, gear, plans ──
@@ -293,20 +313,24 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     "Get User Settings",
     "User settings: units, sleep schedule, physiological data (age, weight, height, HR zones, lactate threshold)",
     {},
-    (c) => c.getUserSettings(),
+    async (c) => shapeUserSettings(await c.getUserSettings()),
   );
-  tool("get-devices", "Get Devices", "Registered Garmin devices", {}, (c) => c.getDevices());
+  tool("get-devices", "Get Devices", "Registered Garmin devices", {}, async (c) =>
+    shapeDevices(await c.getDevices()),
+  );
   tool(
     "get-primary-training-device",
     "Get Primary Training Device",
     "Device used as the source of training status and metrics",
     {},
-    (c) => c.getPrimaryTrainingDevice(),
+    async (c) => shapePrimaryDevice(await c.getPrimaryTrainingDevice()),
   );
   tool("get-last-used-device", "Get Last Used Device", "Most recently synced device", {}, (c) =>
     c.getDeviceLastUsed(),
   );
-  tool("get-gear", "Get Gear", "All gear (shoes, bikes) with usage", {}, (c) => c.getGear());
+  tool("get-gear", "Get Gear", "All gear (shoes, bikes) with usage", {}, async (c) =>
+    shapeGear(await c.getGear()),
+  );
   tool(
     "get-goals",
     "Get Goals",
@@ -322,6 +346,6 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     "Get Calendar",
     "Calendar for a month: scheduled workouts, activities and events",
     { year: z.number().int(), month: z.number().int().min(1).max(12).describe("Month, 1-12") },
-    (c, a) => c.getCalendar(a.year, a.month),
+    async (c, a) => shapeCalendar(await c.getCalendar(a.year, a.month)),
   );
 }

@@ -10,6 +10,19 @@ import {
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
 import { readinessMetric, trainingStatusSummary } from "../briefing-model.js";
 import { viewRouting } from "./view.js";
+import {
+  prune,
+  shapeActivities,
+  shapeActivity,
+  shapeActivityDetails,
+  shapeBodyBattery,
+  shapeHeartRates,
+  shapeHrv,
+  shapeSleep,
+  shapeSplits,
+  shapeStress,
+  shapeVo2Max,
+} from "../lib/shape.js";
 
 type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -23,6 +36,12 @@ type ToolResult = {
  * shows what was asked for (a specific date or activity) rather than
  * today/latest. Clients that can't render the app get the text only
  * (`viewRouting`).
+ */
+/**
+ * Note: results are NOT pruned here. Curated results (briefing, week,
+ * dashboard) use explicit nulls the app checks for, and app-only replay
+ * results carry GPS channels that rounding would destroy. Raw Garmin
+ * passthroughs prune/shape at their own call sites.
  */
 export function authed(server: McpServer, deps: ServerDeps) {
   return async function withAuth(
@@ -196,7 +215,10 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(() => getClient().getSteps(date, endDate), "steps", { date, endDate }),
+      withAuth(async () => prune(await getClient().getSteps(date, endDate)), "steps", {
+        date,
+        endDate,
+      }),
   );
 
   registerAppTool(
@@ -210,10 +232,15 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(() => perDay((d) => getClient().getHeartRates(d), date, endDate), "heart-rate", {
-        date,
-        endDate,
-      }),
+      withAuth(
+        () =>
+          perDay(async (d) => shapeHeartRates(await getClient().getHeartRates(d)), date, endDate),
+        "heart-rate",
+        {
+          date,
+          endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -227,10 +254,14 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(() => perDay((d) => getClient().getSleepData(d), date, endDate), "sleep", {
-        date,
-        endDate,
-      }),
+      withAuth(
+        () => perDay(async (d) => shapeSleep(await getClient().getSleepData(d)), date, endDate),
+        "sleep",
+        {
+          date,
+          endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -244,10 +275,14 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(() => perDay((d) => getClient().getStressData(d), date, endDate), "stress", {
-        date,
-        endDate,
-      }),
+      withAuth(
+        () => perDay(async (d) => shapeStress(await getClient().getStressData(d)), date, endDate),
+        "stress",
+        {
+          date,
+          endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -263,7 +298,11 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ start, limit }) =>
-      withAuth(() => getClient().getActivities(start ?? 0, limit ?? 20), "activities", { limit }),
+      withAuth(
+        async () => shapeActivities(await getClient().getActivities(start ?? 0, limit ?? 20)),
+        "activities",
+        { limit },
+      ),
   );
 
   // ── Recovery & Readiness ─────────────────────────────
@@ -279,7 +318,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(() => getClient().getTrainingReadiness(date), "training", { date }),
+      withAuth(async () => prune(await getClient().getTrainingReadiness(date)), "training", {
+        date,
+      }),
   );
 
   registerAppTool(
@@ -292,7 +333,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       inputSchema: z.object(dateSchema),
       _meta: { ui: { resourceUri } },
     },
-    async ({ date }) => withAuth(() => getClient().getTrainingStatus(date), "training", { date }),
+    async ({ date }) =>
+      withAuth(async () => prune(await getClient().getTrainingStatus(date)), "training", { date }),
   );
 
   registerAppTool(
@@ -306,7 +348,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ startDate, endDate }) =>
-      withAuth(() => getClient().getHrvData(startDate, endDate), "training", { date: endDate }),
+      withAuth(async () => shapeHrv(await getClient().getHrvData(startDate, endDate)), "training", {
+        date: endDate,
+      }),
   );
 
   registerAppTool(
@@ -319,9 +363,13 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ startDate, endDate }) =>
-      withAuth(() => getClient().getBodyBattery(startDate, endDate), "heart-rate", {
-        date: endDate,
-      }),
+      withAuth(
+        async () => shapeBodyBattery(await getClient().getBodyBattery(startDate, endDate)),
+        "heart-rate",
+        {
+          date: endDate,
+        },
+      ),
   );
 
   // ── Activity Deep Dive ──────────────────────────────
@@ -336,7 +384,11 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(() => getClient().getActivityDetails(activityId), "splits", { activityId }),
+      withAuth(
+        async () => shapeActivityDetails(await getClient().getActivityDetails(activityId)),
+        "splits",
+        { activityId },
+      ),
   );
 
   registerAppTool(
@@ -350,7 +402,11 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(() => splitsWithKmFallback(getClient(), activityId), "splits", { activityId }),
+      withAuth(
+        async () => shapeSplits(await splitsWithKmFallback(getClient(), activityId)),
+        "splits",
+        { activityId },
+      ),
   );
 
   registerAppTool(
@@ -363,7 +419,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(() => getClient().getActivityHrZones(activityId), "hr-zones", { activityId }),
+      withAuth(async () => prune(await getClient().getActivityHrZones(activityId)), "hr-zones", {
+        activityId,
+      }),
   );
 
   // ── Fitness Benchmarks ──────────────────────────────
@@ -378,9 +436,13 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ startDate, endDate }) =>
-      withAuth(() => getClient().getVo2Max(startDate, endDate), "race-predictions", {
-        date: endDate,
-      }),
+      withAuth(
+        async () => shapeVo2Max(await getClient().getVo2Max(startDate, endDate)),
+        "race-predictions",
+        {
+          date: endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -392,7 +454,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       inputSchema: z.object({}),
       _meta: { ui: { resourceUri } },
     },
-    async () => withAuth(() => getClient().getRacePredictions(), "race-predictions"),
+    async () =>
+      withAuth(async () => prune(await getClient().getRacePredictions()), "race-predictions"),
   );
 
   // ── Composite: Training Context ───────────────────────
@@ -483,16 +546,16 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
           };
 
           return {
-            recentRuns,
+            recentRuns: recentRuns.map(shapeActivity),
             daysSinceLastRun,
             weeklyVolume,
-            sleep: val(sleepResult),
-            hrv: val(hrvResult),
+            sleep: shapeSleep(val(sleepResult)),
+            hrv: shapeHrv(val(hrvResult)),
             // Garmin returns readiness as a list of readings and training status
             // nested per device; hand both over parsed (same logic as the briefing)
             trainingReadiness: readinessForContext(val(readinessResult), date),
-            bodyBattery: val(batteryResult),
-            vo2Max: val(vo2Result),
+            bodyBattery: shapeBodyBattery(val(batteryResult)),
+            vo2Max: shapeVo2Max(val(vo2Result)),
             trainingStatus: statusForContext(val(statusResult)),
           };
         },

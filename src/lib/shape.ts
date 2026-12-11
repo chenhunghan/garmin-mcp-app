@@ -82,6 +82,25 @@ function utcOffsetMinutes(raw: Rec): number | null {
   return Math.round((local - gmt) / 60_000);
 }
 
+/** UTC offset at the end of the payload window, when Garmin pairs it. */
+function endOffsetMinutes(raw: Rec): number | null {
+  const local = parseGarminTime(raw.endTimestampLocal);
+  const gmt = parseGarminTime(raw.endTimestampGMT);
+  if (local === null || gmt === null) return null;
+  return Math.round((local - gmt) / 60_000);
+}
+
+/**
+ * True when the offset changes inside the window (a daylight-saving
+ * transition day). One fixed offset would mislabel part of the day, so
+ * shaped timestamps stay in UTC (explicit Z) on those days.
+ */
+function offsetChanges(raw: Rec): boolean {
+  const start = utcOffsetMinutes(raw);
+  const end = endOffsetMinutes(raw);
+  return start !== null && end !== null && start !== end;
+}
+
 /** Epoch ms → local wall-clock ISO string at the given offset. */
 function localIso(ts: number, offsetMinutes: number | null): string {
   return new Date(ts + (offsetMinutes ?? 0) * 60_000).toISOString().slice(0, 19);
@@ -305,9 +324,10 @@ export function shapeChartData(raw: unknown): unknown {
 function hourly(
   values: unknown,
   offsetMinutes: number | null,
+  utc = false,
 ): { start: string; avg: number; min: number; max: number }[] {
   if (!Array.isArray(values)) return [];
-  const shift = (offsetMinutes ?? 0) * 60_000;
+  const shift = utc ? 0 : (offsetMinutes ?? 0) * 60_000;
   const buckets = new Map<number, number[]>();
   for (const entry of values) {
     if (!Array.isArray(entry) || entry.length < 2) continue;
@@ -321,7 +341,7 @@ function hourly(
   return [...buckets.entries()]
     .sort(([a], [b]) => a - b)
     .map(([hour, vs]) => ({
-      start: localIso(hour, offsetMinutes),
+      start: utc ? new Date(hour).toISOString() : localIso(hour, offsetMinutes),
       avg: round3(vs.reduce((s, v) => s + v, 0) / vs.length),
       min: Math.min(...vs),
       max: Math.max(...vs),
@@ -439,7 +459,7 @@ export function shapeHeartRates(raw: unknown): unknown {
       "maxHeartRate",
     ]),
     ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
-    hourly: hourly(raw.heartRateValues, offset),
+    hourly: hourly(raw.heartRateValues, offset, offsetChanges(raw)),
   };
 }
 
@@ -467,7 +487,8 @@ export function shapeStress(raw: unknown): unknown {
     .sort(([a], [b]) => a - b)
     .map(([ts, vs]) => [ts, Math.round(vs.reduce((s, v) => s + v, 0) / vs.length)]);
   const offset = utcOffsetMinutes(raw);
-  const shift = (offset ?? 0) * 60_000;
+  const dst = offsetChanges(raw);
+  const shift = dst ? 0 : (offset ?? 0) * 60_000;
   const bbHourly = new Map<number, number[]>();
   if (Array.isArray(raw.bodyBatteryValuesArray)) {
     for (const entry of raw.bodyBatteryValuesArray) {
@@ -483,12 +504,13 @@ export function shapeStress(raw: unknown): unknown {
   return {
     ...pick(raw, ["calendarDate", "avgStressLevel", "maxStressLevel"]),
     ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
+    ...(dst ? { utcOffsetMinutesEnd: endOffsetMinutes(raw) } : {}),
     // Epoch ms, as the chart plots it; utcOffsetMinutes anchors it locally
     stressValuesArray,
     bodyBatteryHourly: [...bbHourly.entries()]
       .sort(([a], [b]) => a - b)
       .map(([ts, levels]) => ({
-        start: localIso(ts, offset),
+        start: dst ? new Date(ts).toISOString() : localIso(ts, offset),
         level: levels[levels.length - 1],
         min: Math.min(...levels),
         max: Math.max(...levels),
@@ -525,13 +547,18 @@ export function shapeRespiration(raw: unknown): unknown {
     out.hourly = raw.respirationAveragesValuesArray
       .filter((e): e is unknown[] => Array.isArray(e) && e.length >= 4)
       .map(([ts, avg, high, low]) => ({
-        start: typeof ts === "number" ? localIso(ts, offset) : ts,
+        start:
+          typeof ts === "number"
+            ? offsetChanges(raw)
+              ? new Date(ts).toISOString()
+              : localIso(ts, offset)
+            : ts,
         avg: typeof avg === "number" ? round3(avg) : avg,
         min: low,
         max: high,
       }));
   } else {
-    out.hourly = hourly(raw.respirationValuesArray, offset);
+    out.hourly = hourly(raw.respirationValuesArray, offset, offsetChanges(raw));
   }
   return out;
 }
@@ -559,7 +586,12 @@ export function shapeFloors(raw: unknown): unknown {
         // local wall-clock convention the other shaped tools use
         const ts = parseGarminTime(start);
         periods.push({
-          start: ts !== null ? localIso(ts, offset) : start,
+          start:
+            ts !== null
+              ? offsetChanges(raw)
+                ? new Date(ts).toISOString()
+                : localIso(ts, offset)
+              : start,
           ascended: a,
           descended: d,
         });
@@ -582,9 +614,20 @@ export function shapeBodyBattery(raw: unknown): unknown {
     if (!isRec(day)) return prune(day);
     const offset = utcOffsetMinutes(day);
     return {
-      ...pick(day, ["date", "charged", "drained", "bodyBatteryValuesArray"]),
-      // The readings are epoch ms; the offset anchors them in local time
+      ...pick(day, [
+        "date",
+        "charged",
+        "drained",
+        "bodyBatteryValuesArray",
+        // Local/GMT pairs anchor the epoch-ms readings, including on
+        // daylight-saving transition days where the offset changes
+        "startTimestampLocal",
+        "startTimestampGMT",
+        "endTimestampLocal",
+        "endTimestampGMT",
+      ]),
       ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
+      ...(offsetChanges(day) ? { utcOffsetMinutesEnd: endOffsetMinutes(day) } : {}),
     };
   });
 }

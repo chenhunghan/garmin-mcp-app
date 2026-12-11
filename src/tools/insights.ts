@@ -311,7 +311,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-user-settings",
     "Get User Settings",
-    "User settings: units, sleep schedule, physiological data (age, weight, height, HR zones, lactate threshold)",
+    "User settings: units, sleep schedule, physiological data (age, weight, height, VO2 max, lactate threshold)",
     {},
     async (c) => shapeUserSettings(await c.getUserSettings()),
   );

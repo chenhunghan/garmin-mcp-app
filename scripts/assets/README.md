@@ -2,18 +2,18 @@
 
 Scanned materials, sky photos, models and running motion for the 3D run replay. Not
 bundled into `dist/app.html`: the MCP server serves each file to the view through the
-app-only `garmin-get-replay-asset` tool, from `~/.cache/run-coach/replay-assets`
-(`RUN_COACH_CACHE`), downloading a missing file once from this repo's GitHub release
+app-only `garmin-get-replay-asset` tool, from `~/.cache/garmin-mcp-app/replay-assets`
+(`GARMIN_MCP_APP_CACHE`), downloading a missing file once from this repo's GitHub release
 `replay-assets-v<version>` and checking it against `src/replay-assets.json` (SHA-256).
 Everything has a generated fallback, so a missing file only means the plainer look.
-`RUN_COACH_ASSETS=off` stops downloads; `RUN_COACH_ASSETS_URL` points elsewhere.
+`GARMIN_MCP_APP_ASSETS=off` stops downloads; `GARMIN_MCP_APP_ASSETS_URL` points elsewhere.
 
 ```bash
 npm run assets:build              # all, or: node scripts/assets/build.mjs ground. sky.
 npm run assets:publish            # upload new files to the release (asks gh; --dry-run)
 ```
 
-`build.mjs` downloads each source once (`~/.cache/run-coach/asset-sources`), processes
+`build.mjs` downloads each source once (`~/.cache/garmin-mcp-app/asset-sources`), processes
 it into `build/replay-assets/` (names carry a hash of the content), rewrites the
 manifest, and installs the files into the local cache, so a local build works before
 anything is published. Needs ImageMagick 7 (`magick`), `unzip` and Blender

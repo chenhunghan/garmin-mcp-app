@@ -48,65 +48,102 @@ function pick(obj: Rec, keys: string[]): Rec {
 const typeKey = (v: unknown): string | undefined =>
   isRec(v) && typeof v.typeKey === "string" ? v.typeKey : undefined;
 
+/**
+ * Deny-list shaping: drop named noise, keep everything else. Allow-lists
+ * silently lose fields for sports/watches the fixtures don't cover; a
+ * deny-list degrades to "slightly bigger" when Garmin adds a field.
+ */
+function omit(obj: Rec, drop: Set<string>): Rec {
+  const out: Rec = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (drop.has(k) || v === null || v === undefined) continue;
+    out[k] = prune(v);
+  }
+  return out;
+}
+
+// ── Time zones ────────────────────────────────────────────────────────────
+// Convention: shaped timestamps are local wall-clock ISO strings, and the
+// payload carries `utcOffsetMinutes` so a reader can convert. Garmin's
+// daily payloads pair startTimestampLocal with startTimestampGMT, which
+// is the only place the user's offset appears.
+
+function parseGarminTime(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v.endsWith("Z") ? v : `${v}Z`);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** UTC offset in minutes from a payload's local/GMT timestamp pair. */
+function utcOffsetMinutes(raw: Rec): number | null {
+  const local = parseGarminTime(raw.startTimestampLocal);
+  const gmt = parseGarminTime(raw.startTimestampGMT);
+  if (local === null || gmt === null) return null;
+  return Math.round((local - gmt) / 60_000);
+}
+
+/** Epoch ms → local wall-clock ISO string at the given offset. */
+function localIso(ts: number, offsetMinutes: number | null): string {
+  return new Date(ts + (offsetMinutes ?? 0) * 60_000).toISOString().slice(0, 19);
+}
+
 // ── Activities ────────────────────────────────────────────────────────────
 
-const ACTIVITY_KEYS = [
-  "activityId",
-  "activityName",
-  "startTimeLocal",
-  "locationName",
-  "distance",
-  "duration",
-  "elapsedDuration",
-  "movingDuration",
-  "elevationGain",
-  "elevationLoss",
-  "averageSpeed",
-  "maxSpeed",
-  "avgGradeAdjustedSpeed",
-  "calories",
-  "averageHR",
-  "maxHR",
-  "averageRunningCadenceInStepsPerMinute",
-  "maxRunningCadenceInStepsPerMinute",
-  "steps",
-  "avgPower",
-  "maxPower",
-  "normPower",
-  "avgStrideLength",
-  "vO2MaxValue",
-  "aerobicTrainingEffect",
-  "anaerobicTrainingEffect",
-  "trainingEffectLabel",
-  "activityTrainingLoad",
-  "lapCount",
-  "isPR",
-  "isFavorite",
-  "fastestSplit_1000",
-  "fastestSplit_1609",
-  "fastestSplit_5000",
-  "hrTimeInZone_1",
-  "hrTimeInZone_2",
-  "hrTimeInZone_3",
-  "hrTimeInZone_4",
-  "hrTimeInZone_5",
-  "powerTimeInZone_1",
-  "powerTimeInZone_2",
-  "powerTimeInZone_3",
-  "powerTimeInZone_4",
-  "powerTimeInZone_5",
-  "moderateIntensityMinutes",
-  "vigorousIntensityMinutes",
-];
+const ACTIVITY_DROP = new Set([
+  // Owner/profile block and role list
+  "ownerId",
+  "ownerDisplayName",
+  "ownerFullName",
+  "ownerProfileImageUrlSmall",
+  "ownerProfileImageUrlMedium",
+  "ownerProfileImageUrlLarge",
+  "userRoles",
+  "privacy",
+  "userPro",
+  "activityUUID",
+  // GPS endpoints (replay tools serve tracks)
+  "startLatitude",
+  "startLongitude",
+  "endLatitude",
+  "endLongitude",
+  "hasPolyline",
+  "hasImages",
+  "hasVideo",
+  "hasHeatMap",
+  // Internal ids and flags
+  "deviceId",
+  "timeZoneId",
+  "beginTimestamp",
+  "sportTypeId",
+  "manufacturer",
+  "isAutoCalcCalories",
+  "isParent",
+  "isDecoDive",
+  "isAtpActivity",
+  "isManualActivity",
+  "isElevationCorrected",
+  "isPurposeful",
+  // Duplicate boolean aliases of the is* fields
+  "favorite",
+  "purposeful",
+  "pr",
+  "parent",
+  "decoDive",
+  "manualActivity",
+  "autoCalcCalories",
+  "elevationCorrected",
+  "atpActivity",
+  "qualifyingDive",
+]);
 
 /**
- * One activity as a reader needs it. Drops the owner block (name, avatar
- * URLs, 39 role strings), GPS start/end points, device/privacy flags and
- * the duplicated boolean aliases Garmin sends alongside the `is*` fields.
+ * One activity as a reader needs it: everything except the owner block,
+ * GPS endpoints and internal flags. Deny-list, so cycling/swimming/
+ * strength fields and running dynamics survive without being named here.
  */
 export function shapeActivity(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
-  const out = pick(raw, ACTIVITY_KEYS);
+  const out = omit(raw, ACTIVITY_DROP);
   const type = typeKey(raw.activityType);
   if (type) out.activityType = { typeKey: type };
   const event = typeKey(raw.eventType);
@@ -118,70 +155,42 @@ export function shapeActivities(raw: unknown): unknown {
   return Array.isArray(raw) ? raw.map(shapeActivity) : prune(raw);
 }
 
-const LAP_KEYS = [
-  "lapIndex",
-  "intensityType",
-  "startTimeGMT",
-  "distance",
-  "duration",
-  "movingDuration",
-  "elapsedDuration",
-  "elevationGain",
-  "elevationLoss",
-  "averageSpeed",
-  "averageMovingSpeed",
-  "maxSpeed",
-  "avgGradeAdjustedSpeed",
-  "calories",
-  "averageHR",
-  "maxHR",
-  "averageRunCadence",
-  "maxRunCadence",
-  "averagePower",
-  "maxPower",
-  "normalizedPower",
-  "strideLength",
-];
+const LAP_DROP = new Set([
+  "startLatitude",
+  "startLongitude",
+  "endLatitude",
+  "endLongitude",
+  "messageIndex",
+  "connectIQMeasurement",
+  "bmrCalories",
+]);
 
 /** Laps (and computed km splits); the timer-event list is dropped. */
 export function shapeSplits(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   const out: Rec = pick(raw, ["activityId"]);
   if (Array.isArray(raw.lapDTOs))
-    out.lapDTOs = raw.lapDTOs.map((lap) => (isRec(lap) ? pick(lap, LAP_KEYS) : prune(lap)));
+    out.lapDTOs = raw.lapDTOs.map((lap) => (isRec(lap) ? omit(lap, LAP_DROP) : prune(lap)));
   if (Array.isArray(raw.kmSplits)) out.kmSplits = prune(raw.kmSplits);
   return out;
 }
 
-const TYPED_SPLIT_KEYS = [
-  "type",
-  "startTimeLocal",
-  "distance",
-  "duration",
-  "movingDuration",
-  "elapsedDuration",
-  "elevationGain",
-  "elevationLoss",
-  "averageSpeed",
-  "averageMovingSpeed",
-  "maxSpeed",
-  "calories",
-  "averageHR",
-  "maxHR",
-  "averageRunCadence",
-  "maxRunCadence",
-  "averagePower",
-  "maxPower",
-  "normalizedPower",
-  "strideLength",
-];
+const TYPED_SPLIT_DROP = new Set([
+  "startLatitude",
+  "startLongitude",
+  "endLatitude",
+  "endLongitude",
+  "messageIndex",
+  "bmrCalories",
+  "endTimeGMT",
+]);
 
 /** Run/walk/rest segments, without their GPS endpoints. */
 export function shapeTypedSplits(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   const out: Rec = pick(raw, ["activityId"]);
   if (Array.isArray(raw.splits))
-    out.splits = raw.splits.map((s) => (isRec(s) ? pick(s, TYPED_SPLIT_KEYS) : prune(s)));
+    out.splits = raw.splits.map((s) => (isRec(s) ? omit(s, TYPED_SPLIT_DROP) : prune(s)));
   return out;
 }
 
@@ -266,15 +275,23 @@ export function shapeChartData(raw: unknown): unknown {
 
 // ── Daily wellness series ─────────────────────────────────────────────────
 
-/** [timestampMs, value] samples → hourly avg/min/max buckets. */
-function hourly(values: unknown): { start: string; avg: number; min: number; max: number }[] {
+/**
+ * [timestampMs, value] samples → hourly avg/min/max buckets, cut on local
+ * hours (UTC buckets straddle local hours in half-hour zones) and labeled
+ * with local wall-clock start times.
+ */
+function hourly(
+  values: unknown,
+  offsetMinutes: number | null,
+): { start: string; avg: number; min: number; max: number }[] {
   if (!Array.isArray(values)) return [];
+  const shift = (offsetMinutes ?? 0) * 60_000;
   const buckets = new Map<number, number[]>();
   for (const entry of values) {
     if (!Array.isArray(entry) || entry.length < 2) continue;
     const [ts, v] = entry as [unknown, unknown];
     if (typeof ts !== "number" || typeof v !== "number" || v < 0) continue;
-    const hour = Math.floor(ts / 3_600_000) * 3_600_000;
+    const hour = Math.floor((ts + shift) / 3_600_000) * 3_600_000 - shift;
     const list = buckets.get(hour) ?? [];
     list.push(v);
     buckets.set(hour, list);
@@ -282,7 +299,7 @@ function hourly(values: unknown): { start: string; avg: number; min: number; max
   return [...buckets.entries()]
     .sort(([a], [b]) => a - b)
     .map(([hour, vs]) => ({
-      start: new Date(hour).toISOString(),
+      start: localIso(hour, offsetMinutes),
       avg: round3(vs.reduce((s, v) => s + v, 0) / vs.length),
       min: Math.min(...vs),
       max: Math.max(...vs),
@@ -290,41 +307,55 @@ function hourly(values: unknown): { start: string; avg: number; min: number; max
 }
 
 /**
- * Sleep: stage totals, scores and overnight summaries. The per-minute
- * movement/respiration/HR/stress/body-battery epoch arrays (the bulk of
- * the raw payload) and the stage-segment timeline are dropped; the chart
- * reads only `dailySleepDTO`.
+ * Sleep: stage totals, scores, the stage timeline and overnight
+ * summaries. The per-minute movement/respiration/HR/stress/body-battery
+ * epoch arrays (the bulk of the raw payload) are dropped; the chart
+ * reads only `dailySleepDTO`. The DTO itself is deny-listed so fields
+ * from newer watches (sleep need, skin temperature, …) survive.
  */
+const SLEEP_DTO_DROP = new Set([
+  "id",
+  "userProfilePK",
+  "sleepStartTimestampGMT",
+  "sleepEndTimestampGMT",
+  "sleepStartTimestampLocal",
+  "sleepEndTimestampLocal",
+  "autoSleepStartTimestampGMT",
+  "autoSleepEndTimestampGMT",
+  "sleepQualityTypePK",
+  "sleepResultTypePK",
+  "deviceRemCapable",
+  "retro",
+  "sleepFromDevice",
+  "ageGroup",
+  "sleepVersion",
+  "sleepWindowConfirmed",
+  "sleepWindowConfirmationType",
+]);
+
+const SLEEP_STAGES: Record<number, string> = { 0: "deep", 1: "light", 2: "rem", 3: "awake" };
+
 export function shapeSleep(raw: unknown): unknown {
   if (!isRec(raw) || !isRec(raw.dailySleepDTO)) return prune(raw);
-  const dto = pick(raw.dailySleepDTO, [
-    "calendarDate",
-    "sleepTimeSeconds",
-    "napTimeSeconds",
-    "deepSleepSeconds",
-    "lightSleepSeconds",
-    "remSleepSeconds",
-    "awakeSleepSeconds",
-    "unmeasurableSleepSeconds",
-    "awakeCount",
-    "averageRespirationValue",
-    "lowestRespirationValue",
-    "highestRespirationValue",
-    "avgSleepStress",
-    "sleepScoreFeedback",
-    "sleepScoreInsight",
-    "sleepScores",
-  ]);
+  const dtoRaw = raw.dailySleepDTO;
+  const dto = omit(dtoRaw, SLEEP_DTO_DROP);
   // Local wall-clock start/end as ISO strings (Garmin sends them as
-  // epoch ms in local time); the GMT duplicates and profile ID go.
+  // epoch ms in local time); the GMT duplicates give the offset
+  let offset: number | null = null;
   for (const [from, to] of [
     ["sleepStartTimestampLocal", "sleepStartLocal"],
     ["sleepEndTimestampLocal", "sleepEndLocal"],
   ] as const) {
-    const ts = raw.dailySleepDTO[from];
+    const ts = dtoRaw[from];
     if (typeof ts === "number") dto[to] = new Date(ts).toISOString().slice(0, 19);
   }
-  return {
+  if (
+    typeof dtoRaw.sleepStartTimestampLocal === "number" &&
+    typeof dtoRaw.sleepStartTimestampGMT === "number"
+  ) {
+    offset = Math.round((dtoRaw.sleepStartTimestampLocal - dtoRaw.sleepStartTimestampGMT) / 60_000);
+  }
+  const out: Rec = {
     dailySleepDTO: dto,
     ...pick(raw, [
       "avgOvernightHrv",
@@ -334,11 +365,29 @@ export function shapeSleep(raw: unknown): unknown {
       "restlessMomentsCount",
     ]),
   };
+  if (offset !== null) out.utcOffsetMinutes = offset;
+  // Stage timeline: when deep/REM/awake happened, in local time
+  if (Array.isArray(raw.sleepLevels) && raw.sleepLevels.length) {
+    out.sleepLevels = raw.sleepLevels.filter(isRec).map((level) => {
+      const start = parseGarminTime(level.startGMT);
+      const end = parseGarminTime(level.endGMT);
+      return {
+        start: start !== null ? localIso(start, offset) : level.startGMT,
+        end: end !== null ? localIso(end, offset) : level.endGMT,
+        stage:
+          typeof level.activityLevel === "number"
+            ? (SLEEP_STAGES[level.activityLevel] ?? level.activityLevel)
+            : level.activityLevel,
+      };
+    });
+  }
+  return out;
 }
 
 /** Heart rate: the day's summary plus hourly shape, not 2-minute samples. */
 export function shapeHeartRates(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
+  const offset = utcOffsetMinutes(raw);
   return {
     ...pick(raw, [
       "calendarDate",
@@ -347,7 +396,8 @@ export function shapeHeartRates(raw: unknown): unknown {
       "minHeartRate",
       "maxHeartRate",
     ]),
-    hourly: hourly(raw.heartRateValues),
+    ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
+    hourly: hourly(raw.heartRateValues, offset),
   };
 }
 
@@ -374,36 +424,57 @@ export function shapeStress(raw: unknown): unknown {
   const stressValuesArray = [...buckets.entries()]
     .sort(([a], [b]) => a - b)
     .map(([ts, vs]) => [ts, Math.round(vs.reduce((s, v) => s + v, 0) / vs.length)]);
-  const bbHourly = new Map<number, number>();
+  const offset = utcOffsetMinutes(raw);
+  const shift = (offset ?? 0) * 60_000;
+  const bbHourly = new Map<number, number[]>();
   if (Array.isArray(raw.bodyBatteryValuesArray)) {
     for (const entry of raw.bodyBatteryValuesArray) {
       if (!Array.isArray(entry) || entry.length < 3) continue;
       const [ts, , level] = entry as [unknown, unknown, unknown];
       if (typeof ts !== "number" || typeof level !== "number") continue;
-      bbHourly.set(Math.floor(ts / 3_600_000) * 3_600_000, level);
+      const hour = Math.floor((ts + shift) / 3_600_000) * 3_600_000 - shift;
+      const list = bbHourly.get(hour) ?? [];
+      list.push(level);
+      bbHourly.set(hour, list);
     }
   }
   return {
     ...pick(raw, ["calendarDate", "avgStressLevel", "maxStressLevel"]),
+    ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
+    // Epoch ms, as the chart plots it; utcOffsetMinutes anchors it locally
     stressValuesArray,
     bodyBatteryHourly: [...bbHourly.entries()]
       .sort(([a], [b]) => a - b)
-      .map(([ts, level]) => ({ start: new Date(ts).toISOString(), level })),
+      .map(([ts, levels]) => ({
+        start: localIso(ts, offset),
+        level: levels[levels.length - 1],
+        min: Math.min(...levels),
+        max: Math.max(...levels),
+      })),
   };
 }
 
-/** Respiration: waking/sleep averages plus hourly shape. */
+/** Respiration: waking/sleep averages plus hourly shape, in local time. */
 export function shapeRespiration(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
+  const offset = utcOffsetMinutes(raw);
   const out = pick(raw, [
     "calendarDate",
     "avgWakingRespirationValue",
     "avgSleepRespirationValue",
     "lowestRespirationValue",
     "highestRespirationValue",
-    "sleepStartTimestampLocal",
-    "sleepEndTimestampLocal",
   ]);
+  if (offset !== null) out.utcOffsetMinutes = offset;
+  // Sleep window as local ISO strings, not local wall-clock disguised
+  // as epoch ms
+  for (const [from, to] of [
+    ["sleepStartTimestampLocal", "sleepStartLocal"],
+    ["sleepEndTimestampLocal", "sleepEndLocal"],
+  ] as const) {
+    const ts = parseGarminTime(raw[from]);
+    if (ts !== null) out[to] = new Date(ts).toISOString().slice(0, 19);
+  }
   // Garmin's own hourly averages when present, else bucket the samples
   if (
     Array.isArray(raw.respirationAveragesValuesArray) &&
@@ -412,13 +483,13 @@ export function shapeRespiration(raw: unknown): unknown {
     out.hourly = raw.respirationAveragesValuesArray
       .filter((e): e is unknown[] => Array.isArray(e) && e.length >= 4)
       .map(([ts, avg, high, low]) => ({
-        start: typeof ts === "number" ? new Date(ts).toISOString() : ts,
+        start: typeof ts === "number" ? localIso(ts, offset) : ts,
         avg: typeof avg === "number" ? round3(avg) : avg,
         min: low,
         max: high,
       }));
   } else {
-    out.hourly = hourly(raw.respirationValuesArray);
+    out.hourly = hourly(raw.respirationValuesArray, offset);
   }
   return out;
 }
@@ -431,7 +502,8 @@ export function shapeFloors(raw: unknown): unknown {
   if (!Array.isArray(raw.floorValuesArray) || raw.floorValuesArray.length === 0) return prune(raw);
   let ascended = 0;
   let descended = 0;
-  const periods: { startTimeGMT: unknown; ascended: number; descended: number }[] = [];
+  const offset = utcOffsetMinutes(raw);
+  const periods: { start: unknown; ascended: number; descended: number }[] = [];
   if (Array.isArray(raw.floorValuesArray)) {
     for (const entry of raw.floorValuesArray) {
       if (!Array.isArray(entry) || entry.length < 4) continue;
@@ -441,16 +513,20 @@ export function shapeFloors(raw: unknown): unknown {
       ascended += a;
       descended += d;
       if (a > 0 || d > 0) {
-        // Column 0 is startTimeGMT but Garmin's strings carry no zone
-        // suffix; make the UTC explicit so nobody reads it as local time
-        const startTimeGMT =
-          typeof start === "string" && !/(Z|[+-]\d{2}:?\d{2})$/.test(start) ? `${start}Z` : start;
-        periods.push({ startTimeGMT, ascended: a, descended: d });
+        // Column 0 is startTimeGMT with no zone suffix; convert to the
+        // local wall-clock convention the other shaped tools use
+        const ts = parseGarminTime(start);
+        periods.push({
+          start: ts !== null ? localIso(ts, offset) : start,
+          ascended: a,
+          descended: d,
+        });
       }
     }
   }
   return {
     ...pick(raw, ["startTimestampLocal", "endTimestampLocal"]),
+    ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
     floorsAscended: ascended,
     floorsDescended: descended,
     periods,
@@ -597,7 +673,24 @@ export function shapeCalendar(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   const out = pick(raw, ["month", "year"]);
   out.calendarItems = Array.isArray(raw.calendarItems)
-    ? raw.calendarItems.map((item) => (isRec(item) ? pick(item, CALENDAR_ITEM_KEYS) : prune(item)))
+    ? raw.calendarItems.map((item) => {
+        if (!isRec(item)) return prune(item);
+        const shaped = pick(item, CALENDAR_ITEM_KEYS);
+        // Calendar activity items report duration in milliseconds and
+        // distance in centimeters; convert and rename so the units are
+        // in the field names, not in a gotcha the model can't see
+        if (item.itemType === "activity") {
+          if (typeof shaped.duration === "number") {
+            shaped.durationSeconds = round3(shaped.duration / 1000);
+            delete shaped.duration;
+          }
+          if (typeof shaped.distance === "number") {
+            shaped.distanceMeters = round3(shaped.distance / 100);
+            delete shaped.distance;
+          }
+        }
+        return shaped;
+      })
     : [];
   return out;
 }
@@ -625,7 +718,23 @@ export function shapeUserSettings(raw: unknown): unknown {
       "vigorousIntensityMinutesHrZone",
       "availableTrainingDays",
       "preferredLongTrainingDays",
+      "ftpAutoDetected",
+      "thresholdHeartRateAutoDetected",
     ]);
+    // Age for max-HR/zone reasoning, without exposing the birth date
+    const birth = raw.userData.birthDate;
+    if (typeof birth === "string") {
+      const born = new Date(`${birth}T00:00:00Z`);
+      if (!Number.isNaN(born.getTime())) {
+        const now = new Date();
+        let age = now.getUTCFullYear() - born.getUTCFullYear();
+        const beforeBirthday =
+          now.getUTCMonth() < born.getUTCMonth() ||
+          (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate());
+        if (beforeBirthday) age -= 1;
+        (out.userData as Rec).age = age;
+      }
+    }
     const firstDay = raw.userData.firstDayOfWeek;
     if (isRec(firstDay) && typeof firstDay.dayName === "string")
       (out.userData as Rec).firstDayOfWeek = firstDay.dayName;

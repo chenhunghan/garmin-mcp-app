@@ -571,12 +571,14 @@ export function shapeFloors(raw: unknown): unknown {
   if (!Array.isArray(raw.floorValuesArray) || raw.floorValuesArray.length === 0) return prune(raw);
   let ascended = 0;
   let descended = 0;
+  let measured = false;
   const offset = utcOffsetMinutes(raw);
   const periods: { start: unknown; ascended: number; descended: number }[] = [];
   if (Array.isArray(raw.floorValuesArray)) {
     for (const entry of raw.floorValuesArray) {
       if (!Array.isArray(entry) || entry.length < 4) continue;
       const [start, , asc, desc] = entry as [unknown, unknown, unknown, unknown];
+      if (typeof asc === "number" || typeof desc === "number") measured = true;
       const a = typeof asc === "number" ? asc : 0;
       const d = typeof desc === "number" ? desc : 0;
       ascended += a;
@@ -598,6 +600,8 @@ export function shapeFloors(raw: unknown): unknown {
       }
     }
   }
+  // Null-only readings are missing data, not measured inactivity
+  if (!measured) return prune(raw);
   return {
     ...pick(raw, ["startTimestampLocal", "endTimestampLocal"]),
     ...(offset !== null ? { utcOffsetMinutes: offset } : {}),

@@ -30,25 +30,22 @@ Use the custom-connector setup flow. Save it as `custom.garmin`.
 
 ## Tools
 
-List tools first, then allow-list the read tools:
+List tools first. From their descriptions and annotations, not
+just their names, allow-list only read-only tools: tools that
+fetch, report, or check status, and do not change anything
+in Garmin.
 
-`get-daily-briefing`, `get-training-context`, `get-training-readiness`,
-`get-training-status`, `get-steps`, `get-heart-rates`, `get-sleep`,
-`get-stress`, `get-hrv`, `get-body-battery`, `get-activities`,
-`get-vo2-max`, `get-race-predictions`, and the other `get-*` tools.
+Ask the user before enabling any tool that creates, updates,
+deletes, or schedules anything.
 
-Ask the user before enabling any workout write tools
-(`create-workout`, `create-structured-workout`, `update-workout`,
-`delete-workout`, `schedule-workout`, `unschedule-workout`).
-
-Do NOT allow-list `garmin-login`, `garmin-submit-mfa`, or
-`garmin-get-login-key`. On the Worker, Garmin sign-in happens on the
-Worker's own `/authorize` page, not through Muse.
+Never allow-list a tool that handles sign-in, a password, an
+MFA code, or a login key. On the Worker, Garmin sign-in happens
+on the Worker's own `/authorize` page, not through Muse.
 
 ## Verify
 
-1. `garmin-check-auth`
-2. `get-daily-briefing`
+1. Run the read-only auth/status check tool, if there is one.
+2. Run one read-only briefing or summary tool.
 
 Report what you found in a few short sentences.
 

@@ -134,6 +134,12 @@ const ACTIVITY_DROP = new Set([
   "elevationCorrected",
   "atpActivity",
   "qualifyingDive",
+  // Internal message codes repeating trainingEffectLabel + numeric TE
+  "aerobicTrainingEffectMessage",
+  "anaerobicTrainingEffectMessage",
+  "minActivityLapDuration",
+  "hasIntensityIntervals",
+  "hasSplits",
 ]);
 
 /**
@@ -144,6 +150,22 @@ const ACTIVITY_DROP = new Set([
 export function shapeActivity(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   const out = omit(raw, ACTIVITY_DROP);
+  // Empty dive-gas list on every non-dive activity
+  if (
+    isRec(out.summarizedDiveInfo) &&
+    Array.isArray(out.summarizedDiveInfo.summarizedDiveGases) &&
+    out.summarizedDiveInfo.summarizedDiveGases.length === 0
+  )
+    delete out.summarizedDiveInfo;
+  // Run/walk/rest totals, without the per-split extremes that dominate
+  // the shaped payload
+  if (Array.isArray(out.splitSummaries)) {
+    out.splitSummaries = out.splitSummaries.map((entry) =>
+      isRec(entry)
+        ? pick(entry, ["splitType", "noOfSplits", "distance", "duration", "averageSpeed"])
+        : entry,
+    );
+  }
   const type = typeKey(raw.activityType);
   if (type) out.activityType = { typeKey: type };
   const event = typeKey(raw.eventType);
@@ -355,6 +377,16 @@ export function shapeSleep(raw: unknown): unknown {
   ) {
     offset = Math.round((dtoRaw.sleepStartTimestampLocal - dtoRaw.sleepStartTimestampGMT) / 60_000);
   }
+  let endOffset: number | null = null;
+  if (
+    typeof dtoRaw.sleepEndTimestampLocal === "number" &&
+    typeof dtoRaw.sleepEndTimestampGMT === "number"
+  ) {
+    endOffset = Math.round((dtoRaw.sleepEndTimestampLocal - dtoRaw.sleepEndTimestampGMT) / 60_000);
+  }
+  // A daylight-saving change during the night makes a single fixed
+  // offset wrong for part of the timeline; keep those levels in UTC
+  const offsetChanges = offset !== null && endOffset !== null && offset !== endOffset;
   const out: Rec = {
     dailySleepDTO: dto,
     ...pick(raw, [
@@ -372,8 +404,18 @@ export function shapeSleep(raw: unknown): unknown {
       const start = parseGarminTime(level.startGMT);
       const end = parseGarminTime(level.endGMT);
       return {
-        start: start !== null ? localIso(start, offset) : level.startGMT,
-        end: end !== null ? localIso(end, offset) : level.endGMT,
+        start:
+          start !== null
+            ? offsetChanges
+              ? new Date(start).toISOString()
+              : localIso(start, offset)
+            : level.startGMT,
+        end:
+          end !== null
+            ? offsetChanges
+              ? new Date(end).toISOString()
+              : localIso(end, offset)
+            : level.endGMT,
         stage:
           typeof level.activityLevel === "number"
             ? (SLEEP_STAGES[level.activityLevel] ?? level.activityLevel)
@@ -536,9 +578,15 @@ export function shapeFloors(raw: unknown): unknown {
 /** Body battery days: charged/drained and the sparse level readings. */
 export function shapeBodyBattery(raw: unknown): unknown {
   if (!Array.isArray(raw)) return prune(raw);
-  return raw.map((day) =>
-    isRec(day) ? pick(day, ["date", "charged", "drained", "bodyBatteryValuesArray"]) : prune(day),
-  );
+  return raw.map((day) => {
+    if (!isRec(day)) return prune(day);
+    const offset = utcOffsetMinutes(day);
+    return {
+      ...pick(day, ["date", "charged", "drained", "bodyBatteryValuesArray"]),
+      // The readings are epoch ms; the offset anchors them in local time
+      ...(offset !== null ? { utcOffsetMinutes: offset } : {}),
+    };
+  });
 }
 
 /** HRV summaries without the profile ID. */
@@ -740,6 +788,9 @@ export function shapeUserSettings(raw: unknown): unknown {
       (out.userData as Rec).firstDayOfWeek = firstDay.dayName;
   }
   if (isRec(raw.userSleep)) out.userSleep = pick(raw.userSleep, ["sleepTime", "wakeTime"]);
+  // Weekday-specific sleep windows, when the user set them
+  if (Array.isArray(raw.userSleepWindows) && raw.userSleepWindows.length)
+    out.userSleepWindows = prune(raw.userSleepWindows);
   return out;
 }
 

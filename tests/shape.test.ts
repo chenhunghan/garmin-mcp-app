@@ -468,3 +468,12 @@ describe("DST transition days", () => {
     expect(day.utcOffsetMinutesEnd).toBe(120);
   });
 });
+
+describe("floors missing data", () => {
+  it("does not turn null-only readings into zero totals", () => {
+    const shaped = shapeFloors({
+      floorValuesArray: [["2026-12-11T00:00:00.0", "2026-12-11T00:15:00.0", null, null]],
+    }) as Record<string, unknown>;
+    expect(shaped).not.toHaveProperty("floorsAscended");
+  });
+});

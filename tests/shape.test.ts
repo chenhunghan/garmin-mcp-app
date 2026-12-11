@@ -170,6 +170,9 @@ describe("shapeCalendar / shapeDevices", () => {
           date: "2026-12-11",
           sportTypeKey: "running",
           workoutId: 2,
+          isRace: true,
+          eventTimeLocal: { startTimeHhMm: "08:30", timeZoneId: null },
+          completionTarget: { value: 21097.5, unit: "meter", unitType: "distance" },
           maxDepth: null,
           userBadgeId: null,
         },
@@ -182,6 +185,9 @@ describe("shapeCalendar / shapeDevices", () => {
       date: "2026-12-11",
       sportTypeKey: "running",
       workoutId: 2,
+      isRace: true,
+      eventTimeLocal: { startTimeHhMm: "08:30" },
+      completionTarget: { value: 21097.5, unit: "meter", unitType: "distance" },
     });
   });
 

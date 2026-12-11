@@ -1,4 +1,4 @@
-# Run Coach — Garmin MCP App
+# garmin-mcp-app
 
 Connect your Garmin watch to Claude (desktop, web and mobile) or ChatGPT. Explore interactive charts.
 
@@ -24,21 +24,21 @@ Requires Node.js 20+.
 
 1. In the ChatGPT desktop app, open **Settings → Plugins → Add marketplace**.
 2. Enter `chenhunghan/garmin-mcp-app` as the source and select **Add marketplace**. Leave Git ref and sparse paths empty.
-3. Restart ChatGPT, then open the Plugins Directory and select **Run Coach → Coach → Install**.
+3. Restart ChatGPT, then open the Plugins Directory and select **garmin-mcp-app → Install**.
 
-Once the **Run Coach** marketplace is added, paste this desktop link into your browser's address bar to open the **Coach** install screen directly.
+Once the **garmin-mcp-app** marketplace is added, paste this desktop link into your browser's address bar to open the **garmin-mcp-app** install screen directly.
 
 ```text
-codex://plugins/install/garmin?marketplace=garmin-mcp
+codex://plugins/install/garmin?marketplace=garmin-mcp-app
 ```
 
-If you already have the [Codex CLI](https://developers.openai.com/codex), you can add the marketplace and install Coach in one command.
+If you already have the [Codex CLI](https://developers.openai.com/codex), you can add the marketplace and install garmin-mcp-app in one command.
 
 ```sh
-codex plugin marketplace add chenhunghan/garmin-mcp-app && codex plugin add garmin@garmin-mcp
+codex plugin marketplace add chenhunghan/garmin-mcp-app && codex plugin add garmin@garmin-mcp-app
 ```
 
-**Coach** then appears in the sidebar (daily briefing and performance dashboard) and as a **Training Week** tab in conversations; or just ask "@Coach how am I today?". It runs on your computer, so it works in the desktop app only.
+**garmin-mcp-app** then appears in the sidebar (daily briefing and performance dashboard) and as a **Training Week** tab in conversations; or just ask "@garmin-mcp-app how am I today?". It runs on your computer, so it works in the desktop app only.
 
 ### Other MCP clients (Cursor, VS Code, Claude Code, Codex CLI, …)
 
@@ -58,18 +58,18 @@ Clients that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/
 
 ### Claude web and mobile, ChatGPT web: self-host (free)
 
-Run your own Run Coach on Cloudflare's free plan (no credit card) and add it to Claude. It works in Claude on the web, on your computer and on your phone. One Run Coach can serve your household: everyone signs in with their own Garmin account and sees only their own data.
+Run your own garmin-mcp-app on Cloudflare's free plan (no credit card) and add it to Claude. It works in Claude on the web, on your computer and on your phone. One garmin-mcp-app can serve your household: everyone signs in with their own Garmin account and sees only their own data.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
-1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies Run Coach into your account so updates deploy automatically.
+1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates deploy automatically.
 2. Tick **Create private Git repository** (recommended). Leave the project name, KV namespace, and build/deploy commands exactly as prefilled.
 3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Choose a long password only you know, then tap **Deploy**.
-4. Open your Run Coach's address when the deploy finishes (`https://run-coach.<you>.workers.dev`). The page walks you through adding it to Claude: copy the address, add it under Claude's *Customize → Connectors → Add custom connector*, then connect with your password and your Garmin sign-in.
+4. Open your garmin-mcp-app's address when the deploy finishes (`https://garmin-mcp-app.<you>.workers.dev`). The page walks you through adding it to Claude: copy the address, add it under Claude's *Customize → Connectors → Add custom connector*, then connect with your password and your Garmin sign-in.
 
 **Your household:** open the **Owner page** (linked from that page), choose **Invite someone** and send them the message. They add the same address in their own Claude, choose *I'm a household member*, enter the invite code and sign in with their own Garmin account. Later they connect with their Garmin sign-in alone. You can remove someone anytime, which deletes their sign-in and disconnects their apps.
 
-**Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update Run Coach** → Run workflow.
+**Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
 
 When Garmin's sign-in expires you never need to reconnect: the app shows its sign-in form, and where it can't, the answer carries a one-time sign-in link (valid 10 minutes).
 
@@ -77,40 +77,40 @@ When Garmin's sign-in expires you never need to reconnect: the app shows its sig
 <summary>Forgot the password, ChatGPT, limits</summary>
 
 - **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps that are already connected keep working.
-- **ChatGPT** (web): turn on developer mode, add an app with your Run Coach address and OAuth, then connect the same way. Whether your plan allows custom MCP servers is up to OpenAI.
-- **Encryption key:** Run Coach generates the key that encrypts Garmin sign-ins on first start. To use your own instead, add a `TOKEN_ENCRYPTION_KEY` secret (`openssl rand -hex 32`) before anyone signs in; changing it later means everyone signs in to Garmin again.
+- **ChatGPT** (web): turn on developer mode, add an app with your garmin-mcp-app address and OAuth, then connect the same way. Whether your plan allows custom MCP servers is up to OpenAI.
+- **Encryption key:** garmin-mcp-app generates the key that encrypts Garmin sign-ins on first start. To use your own instead, add a `TOKEN_ENCRYPTION_KEY` secret (`openssl rand -hex 32`) before anyone signs in; changing it later means everyone signs in to Garmin again.
 - **Updates:** the updater replaces every file except `wrangler.jsonc` (merged, so the IDs Cloudflare wrote into it stay) and `.github/`. If a release clashes with your `wrangler.jsonc`, the run fails and changes nothing.
 - **Household size:** up to 8 members besides you, each with their own encrypted vault.
 - **Free plan limits:** a long-range performance dashboard loads its metrics over several calls, and the 3D replay's real map (elevation and OpenStreetMap) isn't available yet.
-- **Debugging:** production stores no logs. `npx wrangler tail` shows live requests; `npm run deploy:dev` deploys a separate `run-coach-dev` Worker with logs on.
+- **Debugging:** production stores no logs. `npx wrangler tail` shows live requests; `npm run deploy:dev` deploys a separate `garmin-mcp-app-dev` Worker with logs on.
 
 </details>
 
 ### Muse (web, iOS, Android): self-host (free)
 
-Run your own Run Coach on Cloudflare's free plan (no credit card) and
+Run your own garmin-mcp-app on Cloudflare's free plan (no credit card) and
 add it to Muse. It works in Muse on the web, on your computer and on
-your phone. One Run Coach can serve your household: everyone signs in
+your phone. One garmin-mcp-app can serve your household: everyone signs in
 with their own Garmin account and sees only their own data.
 
-**1. Deploy your own Run Coach**
+**1. Deploy your own garmin-mcp-app**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
 1. Click **Deploy to Cloudflare** and sign in or sign up. Connect
-   GitHub when asked — Cloudflare copies Run Coach into your account
+   GitHub when asked — Cloudflare copies garmin-mcp-app into your account
    so updates deploy automatically.
 2. Tick **Create private Git repository** (recommended). Leave the
    project name, KV namespace, and build/deploy commands exactly as
    prefilled.
 3. Enter `OWNER_PASSPHRASE` — the only thing you need to fill in.
    Choose a long password only you know, then tap **Deploy**.
-4. Open your Run Coach address when the deploy finishes — `https://run-coach.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
+4. Open your garmin-mcp-app address when the deploy finishes — `https://garmin-mcp-app.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
 
 **2. Paste this into Muse — just replace the URL:**
 
 ```
-Install Run Coach. My Worker is https://run-coach.<you>.workers.dev
+Install garmin-mcp-app. My Worker is https://garmin-mcp-app.<you>.workers.dev
 Follow https://raw.githubusercontent.com/chenhunghan/garmin-mcp-app/main/docs/muse.md for the setup.
 ```
 
@@ -121,7 +121,7 @@ and tests it with your daily briefing. Then ask “How am I today?”
 <summary>Household, updates, and what Muse can and can't do</summary>
 
 - **Household:** open the **Owner page** (linked from your Worker page), choose **Invite someone**, and send them the message. They deploy nothing — they paste the same 2-line prompt into their own Muse with your Worker address, choose *I'm a household member*, enter the invite code, and sign in with their own Garmin account.
-- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update Run Coach** → Run workflow.
+- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
 - **Sign-in expired:** open your Worker address and sign in to Garmin again. Where Muse can't show the sign-in form, a tool answer will carry a one-time sign-in link (valid 10 minutes).
 - **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
 - **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.
@@ -219,7 +219,7 @@ Visualize training readiness
 - **Claude and ChatGPT never see your Garmin password.** You type it on your Worker's own sign-in page or in the app's encrypted form; it's used once and never stored.
 - **No stored logs.** Production keeps Cloudflare's logs off; nothing logs requests, tool calls or results. Your data passes through your Cloudflare account.
 
-**Either way:** Run Coach uses Garmin Connect's unofficial API, which can change or break, and using it may conflict with Garmin's terms.
+**Either way:** garmin-mcp-app uses Garmin Connect's unofficial API, which can change or break, and using it may conflict with Garmin's terms.
 
 </details>
 
@@ -268,7 +268,7 @@ Run `npm run build` (one-off) or `npm run dev` (watch mode for live rebuilds), t
 ```json
 {
   "mcpServers": {
-    "garmin-mcp": {
+    "garmin-mcp-app": {
       "command": "node",
       "args": ["/absolute/path/to/garmin-mcp-app/dist/index.js"]
     }
@@ -299,4 +299,4 @@ Allowed types: `feat`, `fix`, `chore`, `docs`, `ci`, `refactor`, `test`
 
 ## Disclaimer
 
-Run Coach is an independent, open-source project. It is not affiliated with, endorsed by, or sponsored by Garmin Ltd. or its subsidiaries. Garmin and Garmin Connect are trademarks of Garmin Ltd. or its subsidiaries; they are used here only to describe compatibility. The app uses the unofficial Garmin Connect API with your own account.
+garmin-mcp-app is an independent, open-source project. It is not affiliated with, endorsed by, or sponsored by Garmin Ltd. or its subsidiaries. Garmin and Garmin Connect are trademarks of Garmin Ltd. or its subsidiaries; they are used here only to describe compatibility. The app uses the unofficial Garmin Connect API with your own account.

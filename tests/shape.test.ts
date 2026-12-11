@@ -13,6 +13,7 @@ import {
   shapeFloors,
   shapePersonalRecords,
   shapeHeartRates,
+  shapeBodyBattery,
   shapePrimaryDevice,
   shapeUserSettings,
   shapeSplits,
@@ -364,5 +365,77 @@ describe("deny-list shaping and time zones", () => {
     expect(shaped.userData).not.toHaveProperty("birthDate");
     expect(typeof shaped.userData.age).toBe("number");
     expect(shaped.userData.ftpAutoDetected).toBe(true);
+  });
+});
+
+describe("body battery offset / sleep windows", () => {
+  it("anchors body battery readings with the day's offset", () => {
+    const [day] = shapeBodyBattery([
+      {
+        date: "2026-12-11",
+        charged: 56,
+        drained: 46,
+        startTimestampLocal: "2026-12-11T00:00:00.0",
+        startTimestampGMT: "2026-12-10T22:00:00.0",
+        bodyBatteryValuesArray: [[1796940000000, 73]],
+        bodyBatteryValueDescriptorDTOList: [{ bodyBatteryValueDescriptorKey: "timestamp" }],
+      },
+    ]) as Record<string, unknown>[];
+    expect(day.utcOffsetMinutes).toBe(120);
+    expect(day).not.toHaveProperty("bodyBatteryValueDescriptorDTOList");
+  });
+
+  it("keeps weekday-specific sleep windows", () => {
+    const shaped = shapeUserSettings({
+      userData: {},
+      userSleepWindows: [{ sleepWindowFrequency: "WEEKDAYS", startSleepTimeSecondsFromMidnight: 81000 }],
+    }) as { userSleepWindows: unknown[] };
+    expect(shaped.userSleepWindows).toHaveLength(1);
+  });
+});
+
+describe("activity leftovers / DST sleep", () => {
+  it("slims splitSummaries and drops empty dive info and TE message codes", () => {
+    const [a] = shapeActivities([
+      {
+        activityId: 3,
+        aerobicTrainingEffectMessage: "MAINTAINING_AEROBIC_BASE_7",
+        summarizedDiveInfo: { summarizedDiveGases: [] },
+        splitSummaries: [
+          {
+            splitType: "RWD_RUN",
+            noOfSplits: 4,
+            distance: 5000,
+            duration: 1500,
+            averageSpeed: 3.3,
+            maxDistanceWithPrecision: 2000.123,
+            maxSpeed: 4.5,
+          },
+        ],
+      },
+    ]) as Record<string, unknown>[];
+    expect(a).not.toHaveProperty("aerobicTrainingEffectMessage");
+    expect(a).not.toHaveProperty("summarizedDiveInfo");
+    expect(a.splitSummaries).toEqual([
+      { splitType: "RWD_RUN", noOfSplits: 4, distance: 5000, duration: 1500, averageSpeed: 3.3 },
+    ]);
+  });
+
+  it("keeps sleep levels in UTC when the offset changes overnight", () => {
+    const shaped = shapeSleep({
+      dailySleepDTO: {
+        calendarDate: "2026-03-29",
+        sleepTimeSeconds: 25200,
+        // Starts UTC+01, ends UTC+02 (spring forward)
+        sleepStartTimestampLocal: Date.UTC(2026, 2, 28, 23, 0, 0),
+        sleepStartTimestampGMT: Date.UTC(2026, 2, 28, 22, 0, 0),
+        sleepEndTimestampLocal: Date.UTC(2026, 2, 29, 8, 0, 0),
+        sleepEndTimestampGMT: Date.UTC(2026, 2, 29, 6, 0, 0),
+      },
+      sleepLevels: [
+        { startGMT: "2026-03-29T05:00:00.0", endGMT: "2026-03-29T06:00:00.0", activityLevel: 2 },
+      ],
+    }) as { sleepLevels: { start: string; end: string }[] };
+    expect(shaped.sleepLevels[0]?.end).toBe("2026-03-29T06:00:00.000Z");
   });
 });

@@ -1,6 +1,6 @@
-# Choose a password for your Run Coach (a long one only you know). You enter it
+# Choose a password for your garmin-mcp-app (a long one only you know). You enter it
 # when you connect Claude and to open your owner page.
 OWNER_PASSPHRASE=
 # Optional: the key that encrypts Garmin sign-ins at rest (openssl rand -hex 32).
-# Without it, Run Coach generates one on first start and keeps it.
+# Without it, garmin-mcp-app generates one on first start and keeps it.
 # TOKEN_ENCRYPTION_KEY=

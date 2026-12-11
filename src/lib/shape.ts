@@ -584,6 +584,10 @@ const CALENDAR_ITEM_KEYS = [
   "lapCount",
   "startTimestampLocal",
   "isRace",
+  // Race entries carry their start time and target here, not in
+  // duration/distance
+  "eventTimeLocal",
+  "completionTarget",
   "courseName",
   "location",
 ];

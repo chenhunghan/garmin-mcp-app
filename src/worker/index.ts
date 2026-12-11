@@ -1,5 +1,5 @@
 /**
- * Run Coach as a self-hosted Cloudflare Worker (remote MCP server). The MCP
+ * garmin-mcp-app as a self-hosted Cloudflare Worker (remote MCP server). The MCP
  * endpoint `/mcp` sits behind OAuth (workers-oauth-provider: dynamic client
  * registration, PKCE, tokens); `/authorize` asks for the owner password or a
  * household member's invite, and the Garmin sign-in. Each access token belongs

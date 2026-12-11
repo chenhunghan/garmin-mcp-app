@@ -43,12 +43,12 @@ describe("asset store", () => {
   const file = ASSET_PACK.assets[0]!.files[0]!;
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "run-coach-assets-"));
-    process.env.RUN_COACH_CACHE = dir;
-    delete process.env.RUN_COACH_ASSETS;
+    dir = mkdtempSync(join(tmpdir(), "garmin-mcp-app-assets-"));
+    process.env.GARMIN_MCP_APP_CACHE = dir;
+    delete process.env.GARMIN_MCP_APP_ASSETS;
   });
   afterEach(() => {
-    delete process.env.RUN_COACH_CACHE;
+    delete process.env.GARMIN_MCP_APP_CACHE;
   });
 
   it("rejects names that aren't in the manifest", async () => {
@@ -85,7 +85,7 @@ describe("asset store", () => {
     const { mkdirSync } = await import("node:fs");
     mkdirSync(assetDir(), { recursive: true });
     writeFileSync(join(assetDir(), file.name), "corrupt");
-    process.env.RUN_COACH_ASSETS = "off";
+    process.env.GARMIN_MCP_APP_ASSETS = "off";
     await expect(readAsset(file.name)).rejects.toThrow(/off/);
   });
 });

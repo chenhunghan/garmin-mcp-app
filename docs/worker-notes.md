@@ -1,6 +1,6 @@
 # Self-hosted Worker: design notes
 
-Run Coach also runs as a Cloudflare Worker that each user deploys to their own
+garmin-mcp-app also runs as a Cloudflare Worker that each user deploys to their own
 account, for themselves and optionally their household (Deploy button → `wrangler.jsonc` at the repo root). It
 serves the same `createServer()` as the stdio build, with `remoteDeps()` instead
 of `localDeps()`. The stdio channels (`.mcpb`, ChatGPT desktop plugin, npm,
@@ -12,7 +12,7 @@ the stdio bundle contains nothing from `src/worker/`.
 | File | Role |
 | --- | --- |
 | `src/deps.ts` | `ServerDeps`: everything that depends on where the server runs. Tools never import a Garmin client, `node:*` or local-only modules (`tests/deps.test.ts`). |
-| `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/run-coach`, in-memory login key, `waitForAuth`. |
+| `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/garmin-mcp-app`, in-memory login key, `waitForAuth`. |
 | `src/worker/index.ts` | `OAuthProvider` (per request origin) → `/mcp` (`createMcpHandler`, stateless, for the token's person), `/authorize`, `/signin`, `/owner`, `/join`, `/`. |
 | `src/worker/vault.ts`, `vault-do.ts` | SQLite Durable Objects of one class, sealed with AES-GCM: `owner` (the owner's Garmin data, plus what the server shares: sign-ins, links, invites, members, sessions, rate limits), `member:<id>` (a member's Garmin data), `keyring` (the generated key). Plain class + thin DO wrapper, so it's unit-tested in Node. |
 | `src/worker/authorize.ts` | Owner: password → Garmin → MFA. Member: invite code (first time) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
@@ -69,7 +69,7 @@ the stdio bundle contains nothing from `src/worker/`.
   another member's. Removing a member takes them off the list first (the MCP
   handler refuses tokens of people not on it), wipes their vault and revokes
   their grants. At most 8 members and 5 open invites.
-- **Updates:** `.github/workflows/update-run-coach.yml` runs in copies only
+- **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): weekly, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way
   merges `wrangler.jsonc` (yours / the release you had / the new one) and pushes;
@@ -123,7 +123,7 @@ the stdio bundle contains nothing from `src/worker/`.
 
 ## Needs a person (before release)
 
-- [x] S1: Garmin sign-in works from Cloudflare (2026-11-11, `run-coach-dev`, connected from
+- [x] S1: Garmin sign-in works from Cloudflare (2026-11-11, `garmin-mcp-app-dev`, connected from
       Claude Code): passphrase → Garmin sign-in → token, then briefing, readiness,
       dashboard (52 weeks), training week, replay and a data-only tool all answered
       with real data. No failed invocation; `/mcp` calls used 6–69 ms CPU, `/authorize` up to 19 ms.
@@ -137,7 +137,7 @@ the stdio bundle contains nothing from `src/worker/`.
       `resources/read` of the 6.5 MB `app.html` (serializing it took 14–19 ms
       on a laptop; the test serves a stub).
 - [ ] `.mcpb` and ChatGPT desktop plugin behave exactly as v0.10.0.
-- [ ] Production Worker shows no stored logs; `run-coach-dev` does.
+- [ ] Production Worker shows no stored logs; `garmin-mcp-app-dev` does.
 - [ ] Signing in remotely doesn't sign out local clients (separate tokens).
 
 ## Found while checking

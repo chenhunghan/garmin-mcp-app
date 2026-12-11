@@ -19,19 +19,19 @@ import { today } from "./today.js";
  */
 export function createServer(version: string, deps: ServerDeps) {
   const server = new McpServer({
-    name: "garmin-mcp",
-    title: "Run Coach",
+    name: "garmin-mcp-app",
+    title: "garmin-mcp-app",
     version,
     icons: GARMIN_ICONS,
   });
 
-  const resourceUri = "ui://garmin-mcp/app.html";
+  const resourceUri = "ui://garmin-mcp-app/app.html";
 
   registerAppResource(
     server,
     "Garmin App",
     resourceUri,
-    { description: "Garmin MCP App UI" },
+    { description: "garmin-mcp-app UI" },
     async () => ({
       contents: [
         {

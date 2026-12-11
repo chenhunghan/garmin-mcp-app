@@ -303,7 +303,7 @@ export async function parseGlb(bytes: Uint8Array): Promise<GLTF> {
       t.needsUpdate = true;
       return t;
     };
-    return { name: "run_coach_bitmap_images" };
+    return { name: "garmin_mcp_app_bitmap_images" };
   });
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   return loader.parseAsync(buf as ArrayBuffer, "");

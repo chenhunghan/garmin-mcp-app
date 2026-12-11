@@ -1,5 +1,5 @@
 /**
- * `/owner`: the owner's page, behind the Run Coach password. Shows whether the
+ * `/owner`: the owner's page, behind the garmin-mcp-app password. Shows whether the
  * owner's Garmin account is connected, the household (members, open invites,
  * inviting and removing people) and whether an update is out. A sign-in lasts
  * 30 minutes (a `__Host-` cookie whose hash the vault keeps); every form also
@@ -78,7 +78,7 @@ function loginPage(error?: string): Response {
     body: `<h1>Owner page</h1>${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <p class="muted">Invite your household and check for updates.</p>
 <form method="post" action="/owner"><input type="hidden" name="action" value="login">
-<label for="passphrase">Run Coach password</label>
+<label for="passphrase">garmin-mcp-app password</label>
 <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
 <button type="submit">Sign in</button></form>
 <p class="muted" style="margin-top:18px">Forgot it? In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets and change <code>OWNER_PASSPHRASE</code>.</p>`,
@@ -114,11 +114,11 @@ async function dashboard(
 
   const you = ownerTokens
     ? `<p class="ok">● Connected${ownerName ? ` as ${escapeHtml(ownerName)}` : ""}</p>`
-    : `<p>Not connected yet. Follow the steps on the <a href="/">setup page</a> to add Run Coach to Claude.</p>`;
+    : `<p>Not connected yet. Follow the steps on the <a href="/">setup page</a> to add garmin-mcp-app to Claude.</p>`;
 
   const newId = url.searchParams.get("new");
   const inviteText = (invite: Invite) =>
-    `Join my Run Coach to ask Claude about your Garmin data: ${url.origin}/join?code=${invite.code}`;
+    `Join my garmin-mcp-app to ask Claude about your Garmin data: ${url.origin}/join?code=${invite.code}`;
   const inviteRows = invites
     .map((invite) => {
       const fresh = invite.id === newId;
@@ -151,7 +151,7 @@ async function dashboard(
       ? `<p class="muted">Version ${escapeHtml(version)}. Couldn't check for updates right now.</p>`
       : newer(latest, version)
         ? `<p><strong>Version ${escapeHtml(latest)} is out</strong> (you have ${escapeHtml(version)}).</p>
-<p class="muted">Your copy installs updates by itself every Monday. To update now: on GitHub, open your copy of the repository → Actions → Update Run Coach → Run workflow. Cloudflare then redeploys it in a few minutes.</p>`
+<p class="muted">Your copy installs updates by itself every Monday. To update now: on GitHub, open your copy of the repository → Actions → Update garmin-mcp-app → Run workflow. Cloudflare then redeploys it in a few minutes.</p>`
         : `<p class="ok">● Up to date (version ${escapeHtml(version)})</p>`;
 
   return page({
@@ -165,7 +165,7 @@ ${full ? `<p class="error" role="alert">${LIMITS.maxInvites} invites are open al
 ${canInvite ? button("invite", "Invite someone", "", "") : `<p class="muted">The household is full (${LIMITS.maxMembers} members).</p>`}
 <h2>Updates</h2>${update}
 <h2>Setup</h2>
-<p><a href="/">Setup page</a>: how to add Run Coach to Claude.</p>
+<p><a href="/">Setup page</a>: how to add garmin-mcp-app to Claude.</p>
 ${button("logout", "Sign out", "", "secondary")}
 <p class="muted" style="margin-top:18px">${DISCLAIMER}</p>`,
     script: await copyScript(),
@@ -177,7 +177,7 @@ function confirmRemove(member: Member, csrf: string): Response {
   return page({
     title: "Remove member",
     body: `<h1>Remove ${name}?</h1>
-<p>Their Garmin sign-in and settings are deleted from this Run Coach and their apps are disconnected. Their data in Garmin Connect isn't touched. You can invite them again later.</p>
+<p>Their Garmin sign-in and settings are deleted from this garmin-mcp-app and their apps are disconnected. Their data in Garmin Connect isn't touched. You can invite them again later.</p>
 <form method="post" action="/owner"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
 <input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${escapeHtml(member.id)}">
 <button type="submit">Remove</button></form>
@@ -208,7 +208,7 @@ async function latestVersion(): Promise<string | null> {
   let version: string | null = null;
   try {
     const res = await fetch(PACKAGE_URL, {
-      headers: { "User-Agent": "run-coach-self-hosted" },
+      headers: { "User-Agent": "garmin-mcp-app-self-hosted" },
       signal: AbortSignal.timeout(3000),
     });
     if (res.ok) {

@@ -76,10 +76,10 @@ export class Sealer {
       const sub = async (label: string) =>
         new Uint8Array(await crypto.subtle.sign("HMAC", base, enc.encode(label)));
       const [aes, hmac] = await Promise.all([
-        sub("run-coach:aes-gcm").then((k) =>
+        sub("garmin-mcp-app:aes-gcm").then((k) =>
           crypto.subtle.importKey("raw", k, "AES-GCM", false, ["encrypt", "decrypt"]),
         ),
-        sub("run-coach:hmac").then((k) =>
+        sub("garmin-mcp-app:hmac").then((k) =>
           crypto.subtle.importKey("raw", k, { name: "HMAC", hash: "SHA-256" }, false, [
             "sign",
             "verify",

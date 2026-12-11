@@ -1,7 +1,7 @@
 {
-  "name": "garmin-mcp",
+  "name": "garmin-mcp-app",
   "interface": {
-    "displayName": "Run Coach"
+    "displayName": "garmin-mcp-app"
   },
   "plugins": [
     {

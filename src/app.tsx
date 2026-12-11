@@ -249,7 +249,7 @@ export function GarminApp() {
     isConnected,
     error: connError,
   } = useApp({
-    appInfo: { name: "garmin-mcp", version: "1.0.0" },
+    appInfo: { name: "garmin-mcp-app", version: "1.0.0" },
     capabilities: {},
     onAppCreated: (app) => {
       appRef.current = app;

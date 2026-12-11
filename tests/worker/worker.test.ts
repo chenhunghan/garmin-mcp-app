@@ -112,11 +112,11 @@ async function garmin(request: Request): Promise<Response> {
 let mf: Miniflare;
 
 beforeAll(async () => {
-  const out = mkdtempSync(join(tmpdir(), "run-coach-worker-"));
+  const out = mkdtempSync(join(tmpdir(), "garmin-mcp-app-worker-"));
   execFileSync("npx", ["wrangler", "deploy", "--dry-run", "--outdir", out, "--env", ""], {
     stdio: "pipe",
   });
-  const assets = mkdtempSync(join(tmpdir(), "run-coach-assets-"));
+  const assets = mkdtempSync(join(tmpdir(), "garmin-mcp-app-assets-"));
   writeFileSync(join(assets, "app.html"), APP_HTML);
   // The bundle is one ES module: no module rules needed
   const { modulesRules: _, ...workerOptions } = unstable_getMiniflareWorkerOptions(
@@ -127,7 +127,7 @@ beforeAll(async () => {
   mf = new Miniflare(
     convertV4MiniflareOptions({
       ...workerOptions,
-      name: "run-coach",
+      name: "garmin-mcp-app",
       modules: true,
       scriptPath: join(out, "index.js"),
       modulesRoot: out,
@@ -373,7 +373,7 @@ describe("self-hosted Worker", () => {
     const client = await mcpClient(accessToken);
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toContain("get-daily-briefing");
-    const app = await client.readResource({ uri: "ui://garmin-mcp/app.html" });
+    const app = await client.readResource({ uri: "ui://garmin-mcp-app/app.html" });
     expect((app.contents[0] as { text: string }).text).toBe(APP_HTML);
     const auth = (await client.callTool({ name: "garmin-check-auth" })) as ToolResult;
     expect(JSON.parse(auth.content[0]!.text)).toEqual({ authenticated: true });

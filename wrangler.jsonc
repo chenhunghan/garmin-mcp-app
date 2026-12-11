@@ -1,10 +1,10 @@
-// Run Coach as a self-hosted Cloudflare Worker (remote MCP server).
+// garmin-mcp-app as a self-hosted Cloudflare Worker (remote MCP server).
 // Keep changes rare: deployed copies get resource IDs written into this file,
 // so upstream edits can conflict when users update. Never rename the bindings
 // or the Durable Object class; migrations are append-only.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "run-coach",
+  "name": "garmin-mcp-app",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -21,7 +21,7 @@
     // `npm run deploy:dev`: a separate Worker with logs on, for debugging. Bindings
     // aren't inherited by environments, so they're repeated here.
     "dev": {
-      "name": "run-coach-dev",
+      "name": "garmin-mcp-app-dev",
       "assets": { "directory": "build/worker-assets", "binding": "ASSETS" },
       "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "GarminVault" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GarminVault"] }],

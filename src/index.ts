@@ -7,4 +7,4 @@ const server = createServer(pkg.version, localDeps());
 const transport = new StdioServerTransport();
 await server.connect(transport);
 
-console.error(`garmin-mcp v${pkg.version} running on stdio`);
+console.error(`garmin-mcp-app v${pkg.version} running on stdio`);

@@ -100,8 +100,8 @@ export function page(o: PageOptions): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(o.title)} · Run Coach</title><style>${STYLE}</style></head>
-<body><main><p class="brand">Run Coach · self-hosted</p>${o.body}</main>${
+<title>${escapeHtml(o.title)} · garmin-mcp-app</title><style>${STYLE}</style></head>
+<body><main><p class="brand">garmin-mcp-app · self-hosted</p>${o.body}</main>${
     o.script ? `<script>${o.script.source}</script>` : ""
   }</body></html>`;
   return new Response(html, { status: o.status ?? 200, headers });

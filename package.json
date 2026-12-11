@@ -2,7 +2,7 @@
   "name": "garmin-mcp-app",
   "version": "0.13.0",
   "mcpName": "io.github.chenhunghan/garmin-mcp-app",
-  "description": "Run Coach: your Garmin data in Claude, ChatGPT and any MCP client — daily briefing, training trends, workout planning and interactive charts. Unofficial, not affiliated with Garmin.",
+  "description": "garmin-mcp-app: your Garmin data in Claude, ChatGPT and any MCP client — daily briefing, training trends, workout planning and interactive charts. Unofficial, not affiliated with Garmin.",
   "keywords": [
     "chatgpt",
     "claude",
@@ -103,7 +103,7 @@
         "description": "Leave as-is — Cloudflare creates this automatically for sign-in."
       },
       "OWNER_PASSPHRASE": {
-        "description": "The only thing you need to enter. Choose a password for your Run Coach (a long one only you know). You enter it when you connect your app and to open your owner page, where you invite your household."
+        "description": "The only thing you need to enter. Choose a password for your garmin-mcp-app (a long one only you know). You enter it when you connect your app and to open your owner page, where you invite your household."
       }
     }
   }

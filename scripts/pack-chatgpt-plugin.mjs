@@ -2,7 +2,7 @@
  * Assemble a ChatGPT / Codex plugin marketplace from the normal build:
  *
  *   build/chatgpt-plugin/
- *     .agents/plugins/marketplace.json   ← marketplace "garmin-mcp"
+ *     .agents/plugins/marketplace.json   ← marketplace "garmin-mcp-app"
  *     plugins/garmin/
  *       plugin.json                      ← plugin "garmin" (root Agent Plugins format)
  *       mcp.json                         ← runs the same dist/index.js over stdio
@@ -14,7 +14,7 @@
  * additive (src/tools/openai.ts). Local MCP servers make the plugin Desktop-only.
  *
  * Install locally:  codex plugin marketplace add ./build/chatgpt-plugin
- *                   codex plugin add garmin@garmin-mcp
+ *                   codex plugin add garmin@garmin-mcp-app
  * CI publishes this folder to the `chatgpt-plugin` branch, so users run:
  *                   codex plugin marketplace add chenhunghan/garmin-mcp-app@chatgpt-plugin
  */
@@ -39,8 +39,8 @@ mkdirSync(join(plugin, "assets"), { recursive: true });
 const json = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
 
 json(join(out, ".agents/plugins/marketplace.json"), {
-  name: "garmin-mcp",
-  interface: { displayName: "Run Coach" },
+  name: "garmin-mcp-app",
+  interface: { displayName: "garmin-mcp-app" },
   plugins: [
     {
       name: "garmin",
@@ -59,7 +59,7 @@ json(join(plugin, "plugin.json"), {
   name: "garmin",
   version: pkg.version,
   description:
-    "Run Coach for your Garmin data: daily briefing, performance trends, training week, splits and workouts. Unofficial. Not affiliated with or endorsed by Garmin. Garmin is a trademark of Garmin Ltd.",
+    "garmin-mcp-app for your Garmin data: daily briefing, performance trends, training week, splits and workouts. Unofficial. Not affiliated with or endorsed by Garmin. Garmin is a trademark of Garmin Ltd.",
   author: { name: "Hung-Han (Henry) Chen", url: "https://github.com/chenhunghan" },
   homepage: "https://github.com/chenhunghan/garmin-mcp-app",
   repository: "https://github.com/chenhunghan/garmin-mcp-app",
@@ -69,8 +69,8 @@ json(join(plugin, "plugin.json"), {
     "com.openai": {
       onboardingSkill: "./skills/onboarding/SKILL.md",
       interface: {
-        // Also the @-mention in ChatGPT's composer: "@Coach"
-        displayName: "Coach",
+        // Also the @-mention in ChatGPT's composer: "@garmin-mcp-app"
+        displayName: "garmin-mcp-app",
         shortDescription: "Daily briefing, trends and training plans for Garmin users",
         longDescription:
           "Connect your Garmin account to see a daily briefing against your own baselines, compare health and fitness trends over a year, plan and schedule a week of structured workouts, and analyze runs split by split. Runs locally: your password and data stay on your computer. Unofficial. Not affiliated with or endorsed by Garmin. Garmin is a trademark of Garmin Ltd.",
@@ -78,7 +78,7 @@ json(join(plugin, "plugin.json"), {
         category: "Productivity",
         capabilities: ["Interactive", "Read", "Write"],
         websiteURL: "https://github.com/chenhunghan/garmin-mcp-app",
-        defaultPrompt: ["@Coach how am I today?", "@Coach plan my training week"],
+        defaultPrompt: ["@garmin-mcp-app how am I today?", "@garmin-mcp-app plan my training week"],
         brandColor: "#3E6FEF",
         composerIcon: "./assets/composer-icon.svg",
         logo: "./assets/icon.svg",

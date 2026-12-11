@@ -1,6 +1,6 @@
-name: Update Run Coach
+name: Update garmin-mcp-app
 
-# Keeps your own copy of Run Coach (made by the Deploy to Cloudflare button)
+# Keeps your own copy of garmin-mcp-app (made by the Deploy to Cloudflare button)
 # up to date: every Monday it copies the latest release into your repository
 # and pushes it, and Cloudflare redeploys your Worker. Your data, password and
 # connected apps stay as they are.
@@ -11,7 +11,7 @@ name: Update Run Coach
 # - Other files are replaced by the release's, so edits you made to them are
 #   overwritten. `.github/` isn't touched (GitHub doesn't let workflows change
 #   workflows).
-# - To update right away: Actions → Update Run Coach → Run workflow.
+# - To update right away: Actions → Update garmin-mcp-app → Run workflow.
 on:
   schedule:
     - cron: "23 5 * * 1"
@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: update-run-coach
+  group: update-garmin-mcp-app
   cancel-in-progress: false
 
 jobs:
@@ -51,9 +51,9 @@ jobs:
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "newer=$newer" >> "$GITHUB_OUTPUT"
           if [ "$newer" = true ]; then
-            echo "Run Coach $latest is out (you have $current)."
+            echo "garmin-mcp-app $latest is out (you have $current)."
           else
-            echo "Up to date (Run Coach $current)."
+            echo "Up to date (garmin-mcp-app $current)."
           fi
 
       - name: Copy the release in
@@ -75,7 +75,7 @@ jobs:
           cp wrangler.jsonc "$work/ours.jsonc"
           if curl -fsSL "$(tarball "$CURRENT")" | tar -xz -C "$work/base" --strip-components=1; then
             if ! git merge-file -p "$work/ours.jsonc" "$work/base/wrangler.jsonc" "$work/new/wrangler.jsonc" > "$work/merged.jsonc"; then
-              echo "::error::Run Coach $LATEST changes wrangler.jsonc in a way that clashes with your copy. Nothing was changed. Merge wrangler.jsonc from the release by hand, or open an issue at https://github.com/$UPSTREAM/issues."
+              echo "::error::garmin-mcp-app $LATEST changes wrangler.jsonc in a way that clashes with your copy. Nothing was changed. Merge wrangler.jsonc from the release by hand, or open an issue at https://github.com/$UPSTREAM/issues."
               exit 1
             fi
           elif cmp -s "$work/ours.jsonc" "$work/new/wrangler.jsonc"; then
@@ -96,8 +96,8 @@ jobs:
             echo "Nothing to change."
             exit 0
           fi
-          git -c user.name="Run Coach updater" \
+          git -c user.name="garmin-mcp-app updater" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -m "chore: update Run Coach to $LATEST"
+              commit -m "chore: update garmin-mcp-app to $LATEST"
           git push
-          echo "Updated to Run Coach $LATEST. Cloudflare redeploys your Worker in a few minutes."
+          echo "Updated to garmin-mcp-app $LATEST. Cloudflare redeploys your Worker in a few minutes."

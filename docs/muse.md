@@ -1,4 +1,4 @@
-# Install Run Coach in Muse
+# Install garmin-mcp-app in Muse
 
 This file is for Muse, the user's personal agent. A user will paste a
 short prompt with only their Worker URL. Read this file and do the rest.
@@ -7,7 +7,7 @@ Do not ask the user to paste the details below.
 ## The user's Worker
 
 The user gives one value: their Worker URL, e.g.
-`https://run-coach.<you>.workers.dev`
+`https://garmin-mcp-app.<you>.workers.dev`
 
 Replace `<you>` / `<host>` below with that real host. Never invent a host.
 
@@ -54,7 +54,7 @@ Report what you found in a few short sentences.
 Never ask for `OWNER_PASSPHRASE` or a Garmin password in chat. Those
 only go on the Worker's own pages. Muse never sees them.
 
-Muse does not render Run Coach's interactive charts. It returns the
+Muse does not render garmin-mcp-app's interactive charts. It returns the
 data and coaching in text. Charts need an MCP Apps client such as
 Claude Desktop or VS Code.
 

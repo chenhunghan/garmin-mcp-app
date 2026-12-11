@@ -120,6 +120,7 @@ export function shapeActivities(raw: unknown): unknown {
 
 const LAP_KEYS = [
   "lapIndex",
+  "intensityType",
   "startTimeGMT",
   "distance",
   "duration",
@@ -502,6 +503,7 @@ export function shapeActivityTypes(raw: unknown): unknown {
 }
 
 const DEVICE_KEYS = [
+  "deviceId",
   "productDisplayName",
   "displayName",
   "deviceTypeSimpleName",
@@ -528,12 +530,29 @@ export function shapeDevices(raw: unknown): unknown {
   return Array.isArray(raw) ? raw.map(shapeDevice) : prune(raw);
 }
 
-/** Primary-training-device: same shaping for each device list it carries. */
+/**
+ * Primary-training-device: the registered devices shaped as above, plus
+ * the wrapper metadata that says which device is primary (deviceId,
+ * weights, counts). The wrappers are not devices themselves.
+ */
 export function shapePrimaryDevice(raw: unknown): unknown {
   if (!isRec(raw)) return prune(raw);
   const out: Rec = {};
   for (const [k, v] of Object.entries(raw)) {
-    out[k] = Array.isArray(v) ? v.map(shapeDevice) : shapeDevice(v);
+    if (k === "RegisteredDevices" && Array.isArray(v)) {
+      out[k] = v.map(shapeDevice);
+    } else if (isRec(v) && Array.isArray(v.deviceWeights)) {
+      out[k] = {
+        ...pick(v, ["wearableDeviceCount", "primaryTrainingDeviceCount"]),
+        deviceWeights: v.deviceWeights.map((w) =>
+          isRec(w)
+            ? pick(w, ["displayName", "deviceId", "weight", "primaryWearableDevice"])
+            : prune(w),
+        ),
+      };
+    } else {
+      out[k] = prune(v);
+    }
   }
   return out;
 }

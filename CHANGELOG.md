@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.0...garmin-mcp-app-v0.13.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn ([#60](https://github.com/chenhunghan/garmin-mcp-app/issues/60)) ([7801776](https://github.com/chenhunghan/garmin-mcp-app/commit/78017761e4266ad28885ad62156b7e541d88004f))
+* **worker:** enable workers.dev explicitly ([#67](https://github.com/chenhunghan/garmin-mcp-app/issues/67)) ([268fd39](https://github.com/chenhunghan/garmin-mcp-app/commit/268fd39e602b543d6772830cf59761a0309b6290))
+
 ## [0.13.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.12.0...garmin-mcp-app-v0.13.0) (2026-11-18)
 
 

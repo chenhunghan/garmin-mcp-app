@@ -99,8 +99,11 @@
   },
   "cloudflare": {
     "bindings": {
+      "OAUTH_KV": {
+        "description": "Leave as-is — Cloudflare creates this automatically for sign-in."
+      },
       "OWNER_PASSPHRASE": {
-        "description": "Choose a password for your Run Coach (a long one only you know). You enter it when you connect Claude and to open your owner page, where you invite your household."
+        "description": "The only thing you need to enter. Choose a password for your Run Coach (a long one only you know). You enter it when you connect your app and to open your owner page, where you invite your household."
       }
     }
   }

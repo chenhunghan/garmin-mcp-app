@@ -62,9 +62,10 @@ Run your own Run Coach on Cloudflare's free plan (no credit card) and add it to 
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
-1. Click **Deploy to Cloudflare**, sign in or sign up (Cloudflare, and GitHub for your copy of the code).
-2. When it asks for **OWNER_PASSPHRASE**, choose a password only you know.
-3. Open your Run Coach's address when the deploy finishes (`https://run-coach.<you>.workers.dev`). The page walks you through adding it to Claude: copy the address, add it under Claude's *Customize → Connectors → Add custom connector*, then connect with your password and your Garmin sign-in.
+1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies Run Coach into your account so updates deploy automatically.
+2. Tick **Create private Git repository** (recommended). Leave the project name, KV namespace, and build/deploy commands exactly as prefilled.
+3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Choose a long password only you know, then tap **Deploy**.
+4. Open your Run Coach's address when the deploy finishes (`https://run-coach.<you>.workers.dev`). The page walks you through adding it to Claude: copy the address, add it under Claude's *Customize → Connectors → Add custom connector*, then connect with your password and your Garmin sign-in.
 
 **Your household:** open the **Owner page** (linked from that page), choose **Invite someone** and send them the message. They add the same address in their own Claude, choose *I'm a household member*, enter the invite code and sign in with their own Garmin account. Later they connect with their Garmin sign-in alone. You can remove someone anytime, which deletes their sign-in and disconnects their apps.
 
@@ -96,9 +97,15 @@ with their own Garmin account and sees only their own data.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
-1. Click **Deploy to Cloudflare**, sign in or sign up (Cloudflare, and GitHub for your copy of the code).
-2. When it asks for `OWNER_PASSPHRASE`, choose a password only you know.
-3. Open your Run Coach address when the deploy finishes — `https://run-coach.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
+1. Click **Deploy to Cloudflare** and sign in or sign up. Connect
+   GitHub when asked — Cloudflare copies Run Coach into your account
+   so updates deploy automatically.
+2. Tick **Create private Git repository** (recommended). Leave the
+   project name, KV namespace, and build/deploy commands exactly as
+   prefilled.
+3. Enter `OWNER_PASSPHRASE` — the only thing you need to fill in.
+   Choose a long password only you know, then tap **Deploy**.
+4. Open your Run Coach address when the deploy finishes — `https://run-coach.<you>.workers.dev` — and sign in to Garmin there. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
 
 **2. Paste this into Muse — just replace the URL:**
 

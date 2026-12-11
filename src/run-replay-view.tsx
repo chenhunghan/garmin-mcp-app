@@ -96,7 +96,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
   // Which runner: from the Garmin profile (sex, height, weight), or picked
   const [body, setBody] = useState<RunnerBody>(() => {
     try {
-      const v = localStorage.getItem("run-coach:runner-body");
+      const v = localStorage.getItem("garmin-mcp-app:runner-body");
       return v === "female" || v === "male" ? v : "profile";
     } catch {
       return "profile";
@@ -249,7 +249,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
   useEffect(() => {
     bodyRef.current = body;
     try {
-      localStorage.setItem("run-coach:runner-body", body);
+      localStorage.setItem("garmin-mcp-app:runner-body", body);
     } catch {
       // (storage unavailable: the pick lasts for this view)
     }

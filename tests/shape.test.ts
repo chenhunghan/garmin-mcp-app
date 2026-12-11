@@ -252,6 +252,11 @@ describe("shapeFloors / shapePersonalRecords", () => {
     ]);
   });
 
+  it("does not turn missing floor readings into zero totals", () => {
+    expect(shapeFloors({ floorValuesArray: [] })).toEqual({ floorValuesArray: [] });
+    expect(shapeFloors({})).toEqual({});
+  });
+
   it("keeps the PR-start date on records with no activity", () => {
     const [r] = shapePersonalRecords([
       {

@@ -28,6 +28,11 @@ Use the custom-connector setup flow. Save it as `custom.garmin`.
 - Transport: Streamable HTTP only. The stdio build (`npx -y garmin-mcp-app`,
   `.mcpb`) does not apply to Muse.
 
+Set an explicit `User-Agent` header on MCP requests (for example
+`Muse/1.0`). Cloudflare blocks some default client signatures on
+workers.dev with error 1010, including Python-urllib's, which shows up
+as HTTP 403 on the first tool call even with a valid credential.
+
 ## Tools
 
 List tools first. From their descriptions and annotations, not

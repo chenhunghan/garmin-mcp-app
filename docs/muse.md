@@ -42,6 +42,11 @@ Never allow-list a tool that handles sign-in, a password, an
 MFA code, or a login key. On the Worker, Garmin sign-in happens
 on the Worker's own `/authorize` page, not through Muse.
 
+Never allow-list an app-only tool either: one whose annotations
+or `_meta` mark its visibility as `app` only. Those serve the
+interactive UI (replay time series, map data, asset files) and
+return payloads sized for a renderer, not a model.
+
 ## Verify
 
 1. Run the read-only auth/status check tool, if there is one.

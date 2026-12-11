@@ -14,6 +14,7 @@ import {
   shapePersonalRecords,
   shapeHeartRates,
   shapePrimaryDevice,
+  shapeUserSettings,
   shapeSplits,
   shapeSleep,
   shapeStress,
@@ -102,8 +103,8 @@ describe("shapeHeartRates", () => {
       ],
     }) as { hourly: unknown[] };
     expect(shaped.hourly).toEqual([
-      { start: new Date(hour).toISOString(), avg: 70, min: 60, max: 80 },
-      { start: new Date(hour + 3_600_000).toISOString(), avg: 100, min: 100, max: 100 },
+      { start: "2026-12-11T08:00:00", avg: 70, min: 60, max: 80 },
+      { start: "2026-12-11T09:00:00", avg: 100, min: 100, max: 100 },
     ]);
   });
 });
@@ -130,7 +131,9 @@ describe("shapeStress", () => {
       [t0, 35],
       [t0 + 900_000, 60],
     ]);
-    expect(shaped.bodyBatteryHourly).toEqual([{ start: new Date(t0).toISOString(), level: 20 }]);
+    expect(shaped.bodyBatteryHourly).toEqual([
+      { start: "2026-12-11T08:00:00", level: 20, min: 17, max: 20 },
+    ]);
   });
 });
 
@@ -244,18 +247,18 @@ describe("shapeSplits / shapePrimaryDevice", () => {
 });
 
 describe("shapeFloors / shapePersonalRecords", () => {
-  it("marks floor period starts as UTC explicitly", () => {
+  it("converts floor period starts from GMT to local time", () => {
     const shaped = shapeFloors({
       startTimestampLocal: "2026-12-11T00:00:00.0",
+      startTimestampGMT: "2026-12-10T22:00:00.0",
       floorValuesArray: [
         ["2026-12-10T22:00:00.0", "2026-12-10T22:15:00.0", 0, 0],
         ["2026-12-11T06:00:00.0", "2026-12-11T06:15:00.0", 3, 1],
       ],
-    }) as { floorsAscended: number; periods: unknown[] };
+    }) as { floorsAscended: number; periods: unknown[]; utcOffsetMinutes: number };
     expect(shaped.floorsAscended).toBe(3);
-    expect(shaped.periods).toEqual([
-      { startTimeGMT: "2026-12-11T06:00:00.0Z", ascended: 3, descended: 1 },
-    ]);
+    expect(shaped.utcOffsetMinutes).toBe(120);
+    expect(shaped.periods).toEqual([{ start: "2026-12-11T08:00:00", ascended: 3, descended: 1 }]);
   });
 
   it("does not turn missing floor readings into zero totals", () => {
@@ -275,5 +278,91 @@ describe("shapeFloors / shapePersonalRecords", () => {
     ]) as Record<string, unknown>[];
     expect(r.prStartTimeLocalFormatted).toBe("2026-10-14T17:08:12.0");
     expect(r).not.toHaveProperty("prStartTimeGmtFormatted");
+  });
+});
+
+describe("deny-list shaping and time zones", () => {
+  it("keeps non-running activity fields the allow-list would have dropped", () => {
+    const [a] = shapeActivities([
+      {
+        activityId: 2,
+        activityType: { typeKey: "cycling" },
+        averageBikingCadenceInRevPerMinute: 85,
+        max20MinPower: 280,
+        workoutId: 99,
+        userRoles: ["SCOPE_CONNECT_READ"],
+      },
+    ]) as Record<string, unknown>[];
+    expect(a.averageBikingCadenceInRevPerMinute).toBe(85);
+    expect(a.max20MinPower).toBe(280);
+    expect(a.workoutId).toBe(99);
+    expect(a).not.toHaveProperty("userRoles");
+  });
+
+  it("buckets heart rate on local hours and reports the offset", () => {
+    // UTC+05:30: 08:00Z is 13:30 local, inside the 13:00 local bucket
+    const shaped = shapeHeartRates({
+      calendarDate: "2026-12-11",
+      startTimestampLocal: "2026-12-11T05:30:00.0",
+      startTimestampGMT: "2026-12-11T00:00:00.0",
+      heartRateValues: [[Date.UTC(2026, 11, 11, 8, 0, 0), 70]],
+    }) as { hourly: { start: string }[]; utcOffsetMinutes: number };
+    expect(shaped.utcOffsetMinutes).toBe(330);
+    expect(shaped.hourly[0]?.start).toBe("2026-12-11T13:00:00");
+  });
+
+  it("keeps the sleep stage timeline in local time", () => {
+    const shaped = shapeSleep({
+      dailySleepDTO: {
+        calendarDate: "2026-12-11",
+        sleepTimeSeconds: 23311,
+        sleepStartTimestampLocal: Date.UTC(2026, 11, 11, 0, 2, 0),
+        sleepStartTimestampGMT: Date.UTC(2026, 11, 10, 22, 2, 0),
+        sleepNeed: { actual: 28800 },
+      },
+      sleepLevels: [
+        { startGMT: "2026-12-10T22:02:00.0", endGMT: "2026-12-10T22:40:00.0", activityLevel: 0 },
+      ],
+    }) as {
+      dailySleepDTO: Record<string, unknown>;
+      sleepLevels: unknown[];
+      utcOffsetMinutes: number;
+    };
+    expect(shaped.utcOffsetMinutes).toBe(120);
+    expect(shaped.dailySleepDTO.sleepNeed).toEqual({ actual: 28800 });
+    expect(shaped.sleepLevels).toEqual([
+      { start: "2026-12-11T00:02:00", end: "2026-12-11T00:40:00", stage: "deep" },
+    ]);
+  });
+
+  it("converts calendar activity units to seconds and meters", () => {
+    const shaped = shapeCalendar({
+      month: 11,
+      year: 2026,
+      calendarItems: [
+        {
+          id: 1,
+          itemType: "activity",
+          title: "Run",
+          date: "2026-12-11",
+          duration: 3343781,
+          distance: 598136,
+        },
+      ],
+    }) as { calendarItems: Record<string, unknown>[] };
+    expect(shaped.calendarItems[0]).toMatchObject({
+      durationSeconds: 3343.781,
+      distanceMeters: 5981.36,
+    });
+    expect(shaped.calendarItems[0]).not.toHaveProperty("duration");
+  });
+
+  it("emits age instead of birth date", () => {
+    const shaped = shapeUserSettings({
+      userData: { birthDate: "1986-09-17", weight: 84099, ftpAutoDetected: true },
+    }) as { userData: Record<string, unknown> };
+    expect(shaped.userData).not.toHaveProperty("birthDate");
+    expect(typeof shaped.userData.age).toBe("number");
+    expect(shaped.userData.ftpAutoDetected).toBe(true);
   });
 });

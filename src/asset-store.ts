@@ -1,11 +1,11 @@
 /**
  * Server side of the replay's asset pack: a file is read from the local cache
- * (~/.cache/run-coach/replay-assets), else downloaded once from the pack's
+ * (~/.cache/garmin-mcp-app/replay-assets), else downloaded once from the pack's
  * GitHub release; either way it must match the manifest's SHA-256. The view
  * never fetches anything itself.
  *
- * RUN_COACH_ASSETS=off disables downloading (only cached files are served);
- * RUN_COACH_ASSETS_URL points at another copy of the release.
+ * GARMIN_MCP_APP_ASSETS=off disables downloading (only cached files are served);
+ * GARMIN_MCP_APP_ASSETS_URL points at another copy of the release.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -16,14 +16,14 @@ import { USER_AGENT } from "./geo/request.js";
 
 export function assetDir() {
   return join(
-    process.env.RUN_COACH_CACHE ?? join(homedir(), ".cache", "run-coach"),
+    process.env.GARMIN_MCP_APP_CACHE ?? join(homedir(), ".cache", "garmin-mcp-app"),
     "replay-assets",
   );
 }
 
 function releaseUrl() {
   return (
-    process.env.RUN_COACH_ASSETS_URL ??
+    process.env.GARMIN_MCP_APP_ASSETS_URL ??
     `https://github.com/chenhunghan/garmin-mcp-app/releases/download/${ASSET_RELEASE}/`
   );
 }
@@ -46,7 +46,7 @@ export async function readAsset(
   } catch {
     // Not cached yet
   }
-  if (process.env.RUN_COACH_ASSETS === "off") throw new Error("Asset downloads are off");
+  if (process.env.GARMIN_MCP_APP_ASSETS === "off") throw new Error("Asset downloads are off");
   let p = pending.get(name);
   if (!p) {
     p = (async () => {

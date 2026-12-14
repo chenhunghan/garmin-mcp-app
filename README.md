@@ -60,18 +60,18 @@ Clients that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/
 
 Run your own garmin-mcp-app on Cloudflare's free plan (no credit card) and add it to Claude. It works in Claude on the web, on your computer and on your phone. One garmin-mcp-app can serve your household: everyone signs in with their own Garmin account and sees only their own data.
 
-Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys and auto-updates. Tick **Create private Git repository**.
+Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys (auto-updates take one extra click after deploying — see below). Tick **Create private Git repository**.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
-1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates deploy automatically.
+1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates can deploy automatically.
 2. Tick **Create private Git repository** (recommended). Leave the project name, KV namespace, and build/deploy commands exactly as prefilled.
 3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Choose a long password only you know, then tap **Deploy**.
 4. Open your garmin-mcp-app's address when the deploy finishes (`https://garmin-mcp-app.<you>.workers.dev`). The page walks you through adding it to Claude: copy the address, add it under Claude's *Customize → Connectors → Add custom connector*, then connect with your password and your Garmin sign-in.
 
 **Your household:** open the **Owner page** (linked from that page), choose **Invite someone** and send them the message. They add the same address in their own Claude, choose *I'm a household member*, enter the invite code and sign in with their own Garmin account. Later they connect with their Garmin sign-in alone. You can remove someone anytime, which deletes their sign-in and disconnects their apps.
 
-**Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow. If Actions shows no such workflow, enable Actions in your copy first — scheduled updates only run once Actions is on.
+**Turn on auto-updates (one time):** Cloudflare's copy leaves out the update workflow, so after deploying, open the build log in Cloudflare (Workers & Pages → your Worker → Deployments) and follow the **“One-time step to turn on weekly auto-updates”** link there — it opens GitHub with the file filled in; click **Commit changes** and you're done. From then on, updates install themselves: your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
 
 When Garmin's sign-in expires you never need to reconnect: the app shows its sign-in form, and where it can't, the answer carries a one-time sign-in link (valid 10 minutes).
 
@@ -81,7 +81,7 @@ When Garmin's sign-in expires you never need to reconnect: the app shows its sig
 - **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps that are already connected keep working.
 - **ChatGPT** (web): turn on developer mode, add an app with your garmin-mcp-app address and OAuth, then connect the same way. Whether your plan allows custom MCP servers is up to OpenAI.
 - **Encryption key:** garmin-mcp-app generates the key that encrypts Garmin sign-ins on first start. To use your own instead, add a `TOKEN_ENCRYPTION_KEY` secret (`openssl rand -hex 32`) before anyone signs in; changing it later means everyone signs in to Garmin again.
-- **Updates:** the updater replaces every file except `wrangler.jsonc` (merged, so the IDs Cloudflare wrote into it stay) and `.github/`. If a release clashes with your `wrangler.jsonc`, the run fails and changes nothing.
+- **Updates:** after the one-time step above, the updater replaces every file except `wrangler.jsonc` (merged, so your deployed name and the IDs Cloudflare wrote into it stay) and `.github/`. The workflow template also lives at `docs/update-garmin-mcp-app.yml` in your copy, in case you ever need to add it by hand.
 - **Household size:** up to 8 members besides you, each with their own encrypted vault.
 - **Free plan limits:** a long-range performance dashboard loads its metrics over several calls, and the 3D replay's real map (elevation and OpenStreetMap) isn't available yet.
 - **Debugging:** production stores no logs. `npx wrangler tail` shows live requests; `npm run deploy:dev` deploys a separate `garmin-mcp-app-dev` Worker with logs on.
@@ -97,7 +97,7 @@ with their own Garmin account and sees only their own data.
 
 **1. Deploy your own garmin-mcp-app**
 
-Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys and auto-updates. Tick **Create private Git repository**.
+Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your account, and that copy is what deploys (auto-updates take one extra click after deploying — see below). Tick **Create private Git repository**.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/garmin-mcp-app)
 
@@ -125,7 +125,7 @@ and tests it with your daily briefing. Then ask “How am I today?”
 <summary>Household, updates, and what Muse can and can't do</summary>
 
 - **Household:** open the **Owner page** (linked from your Worker page), choose **Invite someone**, and send them the message. They deploy nothing — they paste the same 2-line prompt into their own Muse with your Worker address, choose *I'm a household member*, enter the invite code, and sign in with their own Garmin account.
-- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow. If Actions shows no such workflow, enable Actions in your copy first — scheduled updates only run once Actions is on.
+- **Auto-updates:** one-time step after deploying — Cloudflare's copy leaves out the update workflow, so follow the **“One-time step to turn on weekly auto-updates”** link in your Cloudflare build log (Workers & Pages → your Worker → Deployments), then click **Commit changes** in GitHub. After that, updates install themselves every Monday. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
 - **Sign-in expired:** open your Worker address and sign in to Garmin again. Where Muse can't show the sign-in form, a tool answer will carry a one-time sign-in link (valid 10 minutes).
 - **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
 - **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.

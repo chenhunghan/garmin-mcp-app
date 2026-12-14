@@ -6,8 +6,8 @@ name: Update garmin-mcp-app
 # connected apps stay as they are.
 #
 # - wrangler.jsonc (where Cloudflare wrote your resource IDs) is merged, not
-#   replaced: if a release changes it in a way that clashes with yours, this
-#   run fails and changes nothing.
+#   replaced: your deployed name and resource IDs win any clash, and other
+#   release changes still apply.
 # - Other files are replaced by the release's, so edits you made to them are
 #   overwritten. `.github/` isn't touched (GitHub doesn't let workflows change
 #   workflows).

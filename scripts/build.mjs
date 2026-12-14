@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { rmSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { printBootstrapNotice } from "./update-bootstrap.mjs";
 
 const run = (cmd) => {
   console.log(`$ ${cmd}`);
@@ -34,3 +35,7 @@ mkdirSync("build/worker-assets", { recursive: true });
 copyFileSync("dist/app.html", "build/worker-assets/app.html");
 
 console.log("\nBuild complete!");
+
+// Deployed copies have no .github/ (Cloudflare's copy drops it), so no
+// auto-update workflow: print the one-time bootstrap link in the build log.
+printBootstrapNotice();

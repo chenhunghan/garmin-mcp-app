@@ -71,10 +71,12 @@ jobs:
             exit 0
           fi
 
-          # wrangler.jsonc: three-way merge of yours, the release you had and the new one
+          # wrangler.jsonc: three-way merge of yours, the release you had and the new one.
+          # --ours: your deployed name/KV id win conflicts (e.g. you renamed the
+          # project in the Deploy form); non-conflicting upstream changes still apply.
           cp wrangler.jsonc "$work/ours.jsonc"
           if curl -fsSL "$(tarball "$CURRENT")" | tar -xz -C "$work/base" --strip-components=1; then
-            if ! git merge-file -p "$work/ours.jsonc" "$work/base/wrangler.jsonc" "$work/new/wrangler.jsonc" > "$work/merged.jsonc"; then
+            if ! git merge-file --ours -p "$work/ours.jsonc" "$work/base/wrangler.jsonc" "$work/new/wrangler.jsonc" > "$work/merged.jsonc"; then
               echo "::error::garmin-mcp-app $LATEST changes wrangler.jsonc in a way that clashes with your copy. Nothing was changed. Merge wrangler.jsonc from the release by hand, or open an issue at https://github.com/$UPSTREAM/issues."
               exit 1
             fi

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,12 +9,19 @@ import * as bootstrap from "../scripts/update-bootstrap.mjs";
 const template = readFileSync("docs/update-garmin-mcp-app.yml", "utf8");
 
 describe("update workflow template", () => {
-  it("is identical to the real workflow, so the copy can't drift", () => {
-    // Cloudflare's Deploy-button copy drops .github/, so the template in
-    // docs/ is what deployed copies bootstrap from.
-    expect(template).toBe(
-      readFileSync(".github/workflows/update-garmin-mcp-app.yml", "utf8"),
-    );
+  // Cloudflare's Deploy-button copy drops .github/, so the template in
+  // docs/ is what deployed copies bootstrap from. The strict identity
+  // check only makes sense upstream, where the canonical workflow files
+  // live: in a deployed copy .github/ is absent before bootstrap, and
+  // after bootstrap it holds the compacted workflow (comments stripped
+  // for the prefilled-editor URL), which also never updates in place.
+  // Upstream is recognisable by its other workflows, which a copy never
+  // receives — bootstrap adds only the update workflow.
+  const isUpstream =
+    existsSync(".github/workflows/ci.yml") || existsSync(".github/workflows/release-please.yml");
+
+  it.skipIf(!isUpstream)("is identical to the real workflow, so the copy can't drift", () => {
+    expect(template).toBe(readFileSync(".github/workflows/update-garmin-mcp-app.yml", "utf8"));
   });
 
   it("keeps the --ours wrangler merge", () => {
@@ -44,9 +51,7 @@ describe("prefilledUrl", () => {
     expect(url.length).toBeLessThanOrEqual(7500);
     const parsed = new URL(url);
     expect(parsed.pathname).toBe("/someone/my-copy/new/main");
-    expect(parsed.searchParams.get("filename")).toBe(
-      ".github/workflows/update-garmin-mcp-app.yml",
-    );
+    expect(parsed.searchParams.get("filename")).toBe(".github/workflows/update-garmin-mcp-app.yml");
     const value = parsed.searchParams.get("value") ?? "";
     expect(value).toContain("name: Update garmin-mcp-app");
     expect(value).toContain("git merge-file --ours -p");
@@ -55,15 +60,11 @@ describe("prefilledUrl", () => {
 
   it("rejects a bad repo and falls back to main for a bad branch", () => {
     expect(bootstrap.prefilledUrl("not a repo", "main", template)).toBeNull();
-    expect(bootstrap.prefilledUrl("someone/my-copy", "x?y", template)).toContain(
-      "/new/main?",
-    );
+    expect(bootstrap.prefilledUrl("someone/my-copy", "x?y", template)).toContain("/new/main?");
   });
 
   it("returns null when the workflow is too long for a URL", () => {
-    expect(
-      bootstrap.prefilledUrl("someone/my-copy", "main", template.repeat(4)),
-    ).toBeNull();
+    expect(bootstrap.prefilledUrl("someone/my-copy", "main", template.repeat(4))).toBeNull();
   });
 });
 

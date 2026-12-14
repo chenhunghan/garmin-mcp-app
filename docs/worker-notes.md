@@ -168,7 +168,7 @@ the stdio bundle contains nothing from `src/worker/`.
 ## Later
 
 - Keep `wrangler.jsonc` stable, migrations append-only, never rename bindings or
-  `GarminVault`: the updater merges it, but a clash stops updates for everyone.
+  `GarminVault`: the updater merges it with your copy winning clashes, so a release change in the same hunk as a copy's name/IDs is silently dropped.
 - Check with a real Deploy-button copy: Actions enabled, the updater's push
   triggers Workers Builds, scheduled runs keep running.
 - Real map in the browser; hardening the sign-in pages against look-alike sites.

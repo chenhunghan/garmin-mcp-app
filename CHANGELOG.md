@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.1...garmin-mcp-app-v0.13.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **updater:** bootstrap auto-updates in Cloudflare copies that drop .github ([#70](https://github.com/chenhunghan/garmin-mcp-app/issues/70)) ([3f2b321](https://github.com/chenhunghan/garmin-mcp-app/commit/3f2b3218ccade965b680c9276414ecfb70834705))
+
 ## [0.13.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.0...garmin-mcp-app-v0.13.1) (2026-12-11)
 
 

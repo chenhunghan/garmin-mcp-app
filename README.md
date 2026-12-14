@@ -71,7 +71,7 @@ Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your
 
 **Your household:** open the **Owner page** (linked from that page), choose **Invite someone** and send them the message. They add the same address in their own Claude, choose *I'm a household member*, enter the invite code and sign in with their own Garmin account. Later they connect with their Garmin sign-in alone. You can remove someone anytime, which deletes their sign-in and disconnects their apps.
 
-**Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
+**Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. The owner page shows your version. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow. If Actions shows no such workflow, enable Actions in your copy first — scheduled updates only run once Actions is on.
 
 When Garmin's sign-in expires you never need to reconnect: the app shows its sign-in form, and where it can't, the answer carries a one-time sign-in link (valid 10 minutes).
 
@@ -125,7 +125,7 @@ and tests it with your daily briefing. Then ask “How am I today?”
 <summary>Household, updates, and what Muse can and can't do</summary>
 
 - **Household:** open the **Owner page** (linked from your Worker page), choose **Invite someone**, and send them the message. They deploy nothing — they paste the same 2-line prompt into their own Muse with your Worker address, choose *I'm a household member*, enter the invite code, and sign in with their own Garmin account.
-- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
+- **Updates install themselves:** your copy checks for a new release every Monday and Cloudflare redeploys it. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow. If Actions shows no such workflow, enable Actions in your copy first — scheduled updates only run once Actions is on.
 - **Sign-in expired:** open your Worker address and sign in to Garmin again. Where Muse can't show the sign-in form, a tool answer will carry a one-time sign-in link (valid 10 minutes).
 - **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
 - **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.

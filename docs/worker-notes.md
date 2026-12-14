@@ -72,8 +72,14 @@ the stdio bundle contains nothing from `src/worker/`.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): weekly, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way
-  merges `wrangler.jsonc` (yours / the release you had / the new one) and pushes;
-  Workers Builds redeploys. Upstream CI and release jobs skip copies.
+  merges `wrangler.jsonc` (yours / the release you had / the new one, `--ours` on
+  conflicts so a renamed project keeps its name/IDs) and pushes; Workers Builds
+  redeploys. Upstream CI and release jobs skip copies. Cloudflare's Deploy-button
+  copy drops `.github/` entirely (verified 2026-12-14; undocumented), so copies
+  start with no updater: the workflow is duplicated at
+  `docs/update-garmin-mcp-app.yml` (test-enforced identical) and the build prints
+  a prefilled GitHub editor link when the workflow is missing
+  (`scripts/update-bootstrap.mjs`) for a one-time commit.
 - **`form-action` must include the client's redirect origin**: browsers apply it
   to the redirect after the last form POST, which goes to claude.ai/chatgpt.com.
 - **Sign-in through the AuthAdapter.** `garmin-login`/`garmin-submit-mfa` call

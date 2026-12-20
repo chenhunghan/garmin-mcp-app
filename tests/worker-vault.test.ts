@@ -469,6 +469,8 @@ describe("household", () => {
     const { vault } = setup();
     const { nonce } = await vault.issueLinkNonce();
     expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(true);
+    // The same form sent twice shares its sign-in id: still one sign-in
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(false);
     expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
     await vault.releaseLinkNonce(nonce, "tab-2");
     expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
@@ -619,6 +621,31 @@ describe("token refreshes racing a logout or an account switch", () => {
 
     expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
     expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a refresh doesn't restore tokens a logout deleted while they were decrypted", async () => {
+    let refreshed = 0;
+    const { vault, now } = setup({
+      refresh: async (t) => {
+        refreshed++;
+        return { ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } };
+      },
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let logoutDuringDecrypt = true;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      if (logoutDuringDecrypt) {
+        logoutDuringDecrypt = false;
+        await vault.clearTokens();
+      }
+      return plain;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+    expect(await vault.loadTokens()).toBeNull();
+    expect(refreshed).toBe(0);
   });
 
   it("a refresh can't save over a logout that lands while it seals the new tokens", async () => {

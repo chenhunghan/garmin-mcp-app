@@ -25,6 +25,8 @@ export class GarminClient {
   private oauth2Token: OAuth2Token | null = null;
   /** Bumped by every sign-in and logout: a refresh that started before one mustn't save over it */
   private tokenEpoch = 0;
+  /** Token storage calls run one at a time, so a logout can't land in the middle of a save */
+  private storageQueue: Promise<unknown> = Promise.resolve();
   private storage: TokenStorage;
   private domain: string;
   private userAgent: string;
@@ -54,12 +56,8 @@ export class GarminClient {
       return { status: "needs_mfa", mfaState: result.mfaState };
     }
 
-    await this.exchangeAndSave(result.ticket);
-    return {
-      status: "success",
-      oauth1: this.oauth1Token!,
-      oauth2: this.oauth2Token!,
-    };
+    const { oauth1, oauth2 } = await this.exchangeAndSave(result.ticket);
+    return { status: "success", oauth1, oauth2 };
   }
 
   async submitMfa(mfaCode: string, mfaState?: MfaState): Promise<void> {
@@ -73,10 +71,16 @@ export class GarminClient {
   }
 
   async resume(): Promise<void> {
-    const tokens = await this.storage.load();
-    if (!tokens) throw new GarminAuthError("No saved tokens found");
-    this.oauth1Token = tokens.oauth1;
-    this.oauth2Token = tokens.oauth2;
+    const epoch = this.tokenEpoch;
+    const tokens = await this.serialized(() => this.storage.load());
+    if (epoch !== this.tokenEpoch) {
+      // Logged out or signed in while loading: that wins over what was loaded
+      if (!this.isAuthenticated) throw new GarminAuthError("Signed out while loading tokens");
+    } else {
+      if (!tokens) throw new GarminAuthError("No saved tokens found");
+      this.oauth1Token = tokens.oauth1;
+      this.oauth2Token = tokens.oauth2;
+    }
 
     if (this.isOAuth2Expired()) {
       await this.refreshOAuth2();
@@ -106,7 +110,7 @@ export class GarminClient {
     this.profileIds = null;
     this.oauth1Token = null;
     this.oauth2Token = null;
-    await this.storage.clear();
+    await this.serialized(() => this.storage.clear());
   }
 
   // ── Garmin Connect API ────────────────────────────────
@@ -509,13 +513,26 @@ export class GarminClient {
     return this.profileIds;
   }
 
-  private async exchangeAndSave(ticket: string): Promise<void> {
+  private async exchangeAndSave(
+    ticket: string,
+  ): Promise<{ oauth1: OAuth1Token; oauth2: OAuth2Token }> {
+    const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
+    const oauth1 = await oauth.getOAuth1Token(ticket, this.domain, consumer);
+    const oauth2 = await oauth.exchangeOAuth2(oauth1, consumer);
+    // Published together once Garmin answered, so a refresh that started
+    // during the sign-in sees the change and drops its result
     this.tokenEpoch++;
     this.profileIds = null;
-    const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
-    this.oauth1Token = await oauth.getOAuth1Token(ticket, this.domain, consumer);
-    this.oauth2Token = await oauth.exchangeOAuth2(this.oauth1Token, consumer);
-    await this.storage.save(this.oauth1Token, this.oauth2Token);
+    this.oauth1Token = oauth1;
+    this.oauth2Token = oauth2;
+    await this.serialized(() => this.storage.save(oauth1, oauth2));
+    return { oauth1, oauth2 };
+  }
+
+  private serialized<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.storageQueue.then(task);
+    this.storageQueue = run.catch(() => undefined);
+    return run;
   }
 
   private isOAuth2Expired(): boolean {
@@ -530,13 +547,17 @@ export class GarminClient {
     const epoch = this.tokenEpoch;
     const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
     const oauth2 = await oauth.exchangeOAuth2(oauth1, consumer);
-    if (epoch !== this.tokenEpoch) {
-      // Logged out or signed in meanwhile: that wins, and this token is dropped
-      if (!this.oauth2Token) throw new GarminAuthError("Signed out while the request was running");
-      return;
-    }
-    this.oauth2Token = oauth2;
-    await this.storage.save(oauth1, oauth2);
+    // Checked in the queue: a logout or sign-in queued before this save wins
+    await this.serialized(async () => {
+      if (epoch !== this.tokenEpoch) {
+        // Logged out or signed in meanwhile: that wins, and this token is dropped
+        if (!this.oauth2Token)
+          throw new GarminAuthError("Signed out while the request was running");
+        return;
+      }
+      this.oauth2Token = oauth2;
+      await this.storage.save(oauth1, oauth2);
+    });
   }
 
   private async makeApiRequest(

@@ -28,8 +28,15 @@ const oauth2 = (access: string, expiresAt: number): OAuth2Token => ({
 
 function memoryStorage(initial: { oauth1: OAuth1Token; oauth2: OAuth2Token } | null) {
   let tokens = initial;
+  let heldSave: { reached: () => void; released: Promise<void> } | undefined;
   const storage: TokenStorage = {
     save: async (o1, o2) => {
+      const hold = heldSave;
+      heldSave = undefined;
+      if (hold) {
+        hold.reached();
+        await hold.released;
+      }
       tokens = { oauth1: o1, oauth2: o2 };
     },
     load: async () => tokens,
@@ -37,17 +44,32 @@ function memoryStorage(initial: { oauth1: OAuth1Token; oauth2: OAuth2Token } | n
       tokens = null;
     },
   };
-  return { storage, current: () => tokens };
+  /** Holds the next save before it writes, as file writes take a while. */
+  const holdNextSave = () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const started = new Promise<void>((r) => (reached = r));
+    heldSave = { reached, released: new Promise<void>((r) => (release = r)) };
+    return { started, release: () => release() };
+  };
+  return { storage, current: () => tokens, holdNextSave };
 }
 
 const html = (body: string) =>
   new Response(`<html><head>${body}</head></html>`, { headers: { "Content-Type": "text/html" } });
 
-/** Fake Garmin: SSO signs in account B; account A's OAuth2 exchange waits for `release()`. */
-function fakeGarmin() {
+/**
+ * Fake Garmin: SSO signs in account B. Account A's OAuth2 exchange waits for
+ * `release()` unless `holdRefresh` is false; with `holdSignIn`, B's OAuth1
+ * step waits for `releaseSignIn()`.
+ */
+function fakeGarmin({ holdRefresh = true, holdSignIn = false } = {}) {
   let release!: () => void;
   let markStarted!: () => void;
   const started = new Promise<void>((r) => (markStarted = r));
+  let releaseSignIn!: () => void;
+  let markSignInStarted!: () => void;
+  const signInStarted = new Promise<void>((r) => (markSignInStarted = r));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -59,13 +81,17 @@ function fakeGarmin() {
         return html(`<title>Success</title><a href="${SSO}/embed?ticket=ST-B">x</a>`);
       }
       if (url.includes("/oauth/preauthorized")) {
+        if (holdSignIn) {
+          markSignInStarted();
+          await new Promise<void>((r) => (releaseSignIn = r));
+        }
         return new Response("oauth_token=token-B&oauth_token_secret=secret-B");
       }
       if (url.includes("/oauth/exchange/user/2.0")) {
         const account = /oauth_token="token-(\w)"/.exec(
           new Headers(init.headers).get("Authorization") ?? "",
         )?.[1];
-        if (account === "A") {
+        if (account === "A" && holdRefresh) {
           markStarted();
           await new Promise<void>((r) => (release = r));
         }
@@ -80,7 +106,12 @@ function fakeGarmin() {
       throw new Error(`unexpected ${url}`);
     }),
   );
-  return { started, release: () => release() };
+  return {
+    started,
+    release: () => release(),
+    signInStarted,
+    releaseSignIn: () => releaseSignIn(),
+  };
 }
 
 afterEach(() => {
@@ -124,6 +155,48 @@ describe("token refresh racing a logout or a sign-in", () => {
     expect(current()?.oauth1.oauth_token).toBe("token-B");
     expect(current()?.oauth2.access_token).toBe("access-B-new");
     expect(client.tokens.oauth2?.access_token).toBe("access-B-new");
+  });
+
+  it("a refresh that started during a sign-in doesn't overwrite the signed-in account", async () => {
+    const garmin = fakeGarmin({ holdSignIn: true });
+    const { storage, current } = memoryStorage({
+      oauth1: oauth1("A"),
+      oauth2: oauth2("access-A-old", now() - 10),
+    });
+    const client = new GarminClient({ storage, oauthConsumer: consumer });
+
+    const signingIn = client.login("b@example.com", "pw");
+    await garmin.signInStarted;
+    const call = client.resume();
+    await garmin.started;
+    garmin.releaseSignIn();
+    await signingIn;
+    garmin.release();
+    await call;
+
+    expect(current()?.oauth1.oauth_token).toBe("token-B");
+    expect(current()?.oauth2.access_token).toBe("access-B-new");
+    expect(client.tokens.oauth2?.access_token).toBe("access-B-new");
+  });
+
+  it("a logout while a refresh writes its tokens stays logged out", async () => {
+    fakeGarmin({ holdRefresh: false });
+    const { storage, current, holdNextSave } = memoryStorage({
+      oauth1: oauth1("A"),
+      oauth2: oauth2("access-A-old", now() - 10),
+    });
+    const client = new GarminClient({ storage, oauthConsumer: consumer });
+    const save = holdNextSave();
+
+    const call = client.resume();
+    await save.started;
+    const loggingOut = client.logout();
+    save.release();
+    await loggingOut;
+    await call.catch(() => undefined);
+
+    expect(current()).toBeNull();
+    expect(client.isAuthenticated).toBe(false);
   });
 
   it("a refresh with nothing in between saves the new token", async () => {

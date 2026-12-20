@@ -862,6 +862,19 @@ describe("self-hosted Worker", () => {
     expect(statuses).toEqual([200, 410]);
   });
 
+  it("a sign-in form sent twice at once completes one sign-in", async () => {
+    const link = await signInLink(await ownerToken());
+    const tab = new Browser("203.0.113.86");
+    await tab.send(link);
+    const hold = holdProfile("other@example.com");
+    const sends = [1, 2].map(() => tab.post("/signin", { email: "other@example.com", password: "x" }));
+    await hold.waiting(2);
+    hold.release();
+
+    const statuses = (await Promise.all(sends)).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 410]);
+  });
+
   it("an invite used by two people at once admits only one", async () => {
     const code = await invite();
     const holds = [holdProfile("guest1@example.com"), holdProfile("guest2@example.com")];

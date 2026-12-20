@@ -291,9 +291,11 @@ export class Vault {
    */
   freshTokens(): Promise<Tokens | null> {
     this.refreshing ??= (async () => {
-      const tokens = await this.loadTokens();
-      if (!tokens || tokens.oauth2.expires_at - 60 > this.now() / 1000) return tokens;
+      // Before loading: decrypting awaits WebCrypto, which lets other requests in
       const generation = this.tokenGeneration;
+      const tokens = await this.loadTokens();
+      if (generation !== this.tokenGeneration) return this.loadTokens();
+      if (!tokens || tokens.oauth2.expires_at - 60 > this.now() / 1000) return tokens;
       try {
         const fresh = await this.refresh(tokens);
         // Signed out or in again meanwhile: that wins over this refresh
@@ -567,12 +569,12 @@ export class Vault {
 
   /**
    * Reserves the link for the sign-in `by` while it keeps the account, so two
-   * tabs can't both finish with one link. False when the link is used,
-   * expired, or reserved by another sign-in.
+   * tabs, or one form sent twice, can't both finish with one link. False when
+   * the link is used, expired, or reserved already.
    */
   async claimLinkNonce(nonce: string, by: string): Promise<boolean> {
     const rec = await this.storage.get<{ exp: number; claimedBy?: string }>(`link:${nonce}`);
-    if (!rec || rec.exp <= this.now() || (rec.claimedBy && rec.claimedBy !== by)) return false;
+    if (!rec || rec.exp <= this.now() || rec.claimedBy) return false;
     await this.storage.put(`link:${nonce}`, { ...rec, claimedBy: by });
     return true;
   }

@@ -77,9 +77,10 @@ the stdio bundle contains nothing from `src/worker/`.
   members and 5 open invites.
 - **Token races:** `tokenGeneration` is bumped when tokens are stored or
   cleared. A refresh (the vault's own, or a request's client after a 401,
-  through `saveRefreshedTokens`) checks it after sealing, right before the put,
-  since a WebCrypto await lets other requests in; so a refresh never undoes a
-  logout, an account switch or a new sign-in.
+  through `saveRefreshedTokens`) records it before loading the tokens and
+  checks it after sealing, right before the put, since a WebCrypto await lets
+  other requests in; so a refresh never undoes a logout, an account switch or
+  a new sign-in.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): weekly, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way

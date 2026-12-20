@@ -219,7 +219,13 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     await vault.deleteSignIn(id);
     return linkUsedPage();
   }
-  const placed = await place(env, tx, signedIn);
+  let placed: Placement;
+  try {
+    placed = await place(env, tx, signedIn);
+  } catch (err) {
+    if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id).catch(() => undefined);
+    throw err;
+  }
   if ("error" in placed) {
     await vault.deleteSignIn(id);
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);

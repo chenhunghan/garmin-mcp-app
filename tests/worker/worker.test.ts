@@ -50,6 +50,8 @@ const NAMES: Record<number, string> = {
 /** Each account's steps, so tests can tell whose data a token reads */
 const STEPS: Record<number, number> = { 1: 9000, 3: 5000 };
 const garminCalls: string[] = [];
+/** A profile name too large to send to the Durable Object: keeping the account then throws */
+let oversizedProfileName = false;
 
 /**
  * Sign-ins held at the profile request, the last Garmin call before the Worker
@@ -145,7 +147,8 @@ async function garmin(request: Request): Promise<Response> {
         await hold.released;
       }
       const id = profileId(email);
-      return Response.json({ profileId: id, displayName: "runner", fullName: NAMES[id] ?? null });
+      const fullName = oversizedProfileName ? "x".repeat(40_000_000) : (NAMES[id] ?? null);
+      return Response.json({ profileId: id, displayName: "runner", fullName });
     }
     if (url.pathname.startsWith("/usersummary-service/stats/steps/daily/")) {
       const totalSteps = STEPS[profileId(email)] ?? 1;
@@ -873,6 +876,25 @@ describe("self-hosted Worker", () => {
 
     const statuses = (await Promise.all(sends)).map((r) => r.status).sort();
     expect(statuses).toEqual([200, 410]);
+  });
+
+  it("a sign-in that fails unexpectedly leaves its link usable", async () => {
+    const link = await signInLink(await ownerToken());
+    const failing = new Browser("203.0.113.87");
+    await failing.send(link);
+    oversizedProfileName = true;
+    try {
+      const res = await failing.post("/signin", { email: "other@example.com", password: "x" });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      oversizedProfileName = false;
+    }
+
+    const retry = new Browser("203.0.113.88");
+    await retry.send(link);
+    expect((await retry.post("/signin", { email: "other@example.com", password: "x" })).status).toBe(
+      200,
+    );
   });
 
   it("an invite used by two people at once admits only one", async () => {

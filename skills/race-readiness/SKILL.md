@@ -18,6 +18,9 @@ them against what the user has actually done.
    the longest runs are not silently omitted.
 3. `get-lactate-threshold` and `get-personal-records` for anchors.
 4. `get-user-settings` for weight — fueling math needs it. Ask if absent.
+   Garmin reports `weight` in **grams** (84100 means 84.1 kg) and `height`
+   in cm: divide weight by 1000 before any per-kg math, and sanity-check
+   the result is a plausible human weight before using it.
 
 ## Checking the prediction
 

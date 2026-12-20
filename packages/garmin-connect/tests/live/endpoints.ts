@@ -12,6 +12,8 @@ export interface LiveContext {
   adaptivePlanId?: number;
   /** An active non-adaptive plan, when the account follows one */
   phasedPlanId?: number;
+  /** Day the active-plans fixture was made for (synthetic); a live run uses `date` */
+  planDate?: string;
 }
 
 export interface EndpointCase {
@@ -110,7 +112,7 @@ export const endpoints: EndpointCase[] = [
   { name: "gear", call: (c) => c.getGear() },
   { name: "goals", call: (c) => c.getGoals() },
   { name: "trainingPlans", call: (c) => c.getTrainingPlans() },
-  { name: "activeTrainingPlans", call: (c, x) => c.getActiveTrainingPlans(x.date) },
+  { name: "activeTrainingPlans", call: (c, x) => c.getActiveTrainingPlans(x.planDate ?? x.date) },
   {
     name: "trainingPlanAdaptive",
     call: (c, x) => c.getAdaptiveTrainingPlan(x.adaptivePlanId!),

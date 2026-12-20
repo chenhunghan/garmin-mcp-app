@@ -906,6 +906,33 @@ function daysBetween(a: string, b: string): number {
 }
 
 const day = (v: unknown) => (typeof v === "string" && v.length >= 10 ? v.slice(0, 10) : undefined);
+/** Monday of the week `d` (YYYY-MM-DD) falls in. */
+function mondayOf(d: string): string {
+  const ms = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  const dow = new Date(ms).getUTCDay();
+  return new Date(ms - ((dow + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The plan week `date` is in: Garmin's own `weekId` from a task in the same
+ * calendar week, else counted in Monday-to-Sunday weeks from the start (a plan
+ * starting on a Tuesday is in week 2 the next Monday).
+ */
+function weekOf(
+  tasks: Rec[],
+  taskDate: (t: Rec) => string | undefined,
+  start: string,
+  date: string,
+) {
+  const monday = mondayOf(date);
+  const same = tasks.find((t) => {
+    const d = taskDate(t);
+    return d !== undefined && typeof t.weekId === "number" && mondayOf(d) === monday;
+  });
+  if (same) return same.weekId as number;
+  return daysBetween(mondayOf(start), monday) / 7 + 1;
+}
+
 /** `obj` without null/undefined fields (and long floats rounded). */
 const compact = (obj: Rec) => pick(obj, Object.keys(obj));
 const key = (v: unknown, k: string) => (isRec(v) && typeof v[k] === "string" ? v[k] : undefined);
@@ -914,11 +941,18 @@ const key = (v: unknown, k: string) => (isRec(v) && typeof v[k] === "string" ? v
  * A training plan (adaptive `fbt-adaptive/{id}` or `phased/{id}` detail) for
  * the model: what the plan is, where `date` falls in it (week, phase), how many
  * of its workouts before `date` are done (adaptive plans only report status),
- * and only the workouts from `date` for `days` days. A plan holds 100–200
+ * and only the workouts from `date` for `days` days. Progress stops at
+ * `today` (default `date`): asking about next week mustn't count this week's
+ * remaining workouts as missed. A plan holds 100–200
  * tasks with long descriptions; returning them all would cost far more context
  * than "what's on this week" needs.
  */
-export function shapeTrainingPlan(raw: unknown, date: string, days: number): unknown {
+export function shapeTrainingPlan(
+  raw: unknown,
+  date: string,
+  days: number,
+  today: string = date,
+): unknown {
   if (!isRec(raw)) return prune(raw);
   const sport = key(raw.trainingType, "typeKey");
   const start = day(raw.startDate);
@@ -947,7 +981,11 @@ export function shapeTrainingPlan(raw: unknown, date: string, days: number): unk
       ? t.taskWorkout.adaptiveCoachingWorkoutStatus
       : undefined;
 
-  const before = tasks.filter((t) => !isRest(t) && (taskDate(t) ?? "") < date);
+  const cutoff = today < date ? today : date;
+  const before = tasks.filter((t) => {
+    const d = taskDate(t);
+    return d !== undefined && !isRest(t) && d < cutoff;
+  });
   const withStatus = before.filter((t) => statusOf(t) !== undefined);
   const progress = withStatus.length
     ? {
@@ -959,7 +997,13 @@ export function shapeTrainingPlan(raw: unknown, date: string, days: number): unk
   const workouts = tasks
     .filter((t) => {
       const d = taskDate(t);
-      return d !== undefined && daysBetween(date, d) >= 0 && daysBetween(date, d) < days;
+      // A task without a workout is a note, not something to do
+      return (
+        d !== undefined &&
+        isRec(t.taskWorkout) &&
+        daysBetween(date, d) >= 0 &&
+        daysBetween(date, d) < days
+      );
     })
     .sort(
       (a, b) =>
@@ -1001,7 +1045,7 @@ export function shapeTrainingPlan(raw: unknown, date: string, days: number): unk
     startDate: start,
     endDate: end,
     weeks: raw.durationInWeeks,
-    week: start && date >= start ? Math.floor(daysBetween(start, date) / 7) + 1 : undefined,
+    week: start && date >= start ? weekOf(tasks, taskDate, start, date) : undefined,
     avgWeeklyWorkouts: raw.avgWeeklyWorkouts,
     phase: current?.phase,
     phases: phaseList?.length ? phaseList : undefined,

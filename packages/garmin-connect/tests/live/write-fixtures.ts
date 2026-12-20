@@ -6,6 +6,7 @@
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { assertClean, collectIdentity, sanitizeExchange, type Exchange } from "./sanitize.ts";
+import { handwrittenSchemas } from "../handwritten-schemas.ts";
 import { makeSynthesizer } from "./synthesize.ts";
 
 const RAW = join(import.meta.dirname, "../../.live-capture");
@@ -19,6 +20,7 @@ for (const f of await readdir(RAW)) {
 }
 const identity = collectIdentity(raw);
 const { ctx } = JSON.parse(await readFile(join(RAW, "_summary.json"), "utf-8"));
+const previous = JSON.parse(await readFile(join(OUT, "_context.json"), "utf-8").catch(() => "{}"));
 
 await mkdir(OUT, { recursive: true });
 // One synthesizer for all fixtures, so a field is scaled the same everywhere.
@@ -29,6 +31,8 @@ const synthesize = makeSynthesizer(fakeIds, {
   to: Date.parse(`${ctx.date}T23:59:59Z`),
 });
 for (const [name, exchanges] of Object.entries(raw)) {
+  // Hand-written endpoints keep their synthetic fixtures (see handwritten-schemas.ts)
+  if (name in handwrittenSchemas) continue;
   const clean = exchanges
     .map((e) => sanitizeExchange(e, identity))
     .map((e) => ({ ...e, body: synthesize(e.body, name) }));
@@ -39,8 +43,10 @@ const fakeCtx = {
   ...ctx,
   activityId: ctx.activityId && Number(identity.get(String(ctx.activityId))),
   workoutId: ctx.workoutId && Number(identity.get(String(ctx.workoutId))),
-  adaptivePlanId: ctx.adaptivePlanId && Number(identity.get(String(ctx.adaptivePlanId))),
-  phasedPlanId: ctx.phasedPlanId && Number(identity.get(String(ctx.phasedPlanId))),
+  // The synthetic plan fixtures' IDs and date, never the account's
+  adaptivePlanId: previous.adaptivePlanId,
+  phasedPlanId: previous.phasedPlanId,
+  planDate: previous.planDate,
 };
 assertClean("_context", fakeCtx, identity);
 await writeFile(join(OUT, "_context.json"), JSON.stringify(fakeCtx, null, 2) + "\n");

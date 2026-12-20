@@ -481,7 +481,6 @@ describe("floors missing data", () => {
 
 describe("shapeTrainingPlan", () => {
   const task = (calendarDate: string, w: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
-    weekId: 1,
     dayOfWeekId: 1,
     workoutOrder: 1,
     calendarDate,
@@ -584,6 +583,40 @@ describe("shapeTrainingPlan", () => {
       recoveryWeeks: [4, 8],
       workouts: [{ date: "2026-09-02", name: "FTP test", workoutId: 2 }],
     });
+  });
+
+  it("counts progress only up to today when looking ahead", () => {
+    // Asking on Thu 1 Oct about the week from Sat 3 Oct: the 2 Oct workout isn't due yet
+    const shaped = shapeTrainingPlan(adaptive, "2026-10-03", 7, "2026-10-02") as Record<string, unknown>;
+    expect(shaped.progress).toEqual({ completed: 1, planned: 1 });
+    // Without a today, the requested date is the cutoff
+    expect((shapeTrainingPlan(adaptive, "2026-10-03", 7) as Record<string, unknown>).progress).toEqual({
+      completed: 1,
+      planned: 2,
+    });
+  });
+
+  it("leaves note-only tasks (no workout) out of the workouts", () => {
+    const withNote = {
+      ...adaptive,
+      taskList: [...adaptive.taskList, { calendarDate: "2026-10-05", weekId: 9, taskWorkout: null, taskNote: "Race week tips" }],
+    };
+    const shaped = shapeTrainingPlan(withNote, "2026-10-05", 1) as Record<string, unknown>;
+    expect(shaped.workouts).toEqual([]);
+  });
+
+  it("takes the week from Garmin's weekId, else counts Monday-to-Sunday weeks", () => {
+    // Plan starts on Tuesday 9 Sept: Monday 15 Sept is week 2
+    const midweek = {
+      trainingPlanId: 9,
+      name: "Midweek start",
+      startDate: "2025-09-09T00:00:00.0",
+      taskList: [task("2025-09-16", { workoutName: "Tempo" }, { weekId: 2 })],
+    };
+    expect((shapeTrainingPlan(midweek, "2025-09-15", 1) as Record<string, unknown>).week).toBe(2);
+    expect((shapeTrainingPlan(midweek, "2025-09-14", 1) as Record<string, unknown>).week).toBe(1);
+    // No task in that week: counted from the start's Monday
+    expect((shapeTrainingPlan(midweek, "2025-09-29", 1) as Record<string, unknown>).week).toBe(4);
   });
 
   it("before the plan starts there is no week or phase", () => {

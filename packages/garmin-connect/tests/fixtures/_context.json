@@ -5,5 +5,6 @@
   "monthAgo": "2026-09-03",
   "activityId": 1000000001,
   "workoutId": 2000000002,
-  "adaptivePlanId": 4000000001
+  "adaptivePlanId": 4000000001,
+  "planDate": "2026-10-03"
 }

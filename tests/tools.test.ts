@@ -80,7 +80,7 @@ const toolArgs: Record<string, Record<string, unknown>> = {
   "get-goals": {},
   "get-training-plans": {},
   // Synthetic fixtures: activeTrainingPlans.json, trainingPlanAdaptive.json
-  "get-training-plan": { date: ctx.date },
+  "get-training-plan": { date: ctx.planDate },
   "get-calendar": { year, month },
   // Synthetic fixtures: week-calendar.json, week-workouts.json
   "show-training-week": { startDate: ctx.date },
@@ -201,17 +201,26 @@ describe("MCP tools", () => {
   it("get-training-plan returns the active plan's week, not every task", async () => {
     const result = (await client.callTool({
       name: "get-training-plan",
-      arguments: { date: ctx.date, days: 7 },
+      arguments: { date: ctx.planDate, days: 7 },
     })) as { content: { text: string }[] };
     const data = JSON.parse(result.content[0]!.text);
-    expect(data.date).toBe(ctx.date);
+    expect(data.date).toBe(ctx.planDate);
     expect(data.plans).toHaveLength(1);
     const [plan] = data.plans;
     expect(plan).toMatchObject({ name: "Half Marathon", adaptive: true, phase: "BUILD" });
     expect(plan.progress.planned).toBeGreaterThan(0);
     expect(plan.workouts.length).toBeGreaterThan(0);
     expect(plan.workouts.length).toBeLessThanOrEqual(7);
-    for (const w of plan.workouts) expect(w.date >= ctx.date).toBe(true);
+    for (const w of plan.workouts) expect(w.date >= ctx.planDate!).toBe(true);
+  });
+
+  it("get-training-plan refuses a date that isn't on the calendar", async () => {
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: "2026-02-30" },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/calendar date/);
   });
 
   it("get-daily-briefing gets every source from the recordings", async () => {

@@ -62,6 +62,15 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
 const date = z.string().describe("Date in YYYY-MM-DD format");
 const startDate = z.string().describe("Start date in YYYY-MM-DD format");
 const endDate = z.string().describe("End date in YYYY-MM-DD format");
+/** A real calendar day as YYYY-MM-DD (2026-02-30 is refused, not rolled into March). */
+const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, "Not a calendar date");
+
 /** Most active plans one get-training-plan call reads (each is a request). */
 const MAX_ACTIVE_PLANS = 3;
 /** Longest window of planned workouts get-training-plan returns. */
@@ -353,8 +362,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     "Get Training Plan",
     "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Empty `plans` when no plan is active",
     {
-      date: z
-        .string()
+      date: calendarDate
         .optional()
         .describe("First day of the workouts shown, YYYY-MM-DD (default today)"),
       days: z
@@ -366,7 +374,8 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
         .describe(`Days of planned workouts to include (default 7, max ${MAX_PLAN_DAYS})`),
     },
     async (c, a) => {
-      const date = a.date ?? today(deps.timeZone);
+      const now = today(deps.timeZone);
+      const date = a.date ?? now;
       const days = a.days ?? 7;
       const active = await c.getActiveTrainingPlans(date);
       const list =
@@ -386,7 +395,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
             : c.getPhasedTrainingPlan(p.trainingPlanId),
         ),
       );
-      return { date, plans: details.map((d) => shapeTrainingPlan(d, date, days)) };
+      return { date, plans: details.map((d) => shapeTrainingPlan(d, date, days, now)) };
     },
   );
   tool(

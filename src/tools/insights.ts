@@ -360,7 +360,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-training-plan",
     "Get Training Plan",
-    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Empty `plans` when no plan is active",
+    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Garmin may list only part of a plan: `tasksFrom`/`tasksTo` are the first and last days it lists tasks for, so no workouts after `tasksTo` means not yet scheduled, not a rest week. Empty `plans` when no plan is active",
     {
       date: calendarDate
         .optional()
@@ -371,7 +371,9 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
         .min(1)
         .max(MAX_PLAN_DAYS)
         .optional()
-        .describe(`Days of planned workouts to include (default 7, max ${MAX_PLAN_DAYS})`),
+        .describe(
+          `Days from \`date\` to include, within the days Garmin lists (default 7, max ${MAX_PLAN_DAYS})`,
+        ),
     },
     async (c, a) => {
       const now = today(deps.timeZone);

@@ -20,6 +20,13 @@ for (const f of await readdir(RAW)) {
 }
 const identity = collectIdentity(raw);
 const { ctx } = JSON.parse(await readFile(join(RAW, "_summary.json"), "utf-8"));
+/**
+ * Fixtures never refreshed from a capture: the hand-written endpoints keep
+ * their synthetic fixtures (see handwritten-schemas.ts), and the plan catalog
+ * keeps its checked-in empty one. Plan responses carry names, notes and plain
+ * dates the scrubber leaves as they are.
+ */
+const KEEP = new Set([...Object.keys(handwrittenSchemas), "trainingPlans"]);
 const previous = JSON.parse(await readFile(join(OUT, "_context.json"), "utf-8").catch(() => "{}"));
 
 await mkdir(OUT, { recursive: true });
@@ -31,8 +38,7 @@ const synthesize = makeSynthesizer(fakeIds, {
   to: Date.parse(`${ctx.date}T23:59:59Z`),
 });
 for (const [name, exchanges] of Object.entries(raw)) {
-  // Hand-written endpoints keep their synthetic fixtures (see handwritten-schemas.ts)
-  if (name in handwrittenSchemas) continue;
+  if (KEEP.has(name)) continue;
   const clean = exchanges
     .map((e) => sanitizeExchange(e, identity))
     .map((e) => ({ ...e, body: synthesize(e.body, name) }));

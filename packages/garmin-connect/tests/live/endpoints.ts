@@ -21,6 +21,8 @@ export interface EndpointCase {
   call: (client: GarminClient, ctx: LiveContext) => Promise<unknown>;
   /** Skip when the context lacks what the call needs (e.g. no activities yet). */
   needs?: "activityId" | "workoutId" | "adaptivePlanId" | "phasedPlanId";
+  /** Record IDs from a successful response that later cases need. */
+  discover?: (result: unknown, ctx: LiveContext) => void;
 }
 
 /** Every read-only client method, in the order a live run calls them. */
@@ -112,7 +114,20 @@ export const endpoints: EndpointCase[] = [
   { name: "gear", call: (c) => c.getGear() },
   { name: "goals", call: (c) => c.getGoals() },
   { name: "trainingPlans", call: (c) => c.getTrainingPlans() },
-  { name: "activeTrainingPlans", call: (c, x) => c.getActiveTrainingPlans(x.planDate ?? x.date) },
+  {
+    name: "activeTrainingPlans",
+    call: (c, x) => c.getActiveTrainingPlans(x.planDate ?? x.date),
+    discover: (result, ctx) => {
+      const list = (result as { trainingPlanList?: unknown } | null)?.trainingPlanList;
+      const plans = (Array.isArray(list) ? list : []) as {
+        trainingPlanId: number;
+        trainingPlanCategory: string;
+      }[];
+      const adaptive = (p: (typeof plans)[number]) => p.trainingPlanCategory === "FBT_ADAPTIVE";
+      ctx.adaptivePlanId = plans.find(adaptive)?.trainingPlanId;
+      ctx.phasedPlanId = plans.find((p) => !adaptive(p))?.trainingPlanId;
+    },
+  },
   {
     name: "trainingPlanAdaptive",
     call: (c, x) => c.getAdaptiveTrainingPlan(x.adaptivePlanId!),

@@ -481,6 +481,8 @@ describe("floors missing data", () => {
 
 describe("shapeTrainingPlan", () => {
   const task = (calendarDate: string, w: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    // Adaptive weeks are 7-day blocks from the start (Mon 10 Aug 2026)
+    weekId: Math.floor((Date.parse(calendarDate) - Date.parse("2026-08-10")) / 604_800_000) + 1,
     dayOfWeekId: 1,
     workoutOrder: 1,
     calendarDate,
@@ -541,6 +543,8 @@ describe("shapeTrainingPlan", () => {
         { phase: "BASE", startDate: "2026-08-10", endDate: "2026-09-20" },
         { phase: "BUILD", startDate: "2026-09-21", endDate: "2026-10-25" },
       ],
+      tasksFrom: "2026-10-01",
+      tasksTo: "2026-10-10",
       // Rest days don't count; one of two workouts before the date was done
       progress: { completed: 1, planned: 2 },
       workouts: [
@@ -566,8 +570,12 @@ describe("shapeTrainingPlan", () => {
       adaptivePlanPhases: null,
       planPhases: null,
       taskList: [
-        task("2026-09-01", { workoutName: "Done?", workoutId: 1 }),
-        task("2026-09-02", { workoutName: "FTP test", workoutId: 2, sportType: { sportTypeKey: "cycling" } }),
+        task("2026-09-01", { workoutName: "Done?", workoutId: 1 }, { weekId: 1 }),
+        task(
+          "2026-09-02",
+          { workoutName: "FTP test", workoutId: 2, sportType: { sportTypeKey: "cycling" } },
+          { weekId: 1 },
+        ),
       ],
     };
     expect(shapeTrainingPlan(phased, "2026-09-02", 1)).toEqual({
@@ -581,6 +589,8 @@ describe("shapeTrainingPlan", () => {
       buildWeeks: 8,
       peakWeeks: 6,
       recoveryWeeks: [4, 8],
+      tasksFrom: "2026-09-01",
+      tasksTo: "2026-09-02",
       workouts: [{ date: "2026-09-02", name: "FTP test", workoutId: 2 }],
     });
   });
@@ -605,18 +615,31 @@ describe("shapeTrainingPlan", () => {
     expect(shaped.workouts).toEqual([]);
   });
 
-  it("takes the week from Garmin's weekId, else counts Monday-to-Sunday weeks", () => {
-    // Plan starts on Tuesday 9 Sept: Monday 15 Sept is week 2
-    const midweek = {
+  it("takes the week from Garmin's weekId, never guessing across a boundary", () => {
+    // Phased plan starting Tuesday 9 Sept: Monday 15 Sept is already week 2
+    const plan = {
       trainingPlanId: 9,
       name: "Midweek start",
+      durationInWeeks: 2,
       startDate: "2025-09-09T00:00:00.0",
-      taskList: [task("2025-09-16", { workoutName: "Tempo" }, { weekId: 2 })],
+      taskList: [
+        task("2025-09-12", { workoutName: "Easy" }, { weekId: 1 }),
+        task("2025-09-15", { workoutName: "Tempo" }, { weekId: 2 }),
+        task("2025-09-18", { workoutName: "Long" }, { weekId: 2 }),
+        task("2025-09-22", { workoutName: "Past the plan" }, { weekId: 3 }),
+      ],
     };
-    expect((shapeTrainingPlan(midweek, "2025-09-15", 1) as Record<string, unknown>).week).toBe(2);
-    expect((shapeTrainingPlan(midweek, "2025-09-14", 1) as Record<string, unknown>).week).toBe(1);
-    // No task in that week: counted from the start's Monday
-    expect((shapeTrainingPlan(midweek, "2025-09-29", 1) as Record<string, unknown>).week).toBe(4);
+    const week = (date: string) => (shapeTrainingPlan(plan, date, 1) as Record<string, unknown>).week;
+    expect(week("2025-09-15")).toBe(2); // a task that day
+    expect(week("2025-09-16")).toBe(2); // between two week-2 tasks
+    expect(week("2025-09-13")).toBeUndefined(); // between week 1 and week 2
+    expect(week("2025-09-22")).toBeUndefined(); // beyond durationInWeeks
+    expect(week("2025-10-01")).toBeUndefined(); // after the last listed task
+  });
+
+  it("says which days Garmin lists, so a later empty window isn't a rest week", () => {
+    const shaped = shapeTrainingPlan(adaptive, "2026-11-01", 7) as Record<string, unknown>;
+    expect(shaped).toMatchObject({ tasksFrom: "2026-10-01", tasksTo: "2026-10-10", workouts: [] });
   });
 
   it("before the plan starts there is no week or phase", () => {

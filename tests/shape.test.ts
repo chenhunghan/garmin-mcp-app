@@ -587,6 +587,7 @@ describe("shapeTrainingPlan", () => {
       startDate: "2026-09-01",
       endDate: "2027-02-28",
       week: 1,
+      phase: "BASE",
       baseWeeks: 12,
       buildWeeks: 8,
       peakWeeks: 6,
@@ -595,6 +596,27 @@ describe("shapeTrainingPlan", () => {
       tasksTo: "2026-09-02",
       workouts: [{ date: "2026-09-02", name: "FTP test", workoutId: 2 }],
     });
+  });
+
+  it("infers a phased plan's block from its week when Garmin sends no phases", () => {
+    const phased = (weekId: number) => ({
+      trainingPlanId: 8,
+      trainingPlanCategory: "ITP",
+      name: "Gran Fondo",
+      durationInWeeks: 30,
+      baseWeeks: 12,
+      buildWeeks: 8,
+      peakWeeks: 6,
+      planPhases: null,
+      taskList: [task("2026-09-02", { workoutName: "Ride", workoutId: 2 }, { weekId })],
+    });
+    const phaseAt = (weekId: number) =>
+      (shapeTrainingPlan(phased(weekId), "2026-09-02", 1) as Record<string, unknown>).phase;
+    expect(phaseAt(12)).toBe("BASE");
+    expect(phaseAt(13)).toBe("BUILD");
+    expect(phaseAt(26)).toBe("PEAK");
+    // Past the blocks (taper/race weeks) the phase isn't guessed
+    expect(phaseAt(27)).toBeUndefined();
   });
 
   it("counts progress only up to today when looking ahead", () => {

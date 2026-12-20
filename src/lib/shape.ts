@@ -981,6 +981,28 @@ function weekOf(
     : undefined;
 }
 
+/**
+ * A phased plan's phase from its block lengths (`baseWeeks`, `buildWeeks`,
+ * `peakWeeks`, in that order from week 1) when it has no dated phases. Unset
+ * when the week or any block length is unknown, or the week is past them.
+ */
+function blockPhase(week: number | undefined, raw: Rec): string | undefined {
+  const blocks: [string, unknown][] = [
+    ["BASE", raw.baseWeeks],
+    ["BUILD", raw.buildWeeks],
+    ["PEAK", raw.peakWeeks],
+  ];
+  if (week === undefined || blocks.some(([, n]) => !Number.isInteger(n) || (n as number) < 0)) {
+    return undefined;
+  }
+  let end = 0;
+  for (const [phase, n] of blocks) {
+    end += n as number;
+    if (week <= end) return phase;
+  }
+  return undefined;
+}
+
 /** `obj` without null/undefined fields (and long floats rounded). */
 const compact = (obj: Rec) => pick(obj, Object.keys(obj));
 const key = (v: unknown, k: string) => (isRec(v) && typeof v[k] === "string" ? v[k] : undefined);
@@ -1024,6 +1046,7 @@ export function shapeTrainingPlan(
   const tasks = (Array.isArray(raw.taskList) ? raw.taskList : []).filter(isRec);
   const taskDate = (t: Rec) =>
     day(t.calendarDate) ?? day(isRec(t.taskWorkout) ? t.taskWorkout.scheduledDate : undefined);
+  const week = weekOf(tasks, taskDate, date, raw.durationInWeeks);
   const isRest = (t: Rec) => isRec(t.taskWorkout) && t.taskWorkout.restDay === true;
   const statusOf = (t: Rec) =>
     isRec(t.taskWorkout) && typeof t.taskWorkout.adaptiveCoachingWorkoutStatus === "string"
@@ -1108,9 +1131,9 @@ export function shapeTrainingPlan(
     startDate: start,
     endDate: end,
     weeks: raw.durationInWeeks,
-    week: weekOf(tasks, taskDate, date, raw.durationInWeeks),
+    week,
     avgWeeklyWorkouts: raw.avgWeeklyWorkouts,
-    phase: current?.phase,
+    phase: current?.phase ?? blockPhase(week, raw),
     phases: phaseList?.length ? phaseList : undefined,
     baseWeeks: raw.baseWeeks,
     buildWeeks: raw.buildWeeks,

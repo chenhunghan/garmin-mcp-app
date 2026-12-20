@@ -88,6 +88,25 @@ describe("buildTrainingWeek", () => {
     );
     expect(week.days[1]!.planned[0]).toMatchObject({ name: "Old plan", steps: [] });
   });
+
+  it("counts Garmin Coach workouts (fbtAdaptiveWorkout) as planned", () => {
+    const week = buildTrainingWeek(
+      "2026-10-05",
+      [
+        {
+          id: 7,
+          itemType: "fbtAdaptiveWorkout",
+          date: "2026-10-08",
+          title: "Base",
+          sportTypeKey: "running",
+        },
+      ],
+      {},
+    );
+    expect(week.days[3]!.planned).toEqual([
+      expect.objectContaining({ scheduleId: 7, workoutId: null, name: "Base", sport: "running" }),
+    ]);
+  });
 });
 
 describe("planning prompts on a server in another time zone", () => {

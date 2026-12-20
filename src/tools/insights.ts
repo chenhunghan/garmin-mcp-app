@@ -92,6 +92,44 @@ function planWithoutDetails(
   return { ...rest, detailsUnavailable: reason };
 }
 
+/**
+ * The plans in an active-plans response. No content (204), `null` or a null
+ * list mean no active plan; anything else that isn't a list is an unexpected
+ * response, not "no plan", so it's an error rather than an empty answer.
+ */
+function activePlanList(
+  response: unknown,
+): { trainingPlanId?: unknown; trainingPlanCategory?: string }[] {
+  if (response === undefined || response === null) return [];
+  const list =
+    typeof response === "object" && !Array.isArray(response)
+      ? (response as { trainingPlanList?: unknown }).trainingPlanList
+      : undefined;
+  if (list === null) return [];
+  if (!Array.isArray(list)) {
+    throw new Error("Garmin returned an unexpected active training plans response");
+  }
+  return list as { trainingPlanId?: unknown; trainingPlanCategory?: string }[];
+}
+
+/** What identifies a plan, from its active-list summary. */
+function planIdentity(summary: unknown) {
+  const s = summary as Record<string, unknown>;
+  const keys = [
+    "id",
+    "name",
+    "adaptive",
+    "sport",
+    "goal",
+    "level",
+    "status",
+    "startDate",
+    "endDate",
+    "weeks",
+  ];
+  return Object.fromEntries(keys.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+}
+
 /** A plan ID that is safe to put in a request path: a positive integer. */
 const isPlanId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
@@ -417,12 +455,8 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
       const now = today(deps.timeZone);
       const date = a.date ?? now;
       const days = a.days ?? 7;
-      const active = await c.getActiveTrainingPlans(date);
-      const list =
-        active && typeof active === "object" && "trainingPlanList" in active
-          ? (active as { trainingPlanList: unknown }).trainingPlanList
-          : null;
-      const plans = (Array.isArray(list) ? list : [])
+      const list = activePlanList(await c.getActiveTrainingPlans(date));
+      const plans = list
         .filter((p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
           isPlanId(p?.trainingPlanId),
         )
@@ -462,7 +496,11 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
           if (!Array.isArray(detail.taskList) || otherPlan) {
             return planWithoutDetails(summary(), "incomplete");
           }
-          return shapeTrainingPlan(value, date, days, now);
+          // Details with null name/ID/category keep what the plan list says
+          return {
+            ...planIdentity(summary()),
+            ...(shapeTrainingPlan(value, date, days, now) as object),
+          };
         }),
       };
     },

@@ -288,6 +288,38 @@ describe("MCP tools", () => {
     expect(JSON.parse(result.content[0]!.text).plans).toEqual([]);
   });
 
+  it.each([
+    ["not an object", "oops"],
+    ["no list", {}],
+    ["list isn't an array", { trainingPlanList: {} }],
+  ])("get-training-plan reports a malformed active plans list: %s", async (_, body) => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () => HttpResponse.json(body)),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/unexpected active training plans/);
+  });
+
+  it("get-training-plan keeps the active list's name when details leave it out", async () => {
+    const real = await import("../packages/garmin-connect/tests/fixtures/trainingPlanAdaptive.json");
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, () =>
+        HttpResponse.json({ ...real.default[0]!.body, name: null, trainingPlanCategory: null }),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { content: { text: string }[] };
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ id: 4000000001, name: "Half Marathon", adaptive: true });
+    expect(plan.workouts.length).toBeGreaterThan(0);
+  });
+
   it("get-training-plan refuses a date that isn't on the calendar", async () => {
     const result = (await client.callTool({
       name: "get-training-plan",

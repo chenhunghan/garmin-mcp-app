@@ -1231,17 +1231,18 @@ function calendarMonth(w: World, year: number, month0: number) {
   for (const s of scheduleOf(w)) {
     if (s.date < gridStart || s.date > gridEnd) continue;
     const wk = byId.get(s.workoutId);
+    // Upcoming seeded workouts are the training plan's (see planTasks). Garmin
+    // lists Coach workouts as fbtAdaptiveWorkout without a workoutId; the demo
+    // keeps the saved workout's ID so the week view can show its steps
+    const fromPlan = isPlanItem(w, s.scheduleId) && s.date >= w.today && s.date <= w.race.date;
     items.push({
       id: s.scheduleId,
-      itemType: "workout",
+      itemType: fromPlan ? "fbtAdaptiveWorkout" : "workout",
       title: wk?.workout.workoutName ?? "Workout",
       date: s.date,
       workoutId: s.workoutId,
-      // Upcoming workouts are the training plan's (see planTasks)
-      trainingPlanId:
-        isPlanItem(w, s.scheduleId) && s.date >= w.today && s.date <= w.race.date
-          ? DEMO_PLAN_ID
-          : null,
+      trainingPlanId: fromPlan ? DEMO_PLAN_ID : null,
+      tpType: fromPlan ? "FBT_ADAPTIVE" : null,
       sportTypeKey: "running",
       duration: null,
       distance: null,

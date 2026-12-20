@@ -182,7 +182,9 @@ export function buildTrainingWeek(
     if (seen.has(key) || !item.date || item.date < start || item.date > end) continue;
     seen.add(key);
     const day = days.find((d) => d.date === item.date)!;
-    if (item.itemType === "workout") {
+    // Garmin Coach puts its workouts on the calendar as fbtAdaptiveWorkout
+    // (no workoutId: listed by title and sport, without steps)
+    if (item.itemType === "workout" || item.itemType === "fbtAdaptiveWorkout") {
       const w = item.workoutId != null ? workouts[item.workoutId] : null;
       day.planned.push({
         scheduleId: item.id,

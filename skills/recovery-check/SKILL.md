@@ -46,9 +46,10 @@ never decides alone — it only corroborates another adverse signal.
   nights → rest or 30 min very easy. Protect tomorrow's quality over
   today's volume. Clearly elevated resting HR alongside any of these
   strengthens the call.
-- Readiness 45–64, HRV below band one night, or elevated resting HR
-  corroborating either → keep the session but cap intensity: quality work
-  becomes easy aerobic; long run shortens ~20%.
+- Readiness 45–64, HRV below band for one or two nights (whatever the
+  readiness score), or elevated resting HR corroborating either → keep
+  the session but cap intensity: quality work becomes easy aerobic; long
+  run shortens ~20%.
 - Readiness ≥65 and HRV in band → go as planned, even if resting HR alone
   is a few bpm up; note it and re-check tomorrow.
 

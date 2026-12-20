@@ -320,6 +320,44 @@ describe("MCP tools", () => {
     expect(plan.workouts.length).toBeGreaterThan(0);
   });
 
+  it("get-training-plan reads a non-adaptive plan from the phased endpoint", async () => {
+    const requested: string[] = [];
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () =>
+        HttpResponse.json({
+          trainingPlanList: [
+            { trainingPlanId: 77, trainingPlanCategory: "ITP", name: "Gran Fondo" },
+          ],
+        }),
+      ),
+      http.get(/\/trainingplan-service\/trainingplan\//, ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return HttpResponse.json({
+          trainingPlanId: 77,
+          trainingPlanCategory: "ITP",
+          name: "Gran Fondo",
+          taskList: [
+            {
+              calendarDate: ctx.planDate,
+              weekId: 1,
+              taskWorkout: { workoutName: "FTP test", workoutId: 5 },
+            },
+          ],
+        });
+      }),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate, days: 1 },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    expect(requested).toEqual(["/trainingplan-service/trainingplan/phased/77"]);
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ id: 77, name: "Gran Fondo" });
+    expect(plan.adaptive).toBeFalsy();
+    expect(plan.workouts).toEqual([{ date: ctx.planDate, name: "FTP test", workoutId: 5 }]);
+  });
+
   it("get-training-plan refuses a date that isn't on the calendar", async () => {
     const result = (await client.callTool({
       name: "get-training-plan",

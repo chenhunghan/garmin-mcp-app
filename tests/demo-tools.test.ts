@@ -201,6 +201,29 @@ describe("demo mode: tools with a view", () => {
     expect(fromPlan.map(({ date, name, workoutId }) => ({ date, name, workoutId }))).toEqual(fromWeek);
   });
 
+  it("a plan workout's focus follows the saved workout, not the weekday", async () => {
+    const focusOf: [RegExp, string][] = [
+      [/^Easy/, "AEROBIC_BASE"],
+      [/^Recovery/, "RECOVERY"],
+      [/^Track Intervals/, "VO2MAX"],
+      [/^Tempo/, "LACTATE_THRESHOLD"],
+      [/^Progression/, "TEMPO"],
+      [/^Long/, "AEROBIC_BASE"],
+    ];
+    const seen = new Set<string>();
+    for (const date of [today, nextMonday]) {
+      const { data } = await call("get-training-plan", { date, days: 7 });
+      const [plan] = data.plans as { workouts: { name?: string; focus?: string; workoutId?: number }[] }[];
+      for (const w of plan!.workouts.filter((x) => x.workoutId)) {
+        const expected = focusOf.find(([re]) => re.test(w.name!));
+        expect(expected, w.name).toBeDefined();
+        expect(w.focus, w.name).toBe(expected![1]);
+        seen.add(w.name!);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
   it("a workout the user schedules is their own, not the plan's", async () => {
     // Two weeks out the calendar has no plan entries: the plan has its own sessions
     const monday = addDays(nextMonday, 7);

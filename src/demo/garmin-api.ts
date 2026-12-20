@@ -38,6 +38,7 @@ import {
   type DemoDay,
   type DemoRun,
   type SavedWorkout,
+  templateKind,
   type World,
 } from "./world.ts";
 
@@ -1574,11 +1575,10 @@ function planTasks(w: World) {
         ? {
             name: saved.workout.workoutName,
             workoutId: saved.workoutId,
-            label: planned?.label ?? "AEROBIC_BASE",
+            // Focus and flags from the saved workout's kind, not the weekday's
+            ...RUN_SLOT[templateKind(saved.key)],
             secs: saved.workout.estimatedDurationInSecs ?? planned?.secs ?? 2400,
             meters: saved.workout.estimatedDistanceInMeters ?? planned?.meters ?? 6500,
-            key: planned?.key,
-            long: planned?.long,
           }
         : calendarWeeks.has(mondayOf(date))
           ? undefined

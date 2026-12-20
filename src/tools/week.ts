@@ -93,6 +93,11 @@ export interface PlannedWorkout {
   steps: WeekStep[];
   /** A completed activity that day came from this workout (or was paired with it) */
   completed: boolean;
+  /**
+   * Garmin Coach workout without a saved workout: no activity can be tied to
+   * it, so whether it was done is unknown (not paired with whatever was recorded that day)
+   */
+  completionUnknown?: true;
 }
 
 export interface CompletedActivity {
@@ -186,6 +191,7 @@ export function buildTrainingWeek(
     // (no workoutId: listed by title and sport, without steps)
     if (item.itemType === "workout" || item.itemType === "fbtAdaptiveWorkout") {
       const w = item.workoutId != null ? workouts[item.workoutId] : null;
+      const coachOnly = item.itemType === "fbtAdaptiveWorkout" && item.workoutId == null;
       day.planned.push({
         scheduleId: item.id,
         workoutId: item.workoutId ?? null,
@@ -195,6 +201,7 @@ export function buildTrainingWeek(
         estimatedDistanceMeters: positive(w?.estimatedDistanceInMeters),
         steps: slimSteps(w?.workoutSegments?.flatMap((s) => s.workoutSteps ?? [])),
         completed: false,
+        ...(coachOnly && { completionUnknown: true as const }),
       });
     } else if (item.itemType === "activity") {
       day.activities.push({
@@ -223,8 +230,9 @@ export function buildTrainingWeek(
         unused.splice(i, 1);
       }
     }
+    // (an unrelated ride mustn't mark a Coach run done)
     for (const p of day.planned) {
-      if (!p.completed && unused.length) {
+      if (!p.completed && !p.completionUnknown && unused.length) {
         p.completed = true;
         unused.shift();
       }

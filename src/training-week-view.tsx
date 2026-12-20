@@ -35,6 +35,8 @@ interface PlannedWorkout {
   estimatedDistanceMeters: number | null;
   steps: WorkoutStep[];
   completed: boolean;
+  /** Garmin Coach workout: no activity can be tied to it */
+  completionUnknown?: true;
 }
 
 interface CompletedActivity {
@@ -178,7 +180,7 @@ function weekContext(week: TrainingWeek, today: string): string {
     const parts = [
       ...d.planned.map(
         (p) =>
-          `planned "${p.name}"${plannedMeta(p) ? ` (${plannedMeta(p)})` : ""}${p.completed ? ", completed" : ""}`,
+          `planned "${p.name}"${plannedMeta(p) ? ` (${plannedMeta(p)})` : ""}${p.completed ? ", completed" : p.completionUnknown ? ", completion not tracked" : ""}`,
       ),
       ...d.activities.map(
         (a) =>
@@ -410,7 +412,8 @@ export function TrainingWeekView({
                                 {p.completed ? (
                                   <StatusBadge level="good" label="Done" />
                                 ) : (
-                                  isPast && (
+                                  isPast &&
+                                  !p.completionUnknown && (
                                     <span className="text-xs text-muted-foreground">Not done</span>
                                   )
                                 )}

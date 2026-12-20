@@ -107,6 +107,20 @@ describe("buildTrainingWeek", () => {
       expect.objectContaining({ scheduleId: 7, workoutId: null, name: "Base", sport: "running" }),
     ]);
   });
+
+  it("doesn't mark a Coach workout done by whatever was recorded that day", () => {
+    const week = buildTrainingWeek(
+      "2026-10-05",
+      [
+        { id: 7, itemType: "fbtAdaptiveWorkout", date: "2026-10-08", title: "Base" },
+        { id: 8, itemType: "activity", date: "2026-10-08", title: "Bike ride", duration: 3_600_000 },
+      ],
+      {},
+    );
+    expect(week.days[3]!.planned[0]).toMatchObject({ completed: false, completionUnknown: true });
+    expect(week.summary.plannedCompletedCount).toBe(0);
+    expect(week.summary.activityCount).toBe(1);
+  });
 });
 
 describe("planning prompts on a server in another time zone", () => {

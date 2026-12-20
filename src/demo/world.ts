@@ -573,6 +573,9 @@ function activityId(index: number, k: number): number {
 }
 
 /** Template with today's fitness, for saved workouts and their runs. */
+/** What kind of run a saved workout template is. */
+export const templateKind = (key: TemplateKey): RunKind => TEMPLATES[key].kind;
+
 function workoutFor(key: TemplateKey, thr: number): GarminWorkout {
   return buildWorkout(TEMPLATES[key].spec(thr));
 }

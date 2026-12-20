@@ -29,10 +29,13 @@ Do not fetch raw per-second activity data for a review. Splits
 
 - **Volume**: weekly km for each of the last 4–6 weeks. Flag jumps >10%
   week-over-week and note whether they came from frequency, long run, or both.
-- **Intensity balance**: classify each run by average HR against the user's
-  zones (`get-heart-rate-zones`), not by pace — pace is weather- and
-  terrain-dependent. Easy runs that drift into threshold HR are the most
-  common finding; name them.
+- **Intensity balance**: classify each run by HR against the user's zones
+  (`get-heart-rate-zones`), not by pace — pace is weather- and
+  terrain-dependent. Average HR alone understates interval/threshold
+  sessions (recoveries drag it down), so also check max HR and, for
+  quality sessions, time-in-zones (`get-activity-hr-zones`) or splits
+  before calling a session easy. Easy runs that drift into threshold HR
+  are the most common finding; name them.
 - **Long run**: longest run per week and its share of weekly volume. Above
   ~35% of weekly volume, durability risk rises faster than fitness.
 - **Load trend**: ACWR outside roughly 0.8–1.3 deserves a mention, with the

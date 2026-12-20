@@ -42,16 +42,19 @@ beyond ~2 weeks of load management; do not diagnose.
 Otherwise apply top-down; the first matching rule decides. Resting HR
 never decides alone — it only corroborates another adverse signal.
 
-- Any other illness/pain report, readiness <45, or HRV below band 3+
-  nights → rest or 30 min very easy. Protect tomorrow's quality over
-  today's volume. Clearly elevated resting HR alongside any of these
-  strengthens the call.
+- Any other illness/pain report, unusual soreness, readiness <45, HRV
+  below band 3+ nights, or very poor sleep (under ~5.5 h, or a score
+  drop >25 points vs their norm) → rest or 30 min very easy. Protect
+  tomorrow's quality over today's volume. Clearly elevated resting HR
+  alongside any of these strengthens the call.
 - Readiness 45–64, HRV below band for one or two nights (whatever the
-  readiness score), or elevated resting HR corroborating either → keep
-  the session but cap intensity: quality work becomes easy aerobic; long
-  run shortens ~20%.
-- Readiness ≥65 and HRV in band → go as planned, even if resting HR alone
-  is a few bpm up; note it and re-check tomorrow.
+  readiness score), poor sleep (under ~6.5 h or a score drop >15 points
+  vs their norm, whatever the readiness score), or elevated resting HR
+  corroborating any of these → keep the session but cap intensity:
+  quality work becomes easy aerobic; long run shortens ~20%.
+- Readiness ≥65, HRV in band, and sleep not poor by the criteria above →
+  go as planned, even if resting HR alone is a few bpm up; note it and
+  re-check tomorrow.
 
 ## Output shape
 

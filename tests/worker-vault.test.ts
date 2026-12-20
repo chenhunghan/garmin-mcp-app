@@ -668,4 +668,34 @@ describe("token refreshes racing a logout or an account switch", () => {
     expect(await vault.freshTokens()).toBeNull();
     expect(await vault.loadTokens()).toBeNull();
   });
+
+  it("a refresh that fails after the owner switched accounts hands out the new account's tokens", async () => {
+    let failRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: () =>
+        new Promise<Tokens>((_, reject) => (failRefresh = () => reject(new Error("Garmin down")))),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(failRefresh).toBeTypeOf("function"));
+    await vault.saveTokens(accountB);
+    failRefresh();
+
+    expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a refresh that fails after a logout hands out no tokens", async () => {
+    let failRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: () =>
+        new Promise<Tokens>((_, reject) => (failRefresh = () => reject(new Error("Garmin down")))),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(failRefresh).toBeTypeOf("function"));
+    await vault.clearTokens();
+    failRefresh();
+
+    expect(await refreshing).toBeNull();
+  });
 });

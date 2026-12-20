@@ -11,6 +11,7 @@ import { formatLocalDate, mondayOf, registerWeekTools } from "./tools/week.js";
 import { registerDashboardTools } from "./tools/dashboard.js";
 import { registerReplayTools } from "./tools/replay.js";
 import type { ServerDeps } from "./deps.js";
+import { registerSkills, SKILLS_CAPABILITIES } from "./skills.js";
 import { today } from "./today.js";
 
 /**
@@ -18,12 +19,15 @@ import { today } from "./today.js";
  * build (src/local-deps.ts).
  */
 export function createServer(version: string, deps: ServerDeps) {
-  const server = new McpServer({
-    name: "garmin-mcp-app",
-    title: "garmin-mcp-app",
-    version,
-    icons: GARMIN_ICONS,
-  });
+  const server = new McpServer(
+    {
+      name: "garmin-mcp-app",
+      title: "garmin-mcp-app",
+      version,
+      icons: GARMIN_ICONS,
+    },
+    { capabilities: SKILLS_CAPABILITIES },
+  );
 
   const resourceUri = "ui://garmin-mcp-app/app.html";
 
@@ -59,6 +63,7 @@ export function createServer(version: string, deps: ServerDeps) {
   registerWeekTools(server, resourceUri, deps);
   registerDashboardTools(server, resourceUri, deps);
   registerReplayTools(server, resourceUri, deps);
+  registerSkills(server);
 
   // --- Prompts ---
 

@@ -141,6 +141,7 @@ Ask Claude about your health, training, and fitness — it reads your Garmin dat
 - **Plan your week** — Claude designs a week of training from your data, then creates and schedules the workouts on your Garmin calendar
 - **Analyze your workouts** — per-km splits (even for single-lap runs), HR zones, and training effect
 - **Track your fitness** — training readiness, training load, VO2 Max, race predictions, and 30+ more Garmin metrics
+- **Coaching playbooks** — clients that support [Skills over MCP](https://modelcontextprotocol.io/extensions/skills/overview) (e.g. Claude Code) also get three skills shipped with the server: training review, recovery check, and race readiness
 
 ### Your Garmin, coached by Claude
 

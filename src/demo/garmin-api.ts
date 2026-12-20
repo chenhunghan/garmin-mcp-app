@@ -1237,6 +1237,8 @@ function calendarMonth(w: World, year: number, month0: number) {
       title: wk?.workout.workoutName ?? "Workout",
       date: s.date,
       workoutId: s.workoutId,
+      // Upcoming workouts are the training plan's (see planTasks)
+      trainingPlanId: s.date >= w.today && s.date <= w.race.date ? DEMO_PLAN_ID : null,
       sportTypeKey: "running",
       duration: null,
       distance: null,
@@ -1411,6 +1413,7 @@ const planStart = (w: World) => addDays(w.race.date, -(PLAN_WEEKS * 7 - 1));
 
 interface PlanSlot {
   name: string;
+  workoutId?: number;
   label: string;
   secs: number;
   meters: number;
@@ -1476,6 +1479,14 @@ function planTasks(w: World) {
   const start = planStart(w);
   const taper = planPhases(w).find((p) => p.trainingPhase === "TAPER")!;
   const tasks: Record<string, unknown>[] = [];
+  const byId = new Map(workoutsOf(w).map((x) => [x.workoutId, x]));
+  const onCalendar = new Map<string, SavedWorkout>();
+  for (const s of scheduleOf(w)) {
+    const saved = byId.get(s.workoutId);
+    if (saved && !onCalendar.has(s.date)) onCalendar.set(s.date, saved);
+  }
+  // Weeks with workouts on the calendar follow it exactly (rest where it has none)
+  const calendarWeeks = new Set(scheduleOf(w).map((s) => mondayOf(s.date)));
   const task = (date: string, order: number, slot: PlanSlot, status: string) => {
     const dow = weekday(date);
     tasks.push({
@@ -1488,7 +1499,7 @@ function planTasks(w: World) {
       keyWorkout: slot.key === true,
       priority: 1,
       taskWorkout: {
-        workoutId: null,
+        workoutId: slot.workoutId ?? null,
         sportType: { sportTypeId: 1, sportTypeKey: "running", displayOrder: 1 },
         workoutName: slot.name,
         scheduledDate: `${date}T00:00:00.0`,
@@ -1524,9 +1535,24 @@ function planTasks(w: World) {
         "NOT_COMPLETE",
       );
     } else {
-      const slot = PLAN_WEEK[weekday(date)];
+      const planned = PLAN_WEEK[weekday(date)];
+      // The workouts on the calendar are the plan's: same name and workout
+      const saved = onCalendar.get(date);
+      const slot: PlanSlot | undefined = saved
+        ? {
+            name: saved.workout.workoutName,
+            workoutId: saved.workoutId,
+            label: planned?.label ?? "AEROBIC_BASE",
+            secs: saved.workout.estimatedDurationInSecs ?? planned?.secs ?? 2400,
+            meters: saved.workout.estimatedDistanceInMeters ?? planned?.meters ?? 6500,
+            key: planned?.key,
+            long: planned?.long,
+          }
+        : calendarWeeks.has(mondayOf(date))
+          ? undefined
+          : planned;
       // Shorter sessions in the taper
-      const scale = date >= taper.startDate ? 0.65 : 1;
+      const scale = date >= taper.startDate && !saved ? 0.65 : 1;
       if (slot)
         task(
           date,

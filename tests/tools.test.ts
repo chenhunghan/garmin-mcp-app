@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type ClientCapabilities } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -455,6 +456,24 @@ describe("MCP tools", () => {
     expect(((await host.callTool(steps)) as Routed).structuredContent?.view).toBe("steps");
     const codeWithUi = await connect("claude-code", APP_HOST_CAPABILITIES);
     expect(((await codeWithUi.callTool(steps)) as Routed).structuredContent?.view).toBe("steps");
+  });
+
+  it("keeps a modern (2026-07-28) Claude Code text-only too", async () => {
+    // No initialize on modern connections: identity arrives per request in
+    // the envelope, so the text-only guard must read it from there.
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    serveStdio(() => createServer("test", localDeps()), { transport: serverTransport });
+    const modern = new Client(
+      { name: "claude-code", version: "0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await modern.connect(clientTransport);
+    const result = (await modern.callTool({
+      name: "get-steps",
+      arguments: toolArgs["get-steps"],
+    })) as { structuredContent?: unknown; content: { text: string }[] };
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content[0]?.text).toBeTruthy();
   });
 
   it("echoes the call's arguments so the chart shows what was asked for", async () => {

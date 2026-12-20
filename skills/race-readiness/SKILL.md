@@ -41,7 +41,8 @@ them against what the user has actually done.
   gut training and glucose+fructose mixes). Ramp in training: ~30 g/h,
   then 45, then target — never debut race-day intake on race day.
 - Gel labels: packet weight ≠ carb grams. Compute carbs from the nutrition
-  panel (g per 100 g × packet size) before prescribing a schedule.
+  panel — (carbs per 100 g × packet size in g) / 100 — before prescribing
+  a schedule.
 - State the schedule in minutes and packets for the user's actual products,
   and ask about stomach tolerance after each rehearsal.
 

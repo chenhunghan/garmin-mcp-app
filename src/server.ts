@@ -12,6 +12,7 @@ import { registerDashboardTools } from "./tools/dashboard.js";
 import { registerReplayTools } from "./tools/replay.js";
 import type { ServerDeps } from "./deps.js";
 import { registerSkills, SKILLS_CAPABILITIES } from "./skills.js";
+import { withRequestIdentity } from "./tools/view.js";
 import { today } from "./today.js";
 
 /**
@@ -28,6 +29,23 @@ export function createServer(version: string, deps: ServerDeps) {
     },
     { capabilities: SKILLS_CAPABILITIES },
   );
+
+  // Capture each tool call's client identity (per-request envelope on
+  // 2026-07-28 connections) so view routing can keep text-only clients
+  // text-only; see withRequestIdentity in tools/view.ts. registerAppTool
+  // registers through server.registerTool, so wrapping it covers every tool.
+  const registerTool = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: never, cb: never) =>
+    registerTool(
+      name,
+      config,
+      // Handlers are called (args, ctx), or (ctx) alone when the tool takes
+      // no input — ctx is always the last argument.
+      ((...callArgs: unknown[]) =>
+        withRequestIdentity(callArgs.at(-1) as Parameters<typeof withRequestIdentity>[0], () =>
+          (cb as (...a: unknown[]) => unknown)(...callArgs),
+        )) as never,
+    )) as typeof server.registerTool;
 
   const resourceUri = "ui://garmin-mcp-app/app.html";
 

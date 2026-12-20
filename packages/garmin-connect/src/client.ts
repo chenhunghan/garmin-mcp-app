@@ -23,6 +23,8 @@ const DEFAULT_USER_AGENT = "com.garmin.android.apps.connectmobile";
 export class GarminClient {
   private oauth1Token: OAuth1Token | null = null;
   private oauth2Token: OAuth2Token | null = null;
+  /** Bumped by every sign-in and logout: a refresh that started before one mustn't save over it */
+  private tokenEpoch = 0;
   private storage: TokenStorage;
   private domain: string;
   private userAgent: string;
@@ -100,6 +102,7 @@ export class GarminClient {
   }
 
   async logout(): Promise<void> {
+    this.tokenEpoch++;
     this.profileIds = null;
     this.oauth1Token = null;
     this.oauth2Token = null;
@@ -507,6 +510,7 @@ export class GarminClient {
   }
 
   private async exchangeAndSave(ticket: string): Promise<void> {
+    this.tokenEpoch++;
     this.profileIds = null;
     const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
     this.oauth1Token = await oauth.getOAuth1Token(ticket, this.domain, consumer);
@@ -521,10 +525,18 @@ export class GarminClient {
   }
 
   private async refreshOAuth2(): Promise<void> {
-    if (!this.oauth1Token) throw new GarminTokenExpiredError();
+    const oauth1 = this.oauth1Token;
+    if (!oauth1) throw new GarminTokenExpiredError();
+    const epoch = this.tokenEpoch;
     const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
-    this.oauth2Token = await oauth.exchangeOAuth2(this.oauth1Token, consumer);
-    await this.storage.save(this.oauth1Token, this.oauth2Token);
+    const oauth2 = await oauth.exchangeOAuth2(oauth1, consumer);
+    if (epoch !== this.tokenEpoch) {
+      // Logged out or signed in meanwhile: that wins, and this token is dropped
+      if (!this.oauth2Token) throw new GarminAuthError("Signed out while the request was running");
+      return;
+    }
+    this.oauth2Token = oauth2;
+    await this.storage.save(oauth1, oauth2);
   }
 
   private async makeApiRequest(

@@ -54,7 +54,10 @@ export async function remoteDeps(
       (client ??= new GarminClient({
         storage: {
           load: () => vault.freshTokens(),
-          save: (oauth1, oauth2) => vault.saveTokens({ oauth1, oauth2 }),
+          // Only the client's own refreshes save here (sign-ins go through keep())
+          save: async (oauth1, oauth2) => {
+            await vault.saveRefreshedTokens({ oauth1, oauth2 });
+          },
           clear: () => vault.clearTokens(),
         },
       })),

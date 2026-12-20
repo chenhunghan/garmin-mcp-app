@@ -136,7 +136,7 @@ export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 export class Vault {
   private sealer: Sealer;
   private refreshing: Promise<Tokens | null> | undefined;
-  /** Bumped when tokens are saved or cleared, so a slow refresh can't overwrite that */
+  /** Bumped when tokens are stored or cleared, so a slow refresh can't overwrite that */
   private tokenGeneration = 0;
   /** Passphrase checks run one at a time: parallel wrong guesses must each count */
   private passphraseQueue: Promise<unknown> = Promise.resolve();
@@ -245,13 +245,39 @@ export class Vault {
   }
 
   async saveTokens(tokens: Tokens): Promise<void> {
+    const sealed = await this.sealer.seal("tokens", tokens);
+    // Bumped at the put, not before sealing: a refresh that read the old tokens
+    // while these were being sealed must see the change
     this.tokenGeneration++;
-    await this.storage.put("tokens", await this.sealer.seal("tokens", tokens));
+    await this.storage.put("tokens", sealed);
   }
 
   async clearTokens(): Promise<void> {
     this.tokenGeneration++;
     await this.storage.delete("tokens");
+  }
+
+  /**
+   * Tokens a request's client refreshed itself (after a 401): kept only while
+   * the tokens it started from are still the stored ones, so a refresh can't
+   * undo a logout or replace another account that signed in meanwhile.
+   */
+  async saveRefreshedTokens(tokens: Tokens): Promise<boolean> {
+    const generation = this.tokenGeneration;
+    const current = await this.loadTokens();
+    if (current?.oauth1.oauth_token !== tokens.oauth1.oauth_token) return false;
+    return this.saveTokensIfCurrent(tokens, generation);
+  }
+
+  /** Saves tokens unless others were saved or cleared since `generation`. */
+  private async saveTokensIfCurrent(tokens: Tokens, generation: number): Promise<boolean> {
+    // Sealing awaits WebCrypto, which lets other requests in: check after it,
+    // with nothing awaited between the check and the put
+    const sealed = await this.sealer.seal("tokens", tokens);
+    if (generation !== this.tokenGeneration) return false;
+    this.tokenGeneration++;
+    await this.storage.put("tokens", sealed);
+    return true;
   }
 
   /**
@@ -266,9 +292,7 @@ export class Vault {
       try {
         const fresh = await this.refresh(tokens);
         // Signed out or in again meanwhile: that wins over this refresh
-        if (generation !== this.tokenGeneration) return this.loadTokens();
-        await this.saveTokens(fresh);
-        return fresh;
+        return (await this.saveTokensIfCurrent(fresh, generation)) ? fresh : this.loadTokens();
       } catch {
         // The request's own client retries, and asks for a sign-in if that fails too
         return tokens;

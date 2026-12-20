@@ -105,6 +105,9 @@ export class GarminVault extends DurableObject<Env> {
   saveTokens(tokens: Tokens) {
     return this.vault.saveTokens(tokens);
   }
+  saveRefreshedTokens(tokens: Tokens) {
+    return this.vault.saveRefreshedTokens(tokens);
+  }
   clearTokens() {
     return this.vault.clearTokens();
   }

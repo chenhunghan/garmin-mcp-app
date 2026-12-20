@@ -3,7 +3,7 @@
  * for Durable Object storage.
  */
 import { constants, publicEncrypt } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Sealer,
   UnsealError,
@@ -11,6 +11,8 @@ import {
   ipNetwork,
   keyBytes,
 } from "../src/worker/crypto.ts";
+import { remoteDeps } from "../src/worker/deps.ts";
+import type { Env } from "../src/worker/env.ts";
 import { LIMITS, Vault, type Tokens, type VaultStorage } from "../src/worker/vault.ts";
 
 const KEY = "a".repeat(64);
@@ -451,5 +453,153 @@ describe("household", () => {
     expect(await vault.loadTokens()).not.toBeNull();
     expect(loads).toBe(1);
     expect(await new Sealer(loader).open("x", await new Sealer(KEY).seal("x", 1))).toBe(1);
+  });
+});
+
+describe("token refreshes racing a logout or an account switch", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const accountB: Tokens = {
+    ...tokens(2e9),
+    oauth1: { oauth_token: "t2", oauth_token_secret: "s2", domain: "garmin.com" },
+  };
+
+  /** The owner's vault behind remoteDeps(), as the Worker wires a tool call's client. */
+  function ownerDeps(vault: Vault) {
+    const env = {
+      TOKEN_ENCRYPTION_KEY: KEY,
+      VAULT: { idFromName: (name: string) => name, get: () => vault },
+    } as unknown as Env;
+    return remoteDeps(env, "https://example.test");
+  }
+
+  /** Garmin answers the first data request with 401; the OAuth2 exchange waits for `release()`. */
+  function garminHoldingRefresh() {
+    let release!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => (markStarted = r));
+    let answered401 = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/oauth/exchange/user/2.0")) {
+          markStarted();
+          await new Promise<void>((r) => (release = r));
+          return Response.json({ access_token: "refreshed", expires_in: 3600 });
+        }
+        if (url.startsWith("https://connectapi.garmin.com/")) {
+          if (answered401) return Response.json({});
+          answered401 = true;
+          return new Response("", { status: 401 });
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    return { started, release: () => release() };
+  }
+
+  it("a tool call's own refresh doesn't sign back in after a logout", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.clearTokens();
+    garmin.release();
+    await call;
+
+    expect(await vault.loadTokens()).toBeNull();
+  });
+
+  it("a tool call's own refresh doesn't replace the account the owner switched to", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.setOwner("account-b");
+    await vault.saveTokens(accountB);
+    garmin.release();
+    await call;
+
+    expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a tool call's own refresh is kept when nothing happened meanwhile", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    garmin.release();
+    await call;
+
+    expect((await vault.loadTokens())?.oauth2.access_token).toBe("refreshed");
+  });
+
+  it("a refresh that loaded the tokens while a sign-in sealed its own doesn't save over them", async () => {
+    let finishRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: async (t) => {
+        await new Promise<void>((r) => (finishRefresh = r));
+        return { ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } };
+      },
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let finishSeal!: () => void;
+    const sealHeld = new Promise<void>((r) => (finishSeal = r));
+    let holdSeal = true;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      if (holdSeal) {
+        holdSeal = false;
+        await sealHeld;
+      }
+      return encrypt(...args);
+    });
+
+    // The owner switches to account B; its tokens are being sealed
+    const switching = vault.saveTokens(accountB);
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(finishRefresh).toBeTypeOf("function"));
+    finishSeal();
+    await switching;
+    finishRefresh();
+
+    expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
+    expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a refresh can't save over a logout that lands while it seals the new tokens", async () => {
+    const { vault, now } = setup({
+      refresh: async (t) => ({ ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } }),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    // WebCrypto lets other requests into the Durable Object: log out during the seal
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let logoutDuringSeal = true;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      const sealed = await encrypt(...args);
+      if (logoutDuringSeal) {
+        logoutDuringSeal = false;
+        await vault.clearTokens();
+      }
+      return sealed;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+    expect(await vault.loadTokens()).toBeNull();
   });
 });

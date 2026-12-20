@@ -3,7 +3,8 @@
  * for Durable Object storage.
  */
 import { constants, publicEncrypt } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GarminAuthError } from "garmin-connect";
 import {
   Sealer,
   UnsealError,
@@ -11,6 +12,8 @@ import {
   ipNetwork,
   keyBytes,
 } from "../src/worker/crypto.ts";
+import { remoteDeps } from "../src/worker/deps.ts";
+import type { Env } from "../src/worker/env.ts";
 import { LIMITS, Vault, type Tokens, type VaultStorage } from "../src/worker/vault.ts";
 
 const KEY = "a".repeat(64);
@@ -59,6 +62,12 @@ const tokens = (expiresAt: number): Tokens => ({
     refresh_token_expires_at: expiresAt + 3600,
   },
 });
+
+/** Another Garmin account's tokens */
+const accountB: Tokens = {
+  ...tokens(2e9),
+  oauth1: { oauth_token: "t2", oauth_token_secret: "s2", domain: "garmin.com" },
+};
 
 describe("crypto", () => {
   it("seals and opens a value; tampering or another name fails", async () => {
@@ -206,6 +215,25 @@ describe("Vault", () => {
     const rotated = setup({ storage, key: "b".repeat(64) }).vault;
     expect(await rotated.loadTokens()).toBeNull();
     expect(storage.map.has("tokens")).toBe(false);
+  });
+
+  it("dropping unreadable tokens doesn't delete tokens saved while they were decrypted", async () => {
+    const { vault, storage } = setup();
+    await vault.saveTokens(tokens(2e9));
+    const rotated = setup({ storage, key: "b".repeat(64) }).vault;
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let signInDuringDecrypt = true;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      if (signInDuringDecrypt) {
+        signInDuringDecrypt = false;
+        await rotated.saveTokens(accountB);
+      }
+      return decrypt(...args);
+    });
+
+    expect((await rotated.loadTokens())?.oauth1.oauth_token).toBe("t2");
+    expect(storage.map.has("tokens")).toBe(true);
+    vi.restoreAllMocks();
   });
 
   it("keeps tokens when the key is missing (a configuration error, not a rotation)", async () => {
@@ -427,14 +455,55 @@ describe("household", () => {
     expect(await vault.checkSession(t)).toBe(false);
   });
 
-  it("wipe deletes everything in a member's vault", async () => {
+  it("wipe deletes everything in a member's vault, and nothing can be stored in it again", async () => {
     const { vault, storage } = setup();
     await vault.saveTokens(tokens(2_000_000_000));
     await vault.bindOwner("g1");
     await vault.setName("Alex");
     await vault.wipe();
-    expect(storage.map.size).toBe(0);
+    expect([...storage.map.keys()]).toEqual(["removed"]);
     expect(await vault.loadTokens()).toBeNull();
+
+    // A sign-in that was still running when the member was removed
+    expect(await vault.saveTokens(tokens(2_000_000_000))).toBe(false);
+    await vault.setName("Alex");
+    await vault.setTimeZone("Europe/Helsinki");
+    expect([...storage.map.keys()]).toEqual(["removed"]);
+  });
+
+  it("joining with an invite adds the member and uses the invite up", async () => {
+    const { vault } = setup();
+    const invite = (await vault.createInvite())!;
+    expect(await vault.joinWithInvite(invite.code, "g1", "Alex")).toMatchObject({
+      garminId: "g1",
+      name: "Alex",
+    });
+    expect(await vault.joinWithInvite(invite.code, "g2")).toBe("invite");
+    expect(await vault.listMembers()).toHaveLength(1);
+    expect(await vault.listInvites()).toEqual([]);
+  });
+
+  it("a full household leaves the invite open", async () => {
+    const { vault } = setup();
+    for (let i = 0; i < LIMITS.maxMembers; i++) await vault.addMember(`g${i}`);
+    const invite = (await vault.createInvite())!;
+    expect(await vault.joinWithInvite(invite.code, "new")).toBe("full");
+    expect(await vault.findInvite(invite.code)).not.toBeNull();
+  });
+
+  it("a sign-in link is held by one sign-in until it finishes or fails", async () => {
+    const { vault } = setup();
+    const { nonce } = await vault.issueLinkNonce();
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(true);
+    // The same form sent twice shares its sign-in id: still one sign-in
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(false);
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
+    await vault.releaseLinkNonce(nonce, "tab-2");
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
+    await vault.releaseLinkNonce(nonce, "tab-1");
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(true);
+    expect(await vault.consumeLinkNonce(nonce)).toBe(true);
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(false);
   });
 
   it("seals with a key loaded on first use (the generated key)", async () => {
@@ -451,5 +520,268 @@ describe("household", () => {
     expect(await vault.loadTokens()).not.toBeNull();
     expect(loads).toBe(1);
     expect(await new Sealer(loader).open("x", await new Sealer(KEY).seal("x", 1))).toBe(1);
+  });
+});
+
+describe("token refreshes racing a logout or an account switch", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** The owner's vault behind remoteDeps(), as the Worker wires a tool call's client. */
+  function ownerDeps(vault: Vault) {
+    const env = {
+      TOKEN_ENCRYPTION_KEY: KEY,
+      VAULT: { idFromName: (name: string) => name, get: () => vault },
+    } as unknown as Env;
+    return remoteDeps(env, "https://example.test");
+  }
+
+  /** Garmin answers the first data request with 401; the OAuth2 exchange waits for `release()`. */
+  function garminHoldingRefresh() {
+    let release!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => (markStarted = r));
+    let answered401 = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/oauth/exchange/user/2.0")) {
+          markStarted();
+          await new Promise<void>((r) => (release = r));
+          return Response.json({ access_token: "refreshed", expires_in: 3600 });
+        }
+        if (url.startsWith("https://connectapi.garmin.com/")) {
+          if (answered401) return Response.json({});
+          answered401 = true;
+          return new Response("", { status: 401 });
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    return { started, release: () => release() };
+  }
+
+  it("a tool call's own refresh doesn't sign back in after a logout", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.clearTokens();
+    garmin.release();
+
+    await expect(call).rejects.toThrow(GarminAuthError);
+    expect(client.isAuthenticated).toBe(false);
+    expect(await vault.loadTokens()).toBeNull();
+  });
+
+  it("a tool call's own refresh doesn't replace the account the owner switched to", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.setOwner("account-b");
+    await vault.saveTokens(accountB);
+    garmin.release();
+
+    // The request doesn't go on reading the previous account's data
+    await expect(call).rejects.toThrow(GarminAuthError);
+    expect(client.isAuthenticated).toBe(false);
+    expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a tool call's own refresh is kept when nothing happened meanwhile", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    await vault.saveTokens(tokens(Date.now() / 1000 + 3600));
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    garmin.release();
+    await call;
+
+    expect((await vault.loadTokens())?.oauth2.access_token).toBe("refreshed");
+  });
+
+  it("a tool call's own refresh goes on when another request refreshed the same account meanwhile", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    const start = tokens(Date.now() / 1000 + 3600);
+    await vault.saveTokens(start);
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.saveTokens({ ...start, oauth2: { ...start.oauth2, access_token: "other-request" } });
+    garmin.release();
+
+    await expect(call).resolves.toBeDefined();
+    expect(client.isAuthenticated).toBe(true);
+  });
+
+  it("a refresh that loaded the tokens while a sign-in sealed its own doesn't save over them", async () => {
+    let finishRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: async (t) => {
+        await new Promise<void>((r) => (finishRefresh = r));
+        return { ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } };
+      },
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let finishSeal!: () => void;
+    const sealHeld = new Promise<void>((r) => (finishSeal = r));
+    let holdSeal = true;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      if (holdSeal) {
+        holdSeal = false;
+        await sealHeld;
+      }
+      return encrypt(...args);
+    });
+
+    // The owner switches to account B; its tokens are being sealed
+    const switching = vault.saveTokens(accountB);
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(finishRefresh).toBeTypeOf("function"));
+    finishSeal();
+    await switching;
+    finishRefresh();
+
+    expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
+    expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a refresh doesn't restore tokens a logout deleted while they were decrypted", async () => {
+    let refreshed = 0;
+    const { vault, now } = setup({
+      refresh: async (t) => {
+        refreshed++;
+        return { ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } };
+      },
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let logoutDuringDecrypt = true;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      if (logoutDuringDecrypt) {
+        logoutDuringDecrypt = false;
+        await vault.clearTokens();
+      }
+      return plain;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+    expect(await vault.loadTokens()).toBeNull();
+    expect(refreshed).toBe(0);
+  });
+
+  it("a refresh can't save over a logout that lands while it seals the new tokens", async () => {
+    const { vault, now } = setup({
+      refresh: async (t) => ({ ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } }),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    // WebCrypto lets other requests into the Durable Object: log out during the seal
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let logoutDuringSeal = true;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      const sealed = await encrypt(...args);
+      if (logoutDuringSeal) {
+        logoutDuringSeal = false;
+        await vault.clearTokens();
+      }
+      return sealed;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+    expect(await vault.loadTokens()).toBeNull();
+  });
+
+  it("a refresh that fails after the owner switched accounts hands out the new account's tokens", async () => {
+    let failRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: () =>
+        new Promise<Tokens>((_, reject) => (failRefresh = () => reject(new Error("Garmin down")))),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(failRefresh).toBeTypeOf("function"));
+    await vault.saveTokens(accountB);
+    failRefresh();
+
+    expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a reload after an account switch doesn't hand out tokens a logout deleted while it decrypted", async () => {
+    const { vault, now } = setup({ refresh: async () => accountB });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let decrypts = 0;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      decrypts++;
+      // The owner switches to B while A's tokens are decrypted, then logs out while B's are
+      if (decrypts === 1) await vault.saveTokens(accountB);
+      if (decrypts === 2) await vault.clearTokens();
+      return plain;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+  });
+
+  it("a tool call's refresh isn't accepted when a logout lands while the vault rereads the tokens", async () => {
+    const { vault } = setup();
+    const start = tokens(Date.now() / 1000 + 3600);
+    await vault.saveTokens(start);
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let otherRefreshDuringSeal = true;
+    let decrypts = 0;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      if (otherRefreshDuringSeal) {
+        otherRefreshDuringSeal = false;
+        // Another request saves its own refresh of the same account meanwhile
+        await vault.saveTokens({ ...start, oauth2: { ...start.oauth2, access_token: "other" } });
+      }
+      return encrypt(...args);
+    });
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      // The reread after that save: the owner logs out while it decrypts
+      if (++decrypts === 2) await vault.clearTokens();
+      return plain;
+    });
+
+    const refreshed = { ...start, oauth2: { ...start.oauth2, access_token: "mine" } };
+    expect(await vault.saveRefreshedTokens(refreshed)).toBe(false);
+    expect(await vault.loadTokens()).toBeNull();
+  });
+
+  it("a refresh that fails after a logout hands out no tokens", async () => {
+    let failRefresh!: () => void;
+    const { vault, now } = setup({
+      refresh: () =>
+        new Promise<Tokens>((_, reject) => (failRefresh = () => reject(new Error("Garmin down")))),
+    });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const refreshing = vault.freshTokens();
+    await vi.waitFor(() => expect(failRefresh).toBeTypeOf("function"));
+    await vault.clearTokens();
+    failRefresh();
+
+    expect(await refreshing).toBeNull();
   });
 });

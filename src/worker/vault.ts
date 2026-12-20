@@ -244,12 +244,17 @@ export class Vault {
     }
   }
 
-  async saveTokens(tokens: Tokens): Promise<void> {
+  /** Stores the tokens; false when this vault's member was removed. */
+  async saveTokens(tokens: Tokens): Promise<boolean> {
     const sealed = await this.sealer.seal("tokens", tokens);
+    // Only storage calls from here to the put, so no other request runs in
+    // between: a removal can't slip past the check
+    if (await this.isRemoved()) return false;
     // Bumped at the put, not before sealing: a refresh that read the old tokens
     // while these were being sealed must see the change
     this.tokenGeneration++;
     await this.storage.put("tokens", sealed);
+    return true;
   }
 
   async clearTokens(): Promise<void> {
@@ -344,6 +349,7 @@ export class Vault {
   }
 
   async setTimeZone(timeZone: string): Promise<void> {
+    if (await this.isRemoved()) return;
     await this.storage.put("time-zone", timeZone);
   }
 
@@ -353,15 +359,24 @@ export class Vault {
   }
 
   async setName(name: string): Promise<void> {
+    if (await this.isRemoved()) return;
     await this.storage.put("name", name);
   }
 
-  /** Deletes everything in this vault (a member who was removed). */
+  /**
+   * Deletes everything in this vault (a member who was removed) and marks it
+   * removed, so a sign-in still in progress can't store anything in it again.
+   */
   async wipe(): Promise<void> {
     this.tokenGeneration++;
     for (const key of (await this.storage.list({ prefix: "" })).keys()) {
       await this.storage.delete(key);
     }
+    await this.storage.put("removed", true);
+  }
+
+  private async isRemoved(): Promise<boolean> {
+    return (await this.storage.get<boolean>("removed")) === true;
   }
 
   // ── Household (owner's vault) ─────────────────────
@@ -414,6 +429,29 @@ export class Vault {
     const rec = await this.storage.get<{ exp: number; createdAt: number }>(`invite:${id}`);
     if (!rec || rec.exp <= this.now()) return null;
     return { id, code, exp: rec.exp, createdAt: rec.createdAt };
+  }
+
+  /**
+   * Adds a member for a Garmin account with an open invite and uses the
+   * invite up, in one request: two people can't both join with one invite.
+   * "invite" when it isn't open; "full" when the household is (the invite
+   * stays open).
+   */
+  async joinWithInvite(
+    input: string,
+    garminId: string,
+    name?: string,
+  ): Promise<Member | "invite" | "full"> {
+    const code = normalizeInviteCode(input);
+    if (code.length !== 8) return "invite";
+    const id = (await sha256Hex(code)).slice(0, 16);
+    // Only storage calls from here on, so no other request runs in between
+    const rec = await this.storage.get<{ exp: number }>(`invite:${id}`);
+    if (!rec || rec.exp <= this.now()) return "invite";
+    const member = await this.addMember(garminId, name);
+    if (!member) return "full";
+    await this.storage.delete(`invite:${id}`);
+    return member;
   }
 
   /** True once per open invite. */
@@ -525,6 +563,24 @@ export class Vault {
   async peekLinkNonce(nonce: string): Promise<boolean> {
     const rec = await this.storage.get<{ exp: number }>(`link:${nonce}`);
     return !!rec && rec.exp > this.now();
+  }
+
+  /**
+   * Reserves the link for the sign-in `by` while it keeps the account, so two
+   * tabs can't both finish with one link. False when the link is used,
+   * expired, or reserved by another sign-in.
+   */
+  async claimLinkNonce(nonce: string, by: string): Promise<boolean> {
+    const rec = await this.storage.get<{ exp: number; claimedBy?: string }>(`link:${nonce}`);
+    if (!rec || rec.exp <= this.now() || (rec.claimedBy && rec.claimedBy !== by)) return false;
+    await this.storage.put(`link:${nonce}`, { ...rec, claimedBy: by });
+    return true;
+  }
+
+  /** Frees the link for other sign-ins after the sign-in `by` failed. */
+  async releaseLinkNonce(nonce: string, by: string): Promise<void> {
+    const rec = await this.storage.get<{ exp: number; claimedBy?: string }>(`link:${nonce}`);
+    if (rec?.claimedBy === by) await this.storage.put(`link:${nonce}`, { exp: rec.exp });
   }
 
   /** True once per unexpired nonce. */

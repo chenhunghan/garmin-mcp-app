@@ -46,7 +46,9 @@ the stdio bundle contains nothing from `src/worker/`.
   writes to KV, whose free plan allows 1,000 writes a day that token refreshes
   also need).
 - **One-time links are used up by signing in, not by opening them:** link
-  previews, scanners and reloads would otherwise spend them.
+  previews, scanners and reloads would otherwise spend them. A sign-in claims
+  the link before it keeps the account (released if it fails), so two tabs
+  can't both finish with one link.
 - **Switching the Garmin account:** the first account to sign in becomes the
   owner. On `/authorize` (passphrase already checked) signing in with another
   account offers to switch to it; a one-time link refuses it.
@@ -68,7 +70,16 @@ the stdio bundle contains nothing from `src/worker/`.
   already give its data); a member's account can't become the owner's or
   another member's. Removing a member takes them off the list first (the MCP
   handler refuses tokens of people not on it), wipes their vault and revokes
-  their grants. At most 8 members and 5 open invites.
+  their grants. The wiped vault keeps a "removed" marker, so a sign-in still
+  running can't store tokens, name or time zone in it. Joining checks the
+  invite, adds the member and uses the invite up in one Durable Object call
+  (`joinWithInvite`), so two people can't join with one invite. At most 8
+  members and 5 open invites.
+- **Token races:** `tokenGeneration` is bumped when tokens are stored or
+  cleared. A refresh (the vault's own, or a request's client after a 401,
+  through `saveRefreshedTokens`) checks it after sealing, right before the put,
+  since a WebCrypto await lets other requests in; so a refresh never undoes a
+  logout, an account switch or a new sign-in.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): weekly, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way

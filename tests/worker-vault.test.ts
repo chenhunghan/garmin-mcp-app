@@ -429,14 +429,53 @@ describe("household", () => {
     expect(await vault.checkSession(t)).toBe(false);
   });
 
-  it("wipe deletes everything in a member's vault", async () => {
+  it("wipe deletes everything in a member's vault, and nothing can be stored in it again", async () => {
     const { vault, storage } = setup();
     await vault.saveTokens(tokens(2_000_000_000));
     await vault.bindOwner("g1");
     await vault.setName("Alex");
     await vault.wipe();
-    expect(storage.map.size).toBe(0);
+    expect([...storage.map.keys()]).toEqual(["removed"]);
     expect(await vault.loadTokens()).toBeNull();
+
+    // A sign-in that was still running when the member was removed
+    expect(await vault.saveTokens(tokens(2_000_000_000))).toBe(false);
+    await vault.setName("Alex");
+    await vault.setTimeZone("Europe/Helsinki");
+    expect([...storage.map.keys()]).toEqual(["removed"]);
+  });
+
+  it("joining with an invite adds the member and uses the invite up", async () => {
+    const { vault } = setup();
+    const invite = (await vault.createInvite())!;
+    expect(await vault.joinWithInvite(invite.code, "g1", "Alex")).toMatchObject({
+      garminId: "g1",
+      name: "Alex",
+    });
+    expect(await vault.joinWithInvite(invite.code, "g2")).toBe("invite");
+    expect(await vault.listMembers()).toHaveLength(1);
+    expect(await vault.listInvites()).toEqual([]);
+  });
+
+  it("a full household leaves the invite open", async () => {
+    const { vault } = setup();
+    for (let i = 0; i < LIMITS.maxMembers; i++) await vault.addMember(`g${i}`);
+    const invite = (await vault.createInvite())!;
+    expect(await vault.joinWithInvite(invite.code, "new")).toBe("full");
+    expect(await vault.findInvite(invite.code)).not.toBeNull();
+  });
+
+  it("a sign-in link is held by one sign-in until it finishes or fails", async () => {
+    const { vault } = setup();
+    const { nonce } = await vault.issueLinkNonce();
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(true);
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
+    await vault.releaseLinkNonce(nonce, "tab-2");
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(false);
+    await vault.releaseLinkNonce(nonce, "tab-1");
+    expect(await vault.claimLinkNonce(nonce, "tab-2")).toBe(true);
+    expect(await vault.consumeLinkNonce(nonce)).toBe(true);
+    expect(await vault.claimLinkNonce(nonce, "tab-1")).toBe(false);
   });
 
   it("seals with a key loaded on first use (the generated key)", async () => {

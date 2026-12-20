@@ -55,6 +55,9 @@ describe.skipIf(!LIVE)("live Garmin API", () => {
     await sleep(DELAY_MS);
     const wks = (await client.getWorkouts(0, 1)) as { workoutId: number }[];
     ctx.workoutId = wks[0]?.workoutId;
+    await sleep(DELAY_MS);
+    const gear = (await client.getGear()) as { uuid: string; gearStatusName: string }[];
+    ctx.gearUuid = (gear.find((g) => g.gearStatusName === "active") ?? gear[0])?.uuid;
     await mkdir(OUT, { recursive: true });
     await writeFile(join(OUT, "_summary.json"), JSON.stringify({ ctx }, null, 2));
   }, 30_000);

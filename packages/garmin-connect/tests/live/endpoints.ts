@@ -8,13 +8,14 @@ export interface LiveContext {
   monthAgo: string;
   activityId?: number;
   workoutId?: number;
+  gearUuid?: string;
 }
 
 export interface EndpointCase {
   name: string;
   call: (client: GarminClient, ctx: LiveContext) => Promise<unknown>;
   /** Skip when the context lacks what the call needs (e.g. no activities yet). */
-  needs?: "activityId" | "workoutId";
+  needs?: "activityId" | "workoutId" | "gearUuid";
 }
 
 /** Every read-only client method, in the order a live run calls them. */
@@ -104,6 +105,7 @@ export const endpoints: EndpointCase[] = [
   { name: "deviceLastUsed", call: (c) => c.getDeviceLastUsed() },
   { name: "primaryTrainingDevice", call: (c) => c.getPrimaryTrainingDevice() },
   { name: "gear", call: (c) => c.getGear() },
+  { name: "gearStats", call: (c, x) => c.getGearStats(x.gearUuid!), needs: "gearUuid" },
   { name: "goals", call: (c) => c.getGoals() },
   { name: "trainingPlans", call: (c) => c.getTrainingPlans() },
   {

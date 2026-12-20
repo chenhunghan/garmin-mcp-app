@@ -1317,11 +1317,17 @@ const GEAR = [
   },
 ];
 
+const gearUuid = (g: (typeof GEAR)[number]) =>
+  `0f1e2d3c-4b5a-4968-8776-${String(g.gearPk).padStart(12, "0")}`;
+
+/** The demo's daily trainer, for tests that need a gear UUID. */
+export const DEMO_GEAR_UUID = gearUuid(GEAR[0]!);
+
 function gearItem(w: World, g: (typeof GEAR)[number]) {
   const begin = localMs(addDays(w.today, -g.begin), 12 * 3600);
   return {
     gearPk: g.gearPk,
-    uuid: `0f1e2d3c-4b5a-4968-8776-${String(g.gearPk).padStart(12, "0")}`,
+    uuid: gearUuid(g),
     userProfilePk: PERSONA.profileId,
     gearMakeName: "Other",
     gearModelName: "Unknown Shoes",
@@ -1338,6 +1344,24 @@ function gearItem(w: World, g: (typeof GEAR)[number]) {
     notified: false,
     createDate: gmtIso(begin),
     updateDate: gmtIso(begin + 86_400_000 * 3),
+  };
+}
+
+/** Lifetime use of one gear item: every demo run it was worn on. */
+function gearStats(w: World, uuid: string) {
+  const g = GEAR.find((x) => gearUuid(x) === uuid);
+  if (!g) return null;
+  const runs = w.runs.filter((r) => gearForRun(w, r) === g);
+  const begin = localMs(addDays(w.today, -g.begin), 12 * 3600);
+  return {
+    gearPk: g.gearPk,
+    uuid,
+    createDate: begin,
+    updateDate: begin + 86_400_000 * 3,
+    totalDistance: runs.reduce((s, r) => s + r.summary.distance, 0),
+    totalActivities: runs.length,
+    isProcessing: false,
+    processing: false,
   };
 }
 
@@ -2341,6 +2365,12 @@ function routes(): Route[] {
         if (Number(params.get("userProfilePk")) !== PERSONA.profileId) return [];
         return GEAR.map((g) => gearItem(w(), g));
       },
+    },
+    {
+      method: "GET",
+      path: /^\/gear-service\/gear\/stats\/([0-9a-f-]+)$/,
+      schema: "gearStats",
+      handle: ([, uuid]) => gearStats(w(), uuid!),
     },
     {
       method: "GET",

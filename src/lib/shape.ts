@@ -863,24 +863,64 @@ export function shapePersonalRecords(raw: unknown): unknown {
 }
 
 /** Gear without UUIDs, profile IDs and image names. */
-export function shapeGear(raw: unknown): unknown {
+/** Make/model strings Garmin fills in when the user picked none. */
+const PLACEHOLDER_GEAR = /^(other|unknown.*)?$/i;
+
+/**
+ * Active gear whose lifetime stats are worth a request, most recently started
+ * first (`limit` caps the requests one call makes).
+ */
+export function gearToMeasure(raw: unknown, limit: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (g): g is Rec =>
+        isRec(g) && g.gearStatusName === "active" && typeof g.uuid === "string" && g.uuid !== "",
+    )
+    .sort((a, b) => String(b.dateBegin ?? "").localeCompare(String(a.dateBegin ?? "")))
+    .slice(0, Math.max(0, limit))
+    .map((g) => g.uuid as string);
+}
+
+/**
+ * One compact line per gear item: name, kind, status, dates (days only) and,
+ * when `stats` (by uuid, from getGearStats) has it, lifetime distance,
+ * activity count and how much of the user's distance limit is used. Drops
+ * IDs, image names and Garmin's "Other"/"Unknown Shoes" placeholders.
+ */
+export function shapeGear(raw: unknown, stats: ReadonlyMap<string, unknown> = new Map()): unknown {
   if (!Array.isArray(raw)) return prune(raw);
-  return raw.map((g) =>
-    isRec(g)
-      ? pick(g, [
-          "gearPk",
-          "displayName",
-          "customMakeModel",
-          "gearMakeName",
-          "gearModelName",
-          "gearTypeName",
-          "gearStatusName",
-          "dateBegin",
-          "dateEnd",
-          "maximumMeters",
-        ])
-      : prune(g),
-  );
+  return raw.map((g) => {
+    if (!isRec(g)) return prune(g);
+    const name = g.displayName ?? g.customMakeModel;
+    const make = [g.gearMakeName, g.gearModelName]
+      .filter((v) => typeof v === "string" && !PLACEHOLDER_GEAR.test(v.trim()))
+      .join(" ");
+    const model =
+      typeof g.customMakeModel === "string" && g.customMakeModel !== name
+        ? g.customMakeModel
+        : make || undefined;
+    const out: Rec = {
+      name,
+      model,
+      type: g.gearTypeName,
+      status: g.gearStatusName,
+      since: typeof g.dateBegin === "string" ? g.dateBegin.slice(0, 10) : undefined,
+      until: typeof g.dateEnd === "string" ? g.dateEnd.slice(0, 10) : undefined,
+    };
+    const s = typeof g.uuid === "string" ? stats.get(g.uuid) : undefined;
+    const meters = isRec(s) && typeof s.totalDistance === "number" ? s.totalDistance : undefined;
+    const max =
+      typeof g.maximumMeters === "number" && g.maximumMeters > 0 ? g.maximumMeters : undefined;
+    if (meters !== undefined) {
+      out.distanceKm = Math.round(meters / 100) / 10;
+      if (isRec(s) && typeof s.totalActivities === "number") out.activities = s.totalActivities;
+    }
+    if (max !== undefined) out.maxKm = Math.round(max / 100) / 10;
+    if (meters !== undefined && max !== undefined)
+      out.usedPercent = Math.round((meters / max) * 100);
+    return pick(out, Object.keys(out));
+  });
 }
 
 /** Daily summary totals without profile/uuid/rule internals. */

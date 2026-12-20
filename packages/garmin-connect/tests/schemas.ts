@@ -1044,6 +1044,18 @@ export const responseSchemas: Record<string, z.ZodType> = {
         .nullable(),
     )
     .nullable(),
+  gearStats: z
+    .looseObject({
+      gearPk: z.number().nullable(),
+      uuid: z.string().nullable(),
+      createDate: z.number().nullable(),
+      updateDate: z.number().nullable(),
+      totalDistance: z.number().nullable(),
+      totalActivities: z.number().nullable(),
+      isProcessing: z.boolean().nullable(),
+      processing: z.boolean().nullable(),
+    })
+    .nullable(),
   goals: z.array(z.unknown()).nullable(),
   heartRateZones: z
     .array(

@@ -1,0 +1,17 @@
+[
+  {
+    "method": "GET",
+    "url": "https://connectapi.garmin.com/gear-service/gear/stats/00000000-0000-4000-8000-000000000000",
+    "status": 200,
+    "body": {
+      "gearPk": 55400213,
+      "uuid": "00000000-0000-4000-8000-000000000000",
+      "createDate": 1797462023205,
+      "updateDate": 1795347432908,
+      "totalDistance": 325912.1735,
+      "totalActivities": 51,
+      "isProcessing": false,
+      "processing": false
+    }
+  }
+]

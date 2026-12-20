@@ -1,6 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
-import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
+import {
+  GarminAuthError,
+  GarminRateLimitError,
+  GarminTokenExpiredError,
+  type GarminClient,
+} from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
 import {
@@ -12,6 +17,7 @@ import {
   shapeDailySummary,
   shapeDevices,
   shapeFloors,
+  gearToMeasure,
   shapeGear,
   shapePersonalRecords,
   shapePrimaryDevice,
@@ -60,6 +66,9 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
 const date = z.string().describe("Date in YYYY-MM-DD format");
 const startDate = z.string().describe("Start date in YYYY-MM-DD format");
 const endDate = z.string().describe("End date in YYYY-MM-DD format");
+/** Most gear items one get-gear call fetches lifetime stats for. */
+const MAX_GEAR_STATS = 20;
+
 const activityId = z.union([z.string(), z.number()]).describe("Garmin activity ID");
 
 export function registerInsightTools(server: McpServer, deps: ServerDeps) {
@@ -328,8 +337,30 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool("get-last-used-device", "Get Last Used Device", "Most recently synced device", {}, (c) =>
     c.getDeviceLastUsed(),
   );
-  tool("get-gear", "Get Gear", "All gear (shoes, bikes) with usage", {}, async (c) =>
-    shapeGear(await c.getGear()),
+  tool(
+    "get-gear",
+    "Get Gear",
+    "All gear (shoes, bikes). Active items include lifetime distance, activity count and % of the user's distance limit used (e.g. when to replace running shoes)",
+    {},
+    async (c) => {
+      const gear = await c.getGear();
+      // One stats request per active item: cap them, leaving room in the
+      // request budget for the gear list and the profile lookup
+      const limit = Math.min(MAX_GEAR_STATS, (deps.garminRequestBudget ?? Infinity) - 2);
+      const uuids = gearToMeasure(gear, limit);
+      const stats = new Map<string, unknown>();
+      for (let i = 0; i < uuids.length; i += 4) {
+        const batch = uuids.slice(i, i + 4);
+        const results = await Promise.allSettled(batch.map((u) => c.getGearStats(u)));
+        results.forEach((r, j) => r.status === "fulfilled" && stats.set(batch[j]!, r.value));
+        // Rate limited: return what we have instead of asking again
+        if (
+          results.some((r) => r.status === "rejected" && r.reason instanceof GarminRateLimitError)
+        )
+          break;
+      }
+      return shapeGear(gear, stats);
+    },
   );
   tool(
     "get-goals",

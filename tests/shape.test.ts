@@ -11,6 +11,8 @@ import {
   shapeChartData,
   shapeDevices,
   shapeFloors,
+  shapeGear,
+  gearToMeasure,
   shapePersonalRecords,
   shapeHeartRates,
   shapeBodyBattery,
@@ -475,5 +477,76 @@ describe("floors missing data", () => {
       floorValuesArray: [["2026-12-11T00:00:00.0", "2026-12-11T00:15:00.0", null, null]],
     }) as Record<string, unknown>;
     expect(shaped).not.toHaveProperty("floorsAscended");
+  });
+});
+
+describe("shapeGear / gearToMeasure", () => {
+  const gear = [
+    {
+      gearPk: 1,
+      uuid: "aaaa",
+      gearMakeName: "Other",
+      gearModelName: "Unknown Shoes",
+      gearTypeName: "Shoes",
+      gearStatusName: "active",
+      displayName: "Daily Trainer",
+      customMakeModel: "Daily Trainer",
+      imageNameLarge: null,
+      dateBegin: "2026-03-01T12:00:00.0",
+      dateEnd: null,
+      maximumMeters: 800000,
+      notified: false,
+    },
+    {
+      gearPk: 2,
+      uuid: "bbbb",
+      gearMakeName: "Other",
+      gearModelName: "Unknown Shoes",
+      gearTypeName: "Shoes",
+      gearStatusName: "retired",
+      displayName: "Old Trainer",
+      customMakeModel: "Pegasus 40",
+      dateBegin: "2025-01-01T12:00:00.0",
+      dateEnd: "2026-03-01T12:00:00.0",
+      maximumMeters: 0,
+    },
+    {
+      gearPk: 3,
+      uuid: "cccc",
+      gearStatusName: "active",
+      dateBegin: "2026-06-01T12:00:00.0",
+    },
+  ];
+
+  it("measures active gear only, newest first, up to the limit", () => {
+    expect(gearToMeasure(gear, 20)).toEqual(["cccc", "aaaa"]);
+    expect(gearToMeasure(gear, 1)).toEqual(["cccc"]);
+    expect(gearToMeasure(gear, -1)).toEqual([]);
+    expect(gearToMeasure(null, 5)).toEqual([]);
+  });
+
+  it("one compact line per item, with usage when measured", () => {
+    const stats = new Map([["aaaa", { totalDistance: 612345.6, totalActivities: 87 }]]);
+    expect(shapeGear(gear, stats)).toEqual([
+      {
+        name: "Daily Trainer",
+        type: "Shoes",
+        status: "active",
+        since: "2026-03-01",
+        distanceKm: 612.3,
+        activities: 87,
+        maxKm: 800,
+        usedPercent: 77,
+      },
+      {
+        name: "Old Trainer",
+        model: "Pegasus 40",
+        type: "Shoes",
+        status: "retired",
+        since: "2025-01-01",
+        until: "2026-03-01",
+      },
+      { status: "active", since: "2026-06-01" },
+    ]);
   });
 });

@@ -353,6 +353,13 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
         const batch = uuids.slice(i, i + 4);
         const results = await Promise.allSettled(batch.map((u) => c.getGearStats(u)));
         results.forEach((r, j) => r.status === "fulfilled" && stats.set(batch[j]!, r.value));
+        // Signed out mid-call: let plainResult answer with sign-in guidance
+        const auth = results.find(
+          (r) =>
+            r.status === "rejected" &&
+            (r.reason instanceof GarminAuthError || r.reason instanceof GarminTokenExpiredError),
+        );
+        if (auth?.status === "rejected") throw auth.reason;
         // Rate limited: return what we have instead of asking again
         if (
           results.some((r) => r.status === "rejected" && r.reason instanceof GarminRateLimitError)

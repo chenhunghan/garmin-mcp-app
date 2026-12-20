@@ -912,10 +912,8 @@ export function shapeGear(raw: unknown, stats: ReadonlyMap<string, unknown> = ne
     const meters = isRec(s) && typeof s.totalDistance === "number" ? s.totalDistance : undefined;
     const max =
       typeof g.maximumMeters === "number" && g.maximumMeters > 0 ? g.maximumMeters : undefined;
-    if (meters !== undefined) {
-      out.distanceKm = Math.round(meters / 100) / 10;
-      if (isRec(s) && typeof s.totalActivities === "number") out.activities = s.totalActivities;
-    }
+    if (meters !== undefined) out.distanceKm = Math.round(meters / 100) / 10;
+    if (isRec(s) && typeof s.totalActivities === "number") out.activities = s.totalActivities;
     if (max !== undefined) out.maxKm = Math.round(max / 100) / 10;
     if (meters !== undefined && max !== undefined)
       out.usedPercent = Math.round((meters / max) * 100);

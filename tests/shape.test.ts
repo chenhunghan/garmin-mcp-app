@@ -525,6 +525,14 @@ describe("shapeGear / gearToMeasure", () => {
     expect(gearToMeasure(null, 5)).toEqual([]);
   });
 
+  it("keeps the activity count when Garmin has no distance", () => {
+    const stats = new Map([["aaaa", { totalDistance: null, totalActivities: 0 }]]);
+    const [first] = shapeGear(gear, stats) as Record<string, unknown>[];
+    expect(first).toMatchObject({ activities: 0, maxKm: 800 });
+    expect(first).not.toHaveProperty("distanceKm");
+    expect(first).not.toHaveProperty("usedPercent");
+  });
+
   it("one compact line per item, with usage when measured", () => {
     const stats = new Map([["aaaa", { totalDistance: 612345.6, totalActivities: 87 }]]);
     expect(shapeGear(gear, stats)).toEqual([

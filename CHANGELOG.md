@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.2...garmin-mcp-app-v0.14.0) (2026-12-20)
+
+
+### Features
+
+* **gear:** add lifetime distance and % of limit used to get-gear ([#74](https://github.com/chenhunghan/garmin-mcp-app/issues/74)) ([47f5e87](https://github.com/chenhunghan/garmin-mcp-app/commit/47f5e87bce79dd4c889364ee638ecc7d20ffed30))
+* **training-plan:** add get-training-plan for the active Garmin plan ([#75](https://github.com/chenhunghan/garmin-mcp-app/issues/75)) ([33db2ca](https://github.com/chenhunghan/garmin-mcp-app/commit/33db2cadc7c46c29b6935f31f39e331d0d7fa7bd))
+
+
+### Bug Fixes
+
+* close token refresh and household races found by model checking ([#73](https://github.com/chenhunghan/garmin-mcp-app/issues/73)) ([df68428](https://github.com/chenhunghan/garmin-mcp-app/commit/df684281ce9d99c4b9f032ae707bc99c2deb6cf4))
+* **deps-dev:** bump the npm_and_yarn group across 1 directory with 2 updates ([#72](https://github.com/chenhunghan/garmin-mcp-app/issues/72)) ([9147dc0](https://github.com/chenhunghan/garmin-mcp-app/commit/9147dc0e9b4e890347075eb4dd7a9591d3ff4822))
+
 ## [0.13.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.1...garmin-mcp-app-v0.13.2) (2026-12-14)
 
 

@@ -122,7 +122,7 @@ export const endpoints: EndpointCase[] = [
       // Entries without an ID can't be fetched: skip them before picking one per category
       const plans = (Array.isArray(list) ? list : []).filter(
         (p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
-          typeof p?.trainingPlanId === "number",
+          Number.isSafeInteger(p?.trainingPlanId) && p.trainingPlanId > 0,
       );
       const adaptive = (p: (typeof plans)[number]) => p.trainingPlanCategory === "FBT_ADAPTIVE";
       ctx.adaptivePlanId = plans.find(adaptive)?.trainingPlanId;

@@ -76,16 +76,22 @@ const calendarDate = z
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
   }, "Not a calendar date");
 
-/** A plan whose details couldn't be fetched: what the plan list says, no workouts. */
 /**
  * A plan whose details couldn't be read, named from the active-plan list,
  * without workouts, and why: `rate_limited` (Garmin asked to slow down: try
- * later), `failed` or `empty` (no plan in the response).
+ * later), `failed`, `empty` (no plan in the response) or `incomplete` (no
+ * task list, or another plan's details).
  */
-function planWithoutDetails(summary: unknown, reason: "rate_limited" | "failed" | "empty") {
+function planWithoutDetails(
+  summary: unknown,
+  reason: "rate_limited" | "failed" | "empty" | "incomplete",
+) {
   const { workouts: _, ...rest } = summary as Record<string, unknown>;
   return { ...rest, detailsUnavailable: reason };
 }
+
+/** A plan ID that is safe to put in a request path: a positive integer. */
+const isPlanId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 /** Most active plans one get-training-plan call reads (each is a request). */
 const MAX_ACTIVE_PLANS = 3;
@@ -401,9 +407,8 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
           ? (active as { trainingPlanList: unknown }).trainingPlanList
           : null;
       const plans = (Array.isArray(list) ? list : [])
-        .filter(
-          (p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
-            typeof p?.trainingPlanId === "number",
+        .filter((p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
+          isPlanId(p?.trainingPlanId),
         )
         .slice(0, MAX_ACTIVE_PLANS);
       const details = await Promise.allSettled(
@@ -432,6 +437,14 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
           const value = d.value;
           if (typeof value !== "object" || value === null || Array.isArray(value)) {
             return planWithoutDetails(summary(), "empty");
+          }
+          // Without its task list (or for another plan) the details would read
+          // as a plan with nothing scheduled
+          const detail = value as { trainingPlanId?: unknown; taskList?: unknown };
+          const otherPlan =
+            detail.trainingPlanId != null && detail.trainingPlanId !== plans[i]!.trainingPlanId;
+          if (!Array.isArray(detail.taskList) || otherPlan) {
+            return planWithoutDetails(summary(), "incomplete");
           }
           return shapeTrainingPlan(value, date, days, now);
         }),

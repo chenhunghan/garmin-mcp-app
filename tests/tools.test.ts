@@ -249,6 +249,45 @@ describe("MCP tools", () => {
     expect(plan).not.toHaveProperty("workouts");
   });
 
+  it.each([
+    ["no task list", { trainingPlanId: 4000000001, name: "Half Marathon", taskList: null }],
+    ["another plan", { trainingPlanId: 4000000099, name: "Other", taskList: [] }],
+  ])("get-training-plan doesn't present incomplete details as a plan: %s", async (_, body) => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, () =>
+        HttpResponse.json(body),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { content: { text: string }[] };
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: "incomplete" });
+    expect(plan).not.toHaveProperty("workouts");
+  });
+
+  it("get-training-plan only requests plans with a valid ID", async () => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () =>
+        HttpResponse.json({
+          trainingPlanList: [
+            { trainingPlanId: -1, trainingPlanCategory: "FBT_ADAPTIVE", name: "Negative" },
+            { trainingPlanId: 1.5, trainingPlanCategory: "ITP", name: "Fraction" },
+            { trainingPlanId: "12/../x", trainingPlanCategory: "ITP", name: "Path" },
+          ],
+        }),
+      ),
+    );
+    // Any detail request would be unhandled and fail the test
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0]!.text).plans).toEqual([]);
+  });
+
   it("get-training-plan refuses a date that isn't on the calendar", async () => {
     const result = (await client.callTool({
       name: "get-training-plan",

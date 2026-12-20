@@ -48,23 +48,28 @@ interface IdentityStore {
 const GlobalAsyncLocalStorage = (globalThis as { AsyncLocalStorage?: new () => IdentityStore })
   .AsyncLocalStorage;
 let heldIdentity: RequestIdentity | undefined;
+let heldDepth = 0;
 const requestIdentity: IdentityStore = GlobalAsyncLocalStorage
   ? new GlobalAsyncLocalStorage()
   : {
+      // One client per stdio process, so overlapping calls share an
+      // identity; only clear it when the last overlapping call finishes,
+      // never while another is still pending.
       run: (identity, fn) => {
-        const previous = heldIdentity;
         heldIdentity = identity;
+        heldDepth++;
+        const done = () => {
+          if (--heldDepth === 0) heldIdentity = undefined;
+        };
         try {
           const result = fn();
           if (result instanceof Promise) {
-            return result.finally(() => {
-              heldIdentity = previous;
-            }) as typeof result;
+            return result.finally(done) as typeof result;
           }
-          heldIdentity = previous;
+          done();
           return result;
         } catch (err) {
-          heldIdentity = previous;
+          done();
           throw err;
         }
       },

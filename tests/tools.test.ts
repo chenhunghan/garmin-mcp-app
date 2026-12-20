@@ -474,6 +474,14 @@ describe("MCP tools", () => {
     })) as { structuredContent?: unknown; content: { text: string }[] };
     expect(result.structuredContent).toBeUndefined();
     expect(result.content[0]?.text).toBeTruthy();
+    // Overlapping calls must not clear each other's identity before a
+    // pending workout result is routed.
+    const [workouts, steps] = (await Promise.all([
+      modern.callTool({ name: "list-workouts", arguments: {} }),
+      modern.callTool({ name: "get-steps", arguments: toolArgs["get-steps"] }),
+    ])) as { structuredContent?: unknown }[];
+    expect(workouts!.structuredContent).toBeUndefined();
+    expect(steps!.structuredContent).toBeUndefined();
   });
 
   it("echoes the call's arguments so the chart shows what was asked for", async () => {

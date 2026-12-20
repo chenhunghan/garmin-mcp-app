@@ -9,7 +9,7 @@ import {
 } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { notAuthenticated, signInRequired } from "./data.js";
-import { viewRouting } from "./view.js";
+import { rendersViews } from "./view.js";
 
 type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -28,6 +28,9 @@ async function workoutResult(
   args: Record<string, unknown> = {},
   argsFrom?: (data: unknown) => Record<string, unknown>,
 ): Promise<ToolResult> {
+  // Decide routing now, synchronously within the request's identity scope;
+  // after the awaits below another call may have replaced/cleared it.
+  const showView = rendersViews(server);
   const client = deps.getClient();
   if (!client.isAuthenticated) {
     try {
@@ -54,7 +57,9 @@ async function workoutResult(
     const data = await fn();
     return {
       content: [{ type: "text", text: JSON.stringify(data ?? null) }],
-      ...viewRouting(server, "workouts", { ...args, ...argsFrom?.(data) }),
+      ...(showView
+        ? { structuredContent: { view: "workouts", args: { ...args, ...argsFrom?.(data) } } }
+        : {}),
     };
   } catch (err) {
     if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {

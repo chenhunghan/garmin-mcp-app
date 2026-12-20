@@ -441,6 +441,11 @@ export class GarminClient {
     return this.connectapi(`/gear-service/gear/filterGear?userProfilePk=${profileId}`);
   }
 
+  /** Lifetime use of one gear item: `totalDistance` (meters) and `totalActivities`. */
+  async getGearStats(gearUuid: string): Promise<unknown> {
+    return this.connectapi(`/gear-service/gear/stats/${encodeURIComponent(gearUuid)}`);
+  }
+
   async getGoals(status: "active" | "future" | "past" = "active"): Promise<unknown> {
     return this.connectapi(
       `/goal-service/goal/goals?status=${status}&start=1&limit=30&sortOrder=asc`,

@@ -29,9 +29,17 @@ describe.skipIf(!LIVE)("live Garmin API", () => {
 
   beforeAll(async () => {
     const realFetch = globalThis.fetch;
+    // Every Garmin API request waits until DELAY_MS after the previous one,
+    // including the extra lookups a single call makes (e.g. getGear() first
+    // fetches the profile), not only the pauses between test cases
+    let lastRequest = 0;
     globalThis.fetch = async (input, init) => {
-      const resp = await realFetch(input, init);
       const url = String(input);
+      if (url.includes("connectapi.")) {
+        await sleep(Math.max(0, lastRequest + DELAY_MS - Date.now()));
+        lastRequest = Date.now();
+      }
+      const resp = await realFetch(input, init);
       if (url.includes("connectapi.")) {
         const text = await resp.clone().text();
         let body: unknown = text || null;
@@ -55,6 +63,9 @@ describe.skipIf(!LIVE)("live Garmin API", () => {
     await sleep(DELAY_MS);
     const wks = (await client.getWorkouts(0, 1)) as { workoutId: number }[];
     ctx.workoutId = wks[0]?.workoutId;
+    await sleep(DELAY_MS);
+    const gear = (await client.getGear()) as { uuid: string; gearStatusName: string }[];
+    ctx.gearUuid = (gear.find((g) => g.gearStatusName === "active") ?? gear[0])?.uuid;
     await mkdir(OUT, { recursive: true });
     await writeFile(join(OUT, "_summary.json"), JSON.stringify({ ctx }, null, 2));
   }, 30_000);

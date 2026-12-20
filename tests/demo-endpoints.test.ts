@@ -9,6 +9,7 @@ import { endpoints, makeContext } from "../packages/garmin-connect/tests/live/en
 import { responseSchemas } from "../packages/garmin-connect/tests/schemas.ts";
 import { fakeTokenStorage } from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { createDemoServer } from "../src/demo/server.ts";
+import { DEMO_GEAR_UUID } from "../src/demo/garmin-api.ts";
 import { getWorld } from "../src/demo/world.ts";
 
 const server = createDemoServer();
@@ -20,6 +21,7 @@ const ctx = {
   ...makeContext(),
   activityId: world.runs.at(-1)!.plan.id,
   workoutId: world.workouts[0]!.workoutId,
+  gearUuid: DEMO_GEAR_UUID,
 };
 
 async function client() {

@@ -14,7 +14,7 @@ export interface Exchange {
 
 const FAKE_PROFILE_ID = 10000001;
 const FAKE_DISPLAY_NAME = "test-user";
-const FAKE_UUID = "00000000-0000-4000-8000-000000000000";
+export const FAKE_UUID = "00000000-0000-4000-8000-000000000000";
 const MAX_ARRAY = 20;
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

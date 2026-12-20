@@ -5,7 +5,13 @@
  */
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { assertClean, collectIdentity, sanitizeExchange, type Exchange } from "./sanitize.ts";
+import {
+  assertClean,
+  collectIdentity,
+  FAKE_UUID,
+  sanitizeExchange,
+  type Exchange,
+} from "./sanitize.ts";
 import { makeSynthesizer } from "./synthesize.ts";
 
 const RAW = join(import.meta.dirname, "../../.live-capture");
@@ -39,6 +45,8 @@ const fakeCtx = {
   ...ctx,
   activityId: ctx.activityId && Number(identity.get(String(ctx.activityId))),
   workoutId: ctx.workoutId && Number(identity.get(String(ctx.workoutId))),
+  // Gear UUIDs aren't identity values: the sanitizer replaces every UUID
+  gearUuid: ctx.gearUuid && FAKE_UUID,
 };
 assertClean("_context", fakeCtx, identity);
 await writeFile(join(OUT, "_context.json"), JSON.stringify(fakeCtx, null, 2) + "\n");

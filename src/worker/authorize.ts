@@ -227,8 +227,9 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     throw err;
   }
   if ("error" in placed) {
-    await vault.deleteSignIn(id);
+    // Release first: if the cleanup below fails, the link still isn't left claimed
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);
+    await vault.deleteSignIn(id);
     return errorPage(placed.error, 403);
   }
   if ("switchTo" in placed) {

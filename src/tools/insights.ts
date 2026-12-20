@@ -1,13 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
-import {
-  GarminAuthError,
-  GarminRateLimitError,
-  GarminTokenExpiredError,
-  type GarminClient,
-} from "garmin-connect";
+import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
+import { collectGearStats } from "../lib/gear-stats.js";
 import {
   prune,
   shapeActivities,
@@ -348,24 +344,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
       // request budget for the gear list and the profile lookup
       const limit = Math.min(MAX_GEAR_STATS, (deps.garminRequestBudget ?? Infinity) - 2);
       const uuids = gearToMeasure(gear, limit);
-      const stats = new Map<string, unknown>();
-      for (let i = 0; i < uuids.length; i += 4) {
-        const batch = uuids.slice(i, i + 4);
-        const results = await Promise.allSettled(batch.map((u) => c.getGearStats(u)));
-        results.forEach((r, j) => r.status === "fulfilled" && stats.set(batch[j]!, r.value));
-        // Signed out mid-call: let plainResult answer with sign-in guidance
-        const auth = results.find(
-          (r) =>
-            r.status === "rejected" &&
-            (r.reason instanceof GarminAuthError || r.reason instanceof GarminTokenExpiredError),
-        );
-        if (auth?.status === "rejected") throw auth.reason;
-        // Rate limited: return what we have instead of asking again
-        if (
-          results.some((r) => r.status === "rejected" && r.reason instanceof GarminRateLimitError)
-        )
-          break;
-      }
+      const stats = await collectGearStats(uuids, (u) => c.getGearStats(u));
       return shapeGear(gear, stats);
     },
   );

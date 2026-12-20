@@ -119,10 +119,11 @@ export const endpoints: EndpointCase[] = [
     call: (c, x) => c.getActiveTrainingPlans(x.planDate ?? x.date),
     discover: (result, ctx) => {
       const list = (result as { trainingPlanList?: unknown } | null)?.trainingPlanList;
-      const plans = (Array.isArray(list) ? list : []) as {
-        trainingPlanId: number;
-        trainingPlanCategory: string;
-      }[];
+      // Entries without an ID can't be fetched: skip them before picking one per category
+      const plans = (Array.isArray(list) ? list : []).filter(
+        (p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
+          typeof p?.trainingPlanId === "number",
+      );
       const adaptive = (p: (typeof plans)[number]) => p.trainingPlanCategory === "FBT_ADAPTIVE";
       ctx.adaptivePlanId = plans.find(adaptive)?.trainingPlanId;
       ctx.phasedPlanId = plans.find((p) => !adaptive(p))?.trainingPlanId;

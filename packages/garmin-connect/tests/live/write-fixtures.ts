@@ -5,7 +5,13 @@
  */
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { assertClean, collectIdentity, sanitizeExchange, type Exchange } from "./sanitize.ts";
+import {
+  assertClean,
+  collectIdentity,
+  dropPlanItems,
+  sanitizeExchange,
+  type Exchange,
+} from "./sanitize.ts";
 import { handwrittenSchemas } from "../handwritten-schemas.ts";
 import { makeSynthesizer } from "./synthesize.ts";
 
@@ -40,6 +46,7 @@ const synthesize = makeSynthesizer(fakeIds, {
 for (const [name, exchanges] of Object.entries(raw)) {
   if (KEEP.has(name)) continue;
   const clean = exchanges
+    .map((e) => ({ ...e, body: dropPlanItems(e.body) }))
     .map((e) => sanitizeExchange(e, identity))
     .map((e) => ({ ...e, body: synthesize(e.body, name) }));
   assertClean(name, clean, identity);

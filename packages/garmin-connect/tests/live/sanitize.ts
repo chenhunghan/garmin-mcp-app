@@ -230,3 +230,25 @@ export function assertClean(name: string, sanitized: unknown, identity: Map<stri
   };
   walk(sanitized);
 }
+
+/**
+ * A month calendar without the entries a training plan put there: Garmin Coach
+ * workouts keep their real dates and item type through the scrubber, so they'd
+ * show which days the account trained on a plan. Other responses pass through.
+ */
+export function dropPlanItems(body: unknown): unknown {
+  if (typeof body !== "object" || body === null || !("calendarItems" in body)) return body;
+  const items = (body as { calendarItems: unknown }).calendarItems;
+  if (!Array.isArray(items)) return body;
+  return {
+    ...body,
+    calendarItems: items.filter(
+      (i) =>
+        !(
+          typeof i === "object" &&
+          i !== null &&
+          (i as { trainingPlanId?: unknown }).trainingPlanId
+        ),
+    ),
+  };
+}

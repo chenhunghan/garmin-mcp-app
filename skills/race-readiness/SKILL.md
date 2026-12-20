@@ -12,7 +12,10 @@ them against what the user has actually done.
 
 1. `get-race-predictions` and `get-vo2-max` (trend).
 2. `get-activities-by-date`, last 6–8 weeks running: longest runs, weekly
-   volume, threshold/tempo sessions (pace + HR together).
+   volume, threshold/tempo sessions (pace + HR together). It returns 20
+   results by default and does not paginate automatically: pass
+   `limit: 100` and page with `start` until a short page comes back, so
+   the longest runs are not silently omitted.
 3. `get-lactate-threshold` and `get-personal-records` for anchors.
 4. `get-user-settings` for weight — fueling math needs it. Ask if absent.
 

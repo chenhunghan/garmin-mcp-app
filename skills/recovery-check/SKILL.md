@@ -34,12 +34,17 @@ rest — with the reasoning in two or three numbers.
 
 ## Decision rules
 
-- Readiness ≥65 and HRV in band → go as planned.
-- Readiness 45–64 or HRV below band one night → keep the session but cap
-  intensity: quality work becomes easy aerobic; long run shortens ~20%.
-- Readiness <45, HRV below band 3+ nights, resting HR clearly elevated, or
-  any illness/pain report → rest or 30 min very easy. Protect tomorrow's
-  quality over today's volume.
+Apply top-down; the first matching rule decides. Resting HR never decides
+alone — it only corroborates another adverse signal.
+
+- Any illness/pain report, readiness <45, or HRV below band 3+ nights →
+  rest or 30 min very easy. Protect tomorrow's quality over today's volume.
+  Clearly elevated resting HR alongside any of these strengthens the call.
+- Readiness 45–64, HRV below band one night, or elevated resting HR
+  corroborating either → keep the session but cap intensity: quality work
+  becomes easy aerobic; long run shortens ~20%.
+- Readiness ≥65 and HRV in band → go as planned, even if resting HR alone
+  is a few bpm up; note it and re-check tomorrow.
 - Never advise training through pain that alters gait, chest symptoms, or
   fever. Suggest a clinician/physio when pain persists beyond ~2 weeks of
   load management; do not diagnose.

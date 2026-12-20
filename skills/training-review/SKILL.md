@@ -14,7 +14,10 @@ estimating silently.
 1. `get-daily-briefing` — today's state against the user's own baselines.
 2. `show-training-week` — the current Monday–Sunday week, scheduled vs done.
 3. `get-activities-by-date` for the last 4–6 weeks, running only — volume,
-   long runs, session types. Prefer this over many single-day calls.
+   long runs, session types. Prefer this over many single-day calls. It
+   returns 20 results by default and does not paginate automatically:
+   pass `limit: 100` and page with `start` until a short page comes back,
+   so no runs are silently omitted from the totals.
 4. `get-training-status` — acute/chronic load and ACWR for today.
 5. Only if the question needs it: `get-vo2-max` (trend, not one value),
    `get-lactate-threshold`, `get-race-predictions`.

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -40,6 +40,14 @@ async function connect(): Promise<Client> {
 
 describe("Skills over MCP", () => {
   it("bundled content matches skills/<name>/SKILL.md", () => {
+    const onDiskNames = readdirSync("skills", { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    expect(
+      Object.keys(SKILL_CONTENTS).sort(),
+      `run: node scripts/generate-skills.mjs`,
+    ).toEqual(onDiskNames);
     for (const [name, text] of Object.entries(SKILL_CONTENTS)) {
       const onDisk = readFileSync(resolve("skills", name, "SKILL.md"), "utf8");
       expect(text, `run: node scripts/generate-skills.mjs`).toBe(onDisk);

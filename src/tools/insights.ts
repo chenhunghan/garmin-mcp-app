@@ -1,6 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
-import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
+import {
+  GarminAuthError,
+  GarminRateLimitError,
+  GarminTokenExpiredError,
+  type GarminClient,
+} from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
 import { today } from "../today.js";
@@ -72,9 +77,14 @@ const calendarDate = z
   }, "Not a calendar date");
 
 /** A plan whose details couldn't be fetched: what the plan list says, no workouts. */
-function failedPlan(summary: unknown) {
+/**
+ * A plan whose details couldn't be read, named from the active-plan list,
+ * without workouts, and why: `rate_limited` (Garmin asked to slow down: try
+ * later), `failed` or `empty` (no plan in the response).
+ */
+function planWithoutDetails(summary: unknown, reason: "rate_limited" | "failed" | "empty") {
   const { workouts: _, ...rest } = summary as Record<string, unknown>;
-  return { ...rest, detailsUnavailable: true };
+  return { ...rest, detailsUnavailable: reason };
 }
 
 /** Most active plans one get-training-plan call reads (each is a request). */
@@ -366,7 +376,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-training-plan",
     "Get Training Plan",
-    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Garmin may list only part of a plan: `tasksFrom`/`tasksTo` are the first and last days it lists tasks for, so no workouts after `tasksTo` means not yet scheduled, not a rest week. Empty `plans` when no plan is active",
+    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Garmin may list only part of a plan: `tasksFrom`/`tasksTo` are the first and last days it lists tasks for, so no workouts after `tasksTo` means not yet scheduled, not a rest week. Empty `plans` when no plan is active; a plan with `detailsUnavailable` (`rate_limited`: try again later) has no workouts",
     {
       date: calendarDate
         .optional()
@@ -412,11 +422,19 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
       if (auth?.status === "rejected") throw auth.reason;
       return {
         date,
-        plans: details.map((d, i) =>
-          d.status === "fulfilled"
-            ? shapeTrainingPlan(d.value, date, days, now)
-            : failedPlan(shapeTrainingPlan(plans[i], date, days, now)),
-        ),
+        plans: details.map((d, i) => {
+          const summary = () => shapeTrainingPlan(plans[i], date, days, now);
+          if (d.status === "rejected") {
+            const limited = d.reason instanceof GarminRateLimitError;
+            return planWithoutDetails(summary(), limited ? "rate_limited" : "failed");
+          }
+          // 204 (undefined) or null: no plan to shape
+          const value = d.value;
+          if (typeof value !== "object" || value === null || Array.isArray(value)) {
+            return planWithoutDetails(summary(), "empty");
+          }
+          return shapeTrainingPlan(value, date, days, now);
+        }),
       };
     },
   );

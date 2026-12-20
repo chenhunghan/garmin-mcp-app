@@ -229,7 +229,23 @@ describe("MCP tools", () => {
     })) as { isError?: boolean; content: { text: string }[] };
     expect(result.isError).toBeFalsy();
     const [plan] = JSON.parse(result.content[0]!.text).plans;
-    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: true });
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: "failed" });
+    expect(plan).not.toHaveProperty("workouts");
+  });
+
+  it.each([
+    ["rate_limited", () => new HttpResponse(null, { status: 429 })],
+    ["empty", () => new HttpResponse(null, { status: 204 })],
+    ["empty", () => HttpResponse.json(null)],
+  ] as const)("get-training-plan says why details are missing: %s", async (reason, respond) => {
+    mock.use(http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, respond));
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: reason });
     expect(plan).not.toHaveProperty("workouts");
   });
 

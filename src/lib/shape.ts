@@ -1050,7 +1050,7 @@ export function shapeTrainingPlan(
         optional: w.priorityType && w.priorityType !== "REQUIRED" ? w.priorityType : undefined,
         status: status && status !== "NOT_COMPLETE" ? status : undefined,
         // Due before today and not done (a looked-back window, or today's plan)
-        missed: status === "NOT_COMPLETE" && taskDate(t)! < today ? true : undefined,
+        missed: status === "NOT_COMPLETE" && required(t) && taskDate(t)! < today ? true : undefined,
         workoutId: w.workoutId,
       });
     });

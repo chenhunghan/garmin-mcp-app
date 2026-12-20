@@ -638,6 +638,12 @@ describe("shapeTrainingPlan", () => {
     };
     const shaped = shapeTrainingPlan(withOptional, "2026-10-03", 7) as Record<string, unknown>;
     expect(shaped.progress).toEqual({ completed: 1, planned: 2 });
+    // ...nor as missed when looking back
+    const back = shapeTrainingPlan(withOptional, "2026-10-02", 1, "2026-10-05") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(back.workouts.find((w) => w.name === "Optional strides")).not.toHaveProperty("missed");
+    expect(back.workouts.find((w) => w.name === "Missed")).toMatchObject({ missed: true });
   });
 
   it("leaves note-only tasks (no workout) out of the workouts", () => {

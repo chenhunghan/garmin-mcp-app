@@ -4,6 +4,7 @@
  */
 import { constants, publicEncrypt } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GarminAuthError } from "garmin-connect";
 import {
   Sealer,
   UnsealError,
@@ -553,8 +554,9 @@ describe("token refreshes racing a logout or an account switch", () => {
     await garmin.started;
     await vault.clearTokens();
     garmin.release();
-    await call;
 
+    await expect(call).rejects.toThrow(GarminAuthError);
+    expect(client.isAuthenticated).toBe(false);
     expect(await vault.loadTokens()).toBeNull();
   });
 
@@ -570,8 +572,10 @@ describe("token refreshes racing a logout or an account switch", () => {
     await vault.setOwner("account-b");
     await vault.saveTokens(accountB);
     garmin.release();
-    await call;
 
+    // The request doesn't go on reading the previous account's data
+    await expect(call).rejects.toThrow(GarminAuthError);
+    expect(client.isAuthenticated).toBe(false);
     expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
   });
 
@@ -588,6 +592,23 @@ describe("token refreshes racing a logout or an account switch", () => {
     await call;
 
     expect((await vault.loadTokens())?.oauth2.access_token).toBe("refreshed");
+  });
+
+  it("a tool call's own refresh goes on when another request refreshed the same account meanwhile", async () => {
+    const { vault } = setup();
+    const garmin = garminHoldingRefresh();
+    const start = tokens(Date.now() / 1000 + 3600);
+    await vault.saveTokens(start);
+    const client = (await ownerDeps(vault)).getClient();
+    await client.resume();
+
+    const call = client.connectapi("/usersummary-service/x");
+    await garmin.started;
+    await vault.saveTokens({ ...start, oauth2: { ...start.oauth2, access_token: "other-request" } });
+    garmin.release();
+
+    await expect(call).resolves.toBeDefined();
+    expect(client.isAuthenticated).toBe(true);
   });
 
   it("a refresh that loaded the tokens while a sign-in sealed its own doesn't save over them", async () => {

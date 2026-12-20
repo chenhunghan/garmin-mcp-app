@@ -265,13 +265,17 @@ export class Vault {
   /**
    * Tokens a request's client refreshed itself (after a 401): kept only while
    * the tokens it started from are still the stored ones, so a refresh can't
-   * undo a logout or replace another account that signed in meanwhile.
+   * undo a logout or replace another account that signed in meanwhile. False
+   * when that account was signed out or replaced: the request must stop using it.
    */
   async saveRefreshedTokens(tokens: Tokens): Promise<boolean> {
+    const sameAccount = (stored: Tokens | null) =>
+      stored?.oauth1.oauth_token === tokens.oauth1.oauth_token;
     const generation = this.tokenGeneration;
-    const current = await this.loadTokens();
-    if (current?.oauth1.oauth_token !== tokens.oauth1.oauth_token) return false;
-    return this.saveTokensIfCurrent(tokens, generation);
+    if (!sameAccount(await this.loadTokens())) return false;
+    if (await this.saveTokensIfCurrent(tokens, generation)) return true;
+    // Saved over meanwhile: still fine if it's the same account (another request's refresh)
+    return sameAccount(await this.loadTokens());
   }
 
   /** Saves tokens unless others were saved or cleared since `generation`. */

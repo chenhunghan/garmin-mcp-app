@@ -4,7 +4,7 @@
  * their vault Durable Object, sign-in through the app or a one-time link, the
  * app from static assets, caches in the Cache API.
  */
-import { GarminClient } from "garmin-connect";
+import { GarminAuthError, GarminClient } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
 import { cacheGeoFetch, cacheReadAsset } from "./cache.js";
 import { Sealer } from "./crypto.js";
@@ -56,7 +56,8 @@ export async function remoteDeps(
           load: () => vault.freshTokens(),
           // Only the client's own refreshes save here (sign-ins go through keep())
           save: async (oauth1, oauth2) => {
-            await vault.saveRefreshedTokens({ oauth1, oauth2 });
+            if (!(await vault.saveRefreshedTokens({ oauth1, oauth2 })))
+              throw new GarminAuthError("Signed out while the request was running");
           },
           clear: () => vault.clearTokens(),
         },

@@ -216,3 +216,41 @@ describe("token refresh racing a logout or a sign-in", () => {
     expect(client.tokens.oauth2?.access_token).toBe("access-A-new");
   });
 });
+
+describe("a storage that refuses a refreshed token", () => {
+  const expired = { oauth1: oauth1("A"), oauth2: oauth2("access-A-old", now() - 10) };
+
+  it("signs the client out when the storage says the account is gone, and leaves the storage alone", async () => {
+    fakeGarmin({ holdRefresh: false });
+    let cleared = false;
+    const storage: TokenStorage = {
+      load: async () => expired,
+      save: async () => {
+        throw new GarminAuthError("Signed out elsewhere");
+      },
+      clear: async () => {
+        cleared = true;
+      },
+    };
+    const client = new GarminClient({ storage, oauthConsumer: consumer });
+
+    await expect(client.resume()).rejects.toThrow(GarminAuthError);
+    expect(client.isAuthenticated).toBe(false);
+    expect(cleared).toBe(false);
+  });
+
+  it("keeps the refreshed token for this session when saving fails for another reason", async () => {
+    fakeGarmin({ holdRefresh: false });
+    const storage: TokenStorage = {
+      load: async () => expired,
+      save: async () => {
+        throw new Error("EACCES");
+      },
+      clear: async () => undefined,
+    };
+    const client = new GarminClient({ storage, oauthConsumer: consumer });
+
+    await expect(client.resume()).rejects.toThrow("EACCES");
+    expect(client.isAuthenticated).toBe(true);
+  });
+});

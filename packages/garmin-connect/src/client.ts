@@ -556,7 +556,19 @@ export class GarminClient {
         return;
       }
       this.oauth2Token = oauth2;
-      await this.storage.save(oauth1, oauth2);
+      try {
+        await this.storage.save(oauth1, oauth2);
+      } catch (err) {
+        // The storage refused: signed out or switched accounts elsewhere, so this
+        // client stops using the account (its storage is left as it is)
+        if (err instanceof GarminAuthError && epoch === this.tokenEpoch) {
+          this.tokenEpoch++;
+          this.profileIds = null;
+          this.oauth1Token = null;
+          this.oauth2Token = null;
+        }
+        throw err;
+      }
     });
   }
 

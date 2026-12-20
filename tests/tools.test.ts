@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type ClientCapabilities } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   fakeTokenStorage,
   garminMockServer,
@@ -164,6 +165,7 @@ async function connect(name: string, capabilities?: ClientCapabilities): Promise
 }
 
 afterAll(() => mock.close());
+afterEach(() => mock.resetHandlers());
 
 describe("MCP tools", () => {
   it("every tool is tested or explicitly excluded", async () => {
@@ -212,6 +214,23 @@ describe("MCP tools", () => {
     expect(plan.workouts.length).toBeGreaterThan(0);
     expect(plan.workouts.length).toBeLessThanOrEqual(7);
     for (const w of plan.workouts) expect(w.date >= ctx.planDate!).toBe(true);
+  });
+
+  it("get-training-plan still names a plan whose details fail", async () => {
+    mock.use(
+      http.get(
+        /\/trainingplan-service\/trainingplan\/fbt-adaptive\//,
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: true });
+    expect(plan).not.toHaveProperty("workouts");
   });
 
   it("get-training-plan refuses a date that isn't on the calendar", async () => {

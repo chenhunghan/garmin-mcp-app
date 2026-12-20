@@ -71,6 +71,12 @@ const calendarDate = z
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
   }, "Not a calendar date");
 
+/** A plan whose details couldn't be fetched: what the plan list says, no workouts. */
+function failedPlan(summary: unknown) {
+  const { workouts: _, ...rest } = summary as Record<string, unknown>;
+  return { ...rest, detailsUnavailable: true };
+}
+
 /** Most active plans one get-training-plan call reads (each is a request). */
 const MAX_ACTIVE_PLANS = 3;
 /** Longest window of planned workouts get-training-plan returns. */
@@ -390,14 +396,28 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
             typeof p?.trainingPlanId === "number",
         )
         .slice(0, MAX_ACTIVE_PLANS);
-      const details = await Promise.all(
+      const details = await Promise.allSettled(
         plans.map((p) =>
           p.trainingPlanCategory === "FBT_ADAPTIVE"
             ? c.getAdaptiveTrainingPlan(p.trainingPlanId)
             : c.getPhasedTrainingPlan(p.trainingPlanId),
         ),
       );
-      return { date, plans: details.map((d) => shapeTrainingPlan(d, date, days, now)) };
+      // Signed out: let plainResult answer with sign-in guidance
+      const auth = details.find(
+        (d) =>
+          d.status === "rejected" &&
+          (d.reason instanceof GarminAuthError || d.reason instanceof GarminTokenExpiredError),
+      );
+      if (auth?.status === "rejected") throw auth.reason;
+      return {
+        date,
+        plans: details.map((d, i) =>
+          d.status === "fulfilled"
+            ? shapeTrainingPlan(d.value, date, days, now)
+            : failedPlan(shapeTrainingPlan(plans[i], date, days, now)),
+        ),
+      };
     },
   );
   tool(

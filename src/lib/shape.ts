@@ -993,7 +993,13 @@ export function shapeTrainingPlan(
     const d = taskDate(t);
     return d !== undefined && !isRest(t) && d < cutoff;
   });
-  const withStatus = before.filter((t) => statusOf(t) !== undefined);
+  // Optional workouts left undone don't put the runner behind
+  const required = (t: Rec) =>
+    !isRec(t.taskWorkout) ||
+    t.taskWorkout.priorityType === undefined ||
+    t.taskWorkout.priorityType === null ||
+    t.taskWorkout.priorityType === "REQUIRED";
+  const withStatus = before.filter((t) => statusOf(t) !== undefined && required(t));
   const progress = withStatus.length
     ? {
         completed: withStatus.filter((t) => statusOf(t) === "COMPLETE").length,
@@ -1043,6 +1049,8 @@ export function shapeTrainingPlan(
         long: t.longWkt === true ? true : undefined,
         optional: w.priorityType && w.priorityType !== "REQUIRED" ? w.priorityType : undefined,
         status: status && status !== "NOT_COMPLETE" ? status : undefined,
+        // Due before today and not done (a looked-back window, or today's plan)
+        missed: status === "NOT_COMPLETE" && taskDate(t)! < today ? true : undefined,
         workoutId: w.workoutId,
       });
     });

@@ -606,6 +606,40 @@ describe("shapeTrainingPlan", () => {
     });
   });
 
+  it("marks workouts due before today and not done as missed", () => {
+    // Looking back at the week of 1 Oct on 5 Oct
+    const shaped = shapeTrainingPlan(adaptive, "2026-10-01", 4, "2026-10-05") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(shaped.workouts.find((w) => w.name === "Missed")).toMatchObject({ missed: true });
+    expect(shaped.workouts.find((w) => w.name === "Old")).not.toHaveProperty("missed");
+    // Rest days and tasks without a status are never missed
+    for (const w of shaped.workouts.filter((x) => x.rest || x.name === "Strength")) {
+      expect(w).not.toHaveProperty("missed");
+    }
+    // Today's and later workouts are not missed yet
+    const ahead = shapeTrainingPlan(adaptive, "2026-10-04", 1, "2026-10-04") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(ahead.workouts[0]).not.toHaveProperty("missed");
+  });
+
+  it("doesn't count optional workouts left undone as behind", () => {
+    const withOptional = {
+      ...adaptive,
+      taskList: [
+        ...adaptive.taskList,
+        task("2026-10-02", {
+          workoutName: "Optional strides",
+          priorityType: "OPTIONAL",
+          adaptiveCoachingWorkoutStatus: "NOT_COMPLETE",
+        }),
+      ],
+    };
+    const shaped = shapeTrainingPlan(withOptional, "2026-10-03", 7) as Record<string, unknown>;
+    expect(shaped.progress).toEqual({ completed: 1, planned: 2 });
+  });
+
   it("leaves note-only tasks (no workout) out of the workouts", () => {
     const withNote = {
       ...adaptive,

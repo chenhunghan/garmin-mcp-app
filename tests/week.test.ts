@@ -71,6 +71,7 @@ describe("buildTrainingWeek", () => {
     expect(week.summary).toEqual({
       plannedCount: 3,
       plannedCompletedCount: 1,
+      plannedCompletionUnknownCount: 0,
       activityCount: 1,
       plannedDurationSecs: 4800,
       plannedDistanceMeters: 9000,
@@ -118,7 +119,11 @@ describe("buildTrainingWeek", () => {
       {},
     );
     expect(week.days[3]!.planned[0]).toMatchObject({ completed: false, completionUnknown: true });
-    expect(week.summary.plannedCompletedCount).toBe(0);
+    expect(week.summary).toMatchObject({
+      plannedCount: 1,
+      plannedCompletedCount: 0,
+      plannedCompletionUnknownCount: 1,
+    });
     expect(week.summary.activityCount).toBe(1);
   });
 });

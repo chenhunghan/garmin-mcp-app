@@ -126,6 +126,8 @@ export interface TrainingWeek {
   summary: {
     plannedCount: number;
     plannedCompletedCount: number;
+    /** Planned workouts whose completion can't be tracked (Garmin Coach), not in the completed ratio */
+    plannedCompletionUnknownCount: number;
     activityCount: number;
     plannedDurationSecs: number;
     plannedDistanceMeters: number;
@@ -249,6 +251,7 @@ export function buildTrainingWeek(
     summary: {
       plannedCount: planned.length,
       plannedCompletedCount: planned.filter((p) => p.completed).length,
+      plannedCompletionUnknownCount: planned.filter((p) => p.completionUnknown).length,
       activityCount: activities.length,
       plannedDurationSecs: Math.round(sum(planned.map((p) => p.estimatedDurationSecs))),
       plannedDistanceMeters: Math.round(sum(planned.map((p) => p.estimatedDistanceMeters))),

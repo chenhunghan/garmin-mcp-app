@@ -4,5 +4,6 @@
   "twoWeeksAgo": "2026-09-19",
   "monthAgo": "2026-09-03",
   "activityId": 1000000001,
-  "workoutId": 2000000002
+  "workoutId": 2000000002,
+  "adaptivePlanId": 4000000001
 }

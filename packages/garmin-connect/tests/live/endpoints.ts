@@ -8,13 +8,17 @@ export interface LiveContext {
   monthAgo: string;
   activityId?: number;
   workoutId?: number;
+  /** An active adaptive (Garmin Coach) plan, when the account follows one */
+  adaptivePlanId?: number;
+  /** An active non-adaptive plan, when the account follows one */
+  phasedPlanId?: number;
 }
 
 export interface EndpointCase {
   name: string;
   call: (client: GarminClient, ctx: LiveContext) => Promise<unknown>;
   /** Skip when the context lacks what the call needs (e.g. no activities yet). */
-  needs?: "activityId" | "workoutId";
+  needs?: "activityId" | "workoutId" | "adaptivePlanId" | "phasedPlanId";
 }
 
 /** Every read-only client method, in the order a live run calls them. */
@@ -106,6 +110,17 @@ export const endpoints: EndpointCase[] = [
   { name: "gear", call: (c) => c.getGear() },
   { name: "goals", call: (c) => c.getGoals() },
   { name: "trainingPlans", call: (c) => c.getTrainingPlans() },
+  { name: "activeTrainingPlans", call: (c, x) => c.getActiveTrainingPlans(x.date) },
+  {
+    name: "trainingPlanAdaptive",
+    call: (c, x) => c.getAdaptiveTrainingPlan(x.adaptivePlanId!),
+    needs: "adaptivePlanId",
+  },
+  {
+    name: "trainingPlanPhased",
+    call: (c, x) => c.getPhasedTrainingPlan(x.phasedPlanId!),
+    needs: "phasedPlanId",
+  },
   {
     name: "calendar",
     call: (c, x) => c.getCalendar(Number(x.date.slice(0, 4)), Number(x.date.slice(5, 7))),

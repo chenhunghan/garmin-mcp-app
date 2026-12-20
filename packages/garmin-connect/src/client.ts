@@ -444,6 +444,21 @@ export class GarminClient {
     return this.connectapi("/trainingplan-service/trainingplan/plans");
   }
 
+  /** Training plans active on a date: `{ trainingPlanList }` (empty without a plan). */
+  async getActiveTrainingPlans(date: string): Promise<unknown> {
+    return this.connectapi(`/trainingplan-service/trainingplan/active-plans?startDate=${date}`);
+  }
+
+  /** An adaptive plan (Garmin Coach, `trainingPlanCategory: "FBT_ADAPTIVE"`) with phases and tasks. */
+  async getAdaptiveTrainingPlan(planId: string | number): Promise<unknown> {
+    return this.connectapi(`/trainingplan-service/trainingplan/fbt-adaptive/${planId}`);
+  }
+
+  /** Any other plan (e.g. `"ITP"`) with its tasks. */
+  async getPhasedTrainingPlan(planId: string | number): Promise<unknown> {
+    return this.connectapi(`/trainingplan-service/trainingplan/phased/${planId}`);
+  }
+
   /** Calendar for a month (1-12), including scheduled workouts. */
   async getCalendar(year: number, month: number): Promise<unknown> {
     return this.connectapi(`/calendar-service/year/${year}/month/${month - 1}`);

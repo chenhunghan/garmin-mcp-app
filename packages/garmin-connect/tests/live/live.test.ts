@@ -55,6 +55,15 @@ describe.skipIf(!LIVE)("live Garmin API", () => {
     await sleep(DELAY_MS);
     const wks = (await client.getWorkouts(0, 1)) as { workoutId: number }[];
     ctx.workoutId = wks[0]?.workoutId;
+    await sleep(DELAY_MS);
+    const active = (await client.getActiveTrainingPlans(ctx.date)) as {
+      trainingPlanList?: { trainingPlanId: number; trainingPlanCategory: string }[];
+    };
+    const plans = active?.trainingPlanList ?? [];
+    ctx.adaptivePlanId = plans.find(
+      (p) => p.trainingPlanCategory === "FBT_ADAPTIVE",
+    )?.trainingPlanId;
+    ctx.phasedPlanId = plans.find((p) => p.trainingPlanCategory !== "FBT_ADAPTIVE")?.trainingPlanId;
     await mkdir(OUT, { recursive: true });
     await writeFile(join(OUT, "_summary.json"), JSON.stringify({ ctx }, null, 2));
   }, 30_000);

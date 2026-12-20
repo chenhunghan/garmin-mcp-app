@@ -79,6 +79,8 @@ const toolArgs: Record<string, Record<string, unknown>> = {
   "get-gear": {},
   "get-goals": {},
   "get-training-plans": {},
+  // Synthetic fixtures: activeTrainingPlans.json, trainingPlanAdaptive.json
+  "get-training-plan": { date: ctx.date },
   "get-calendar": { year, month },
   // Synthetic fixtures: week-calendar.json, week-workouts.json
   "show-training-week": { startDate: ctx.date },
@@ -194,6 +196,22 @@ describe("MCP tools", () => {
     for (const [k, v] of Object.entries(data)) {
       expect(v, `training context section ${k}`).not.toBeNull();
     }
+  });
+
+  it("get-training-plan returns the active plan's week, not every task", async () => {
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.date, days: 7 },
+    })) as { content: { text: string }[] };
+    const data = JSON.parse(result.content[0]!.text);
+    expect(data.date).toBe(ctx.date);
+    expect(data.plans).toHaveLength(1);
+    const [plan] = data.plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", adaptive: true, phase: "BUILD" });
+    expect(plan.progress.planned).toBeGreaterThan(0);
+    expect(plan.workouts.length).toBeGreaterThan(0);
+    expect(plan.workouts.length).toBeLessThanOrEqual(7);
+    for (const w of plan.workouts) expect(w.date >= ctx.date).toBe(true);
   });
 
   it("get-daily-briefing gets every source from the recordings", async () => {

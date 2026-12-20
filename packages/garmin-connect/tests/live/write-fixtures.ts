@@ -39,6 +39,8 @@ const fakeCtx = {
   ...ctx,
   activityId: ctx.activityId && Number(identity.get(String(ctx.activityId))),
   workoutId: ctx.workoutId && Number(identity.get(String(ctx.workoutId))),
+  adaptivePlanId: ctx.adaptivePlanId && Number(identity.get(String(ctx.adaptivePlanId))),
+  phasedPlanId: ctx.phasedPlanId && Number(identity.get(String(ctx.phasedPlanId))),
 };
 assertClean("_context", fakeCtx, identity);
 await writeFile(join(OUT, "_context.json"), JSON.stringify(fakeCtx, null, 2) + "\n");

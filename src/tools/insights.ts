@@ -3,6 +3,7 @@ import { z, type ZodRawShape } from "zod";
 import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
+import { today } from "../today.js";
 import {
   prune,
   shapeActivities,
@@ -16,6 +17,7 @@ import {
   shapePersonalRecords,
   shapePrimaryDevice,
   shapeRespiration,
+  shapeTrainingPlan,
   shapeTypedSplits,
   shapeUserSettings,
 } from "../lib/shape.js";
@@ -60,6 +62,11 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
 const date = z.string().describe("Date in YYYY-MM-DD format");
 const startDate = z.string().describe("Start date in YYYY-MM-DD format");
 const endDate = z.string().describe("End date in YYYY-MM-DD format");
+/** Most active plans one get-training-plan call reads (each is a request). */
+const MAX_ACTIVE_PLANS = 3;
+/** Longest window of planned workouts get-training-plan returns. */
+const MAX_PLAN_DAYS = 28;
+
 const activityId = z.union([z.string(), z.number()]).describe("Garmin activity ID");
 
 export function registerInsightTools(server: McpServer, deps: ServerDeps) {
@@ -340,6 +347,47 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   );
   tool("get-training-plans", "Get Training Plans", "Available and active training plans", {}, (c) =>
     c.getTrainingPlans(),
+  );
+  tool(
+    "get-training-plan",
+    "Get Training Plan",
+    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Empty `plans` when no plan is active",
+    {
+      date: z
+        .string()
+        .optional()
+        .describe("First day of the workouts shown, YYYY-MM-DD (default today)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_PLAN_DAYS)
+        .optional()
+        .describe(`Days of planned workouts to include (default 7, max ${MAX_PLAN_DAYS})`),
+    },
+    async (c, a) => {
+      const date = a.date ?? today(deps.timeZone);
+      const days = a.days ?? 7;
+      const active = await c.getActiveTrainingPlans(date);
+      const list =
+        active && typeof active === "object" && "trainingPlanList" in active
+          ? (active as { trainingPlanList: unknown }).trainingPlanList
+          : null;
+      const plans = (Array.isArray(list) ? list : [])
+        .filter(
+          (p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
+            typeof p?.trainingPlanId === "number",
+        )
+        .slice(0, MAX_ACTIVE_PLANS);
+      const details = await Promise.all(
+        plans.map((p) =>
+          p.trainingPlanCategory === "FBT_ADAPTIVE"
+            ? c.getAdaptiveTrainingPlan(p.trainingPlanId)
+            : c.getPhasedTrainingPlan(p.trainingPlanId),
+        ),
+      );
+      return { date, plans: details.map((d) => shapeTrainingPlan(d, date, days)) };
+    },
   );
   tool(
     "get-calendar",

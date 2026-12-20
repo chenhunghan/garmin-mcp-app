@@ -771,6 +771,10 @@ export function shapeCalendar(raw: unknown): unknown {
     ? raw.calendarItems.map((item) => {
         if (!isRec(item)) return prune(item);
         const shaped = pick(item, CALENDAR_ITEM_KEYS);
+        // A training plan's workout (Garmin sends 0 on every other item)
+        if (typeof item.trainingPlanId === "number" && item.trainingPlanId > 0) {
+          shaped.trainingPlanId = item.trainingPlanId;
+        }
         // Calendar activity items report duration in milliseconds and
         // distance in centimeters; convert and rename so the units are
         // in the field names, not in a gotcha the model can't see

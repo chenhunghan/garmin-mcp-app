@@ -199,6 +199,32 @@ describe("demo mode: tools with a view", () => {
     expect(fromPlan.map(({ date, name, workoutId }) => ({ date, name, workoutId }))).toEqual(fromWeek);
   });
 
+  it("a workout the user schedules is their own, not the plan's", async () => {
+    // Two weeks out the calendar has no plan entries: the plan has its own sessions
+    const monday = addDays(nextMonday, 7);
+    const before = await call("get-training-plan", { date: monday, days: 7 });
+    const sessions = before.data.plans[0].workouts;
+    expect(sessions.length).toBeGreaterThan(0);
+
+    const saved = world.workouts[0]!;
+    const { data: scheduled } = await call("schedule-workout", {
+      workoutId: saved.workoutId,
+      date: addDays(monday, 2),
+    });
+    try {
+      const after = await call("get-training-plan", { date: monday, days: 7 });
+      expect(after.data.plans[0].workouts).toEqual(sessions);
+      const [y, m] = monday.split("-").map(Number);
+      const { data: cal } = await call("get-calendar", { year: y, month: m });
+      const items = cal.calendarItems as { id: number; trainingPlanId?: number }[];
+      const mine = items.find((i) => i.id === scheduled.workoutScheduleId);
+      expect(mine).toBeDefined();
+      expect(mine).not.toHaveProperty("trainingPlanId");
+    } finally {
+      await call("unschedule-workout", { scheduleId: scheduled.workoutScheduleId });
+    }
+  });
+
   it("splits for the latest run (one lap) fall back to per-km splits that add up", async () => {
     const { data } = await call("get-activity-splits", { activityId: latestRun.plan.id });
     expect(data.lapDTOs).toHaveLength(1);

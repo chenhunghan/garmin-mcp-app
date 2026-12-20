@@ -1238,7 +1238,10 @@ function calendarMonth(w: World, year: number, month0: number) {
       date: s.date,
       workoutId: s.workoutId,
       // Upcoming workouts are the training plan's (see planTasks)
-      trainingPlanId: s.date >= w.today && s.date <= w.race.date ? DEMO_PLAN_ID : null,
+      trainingPlanId:
+        isPlanItem(w, s.scheduleId) && s.date >= w.today && s.date <= w.race.date
+          ? DEMO_PLAN_ID
+          : null,
       sportTypeKey: "running",
       duration: null,
       distance: null,
@@ -1409,6 +1412,9 @@ const PLAN_PHASES: [string, number][] = [
   ["TAPER", 13],
   ["TARGET_EVENT_DAY", 1],
 ];
+/** A schedule entry the demo world seeded (the plan's), not one the user added. */
+const isPlanItem = (w: World, scheduleId: number) =>
+  w.schedule.some((s) => s.scheduleId === scheduleId);
 const planStart = (w: World) => addDays(w.race.date, -(PLAN_WEEKS * 7 - 1));
 
 interface PlanSlot {
@@ -1480,13 +1486,14 @@ function planTasks(w: World) {
   const taper = planPhases(w).find((p) => p.trainingPhase === "TAPER")!;
   const tasks: Record<string, unknown>[] = [];
   const byId = new Map(workoutsOf(w).map((x) => [x.workoutId, x]));
+  // The world's own schedule is the plan's; workouts the user schedules are their own
   const onCalendar = new Map<string, SavedWorkout>();
   for (const s of scheduleOf(w)) {
-    const saved = byId.get(s.workoutId);
+    const saved = isPlanItem(w, s.scheduleId) ? byId.get(s.workoutId) : undefined;
     if (saved && !onCalendar.has(s.date)) onCalendar.set(s.date, saved);
   }
-  // Weeks with workouts on the calendar follow it exactly (rest where it has none)
-  const calendarWeeks = new Set(scheduleOf(w).map((s) => mondayOf(s.date)));
+  // Weeks the plan put on the calendar follow it exactly (rest where it has none)
+  const calendarWeeks = new Set(w.schedule.map((s) => mondayOf(s.date)));
   const task = (date: string, order: number, slot: PlanSlot, status: string) => {
     const dow = weekday(date);
     tasks.push({

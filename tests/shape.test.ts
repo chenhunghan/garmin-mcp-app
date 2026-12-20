@@ -689,3 +689,16 @@ describe("shapeTrainingPlan", () => {
     expect(shaped.workouts).toEqual([]);
   });
 });
+
+describe("shapeCalendar trainingPlanId", () => {
+  it("marks a training plan's workouts, not every item", () => {
+    const shaped = shapeCalendar({
+      calendarItems: [
+        { id: 1, itemType: "workout", title: "Coach run", trainingPlanId: 4000000001 },
+        { id: 2, itemType: "workout", title: "My run", trainingPlanId: 0 },
+        { id: 3, itemType: "activity", title: "Run", trainingPlanId: null },
+      ],
+    }) as { calendarItems: Record<string, unknown>[] };
+    expect(shaped.calendarItems.map((i) => i.trainingPlanId)).toEqual([4000000001, undefined, undefined]);
+  });
+});

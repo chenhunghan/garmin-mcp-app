@@ -14,7 +14,14 @@ import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
 import { escapeHtml, page } from "./html.js";
 import { checkSignInLink } from "./signin-link.js";
-import { WrongAccountError, garminLogin, garminMfa, keep, type SignedIn } from "./signin.js";
+import {
+  MemberRemovedError,
+  WrongAccountError,
+  garminLogin,
+  garminMfa,
+  keep,
+  type SignedIn,
+} from "./signin.js";
 import { LIMITS, formatInviteCode, normalizeInviteCode, type SignInTransaction } from "./vault.js";
 
 const COOKIE = "__Host-rc-";
@@ -207,8 +214,21 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
   }
 
-  const placed = await place(env, tx, signedIn);
+  // One sign-in per link: the first to get here holds it until it finishes or fails
+  if (tx.linkNonce && !(await vault.claimLinkNonce(tx.linkNonce, id))) {
+    await vault.deleteSignIn(id);
+    return linkUsedPage();
+  }
+  let placed: Placement;
+  try {
+    placed = await place(env, tx, signedIn);
+  } catch (err) {
+    if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id).catch(() => undefined);
+    throw err;
+  }
   if ("error" in placed) {
+    // Release first: if the cleanup below fails, the link still isn't left claimed
+    if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);
     await vault.deleteSignIn(id);
     return errorPage(placed.error, 403);
   }
@@ -241,6 +261,7 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       await keep(personVault(env, person), signedIn);
       return { person };
     } catch (err) {
+      if (err instanceof MemberRemovedError) return { error: err.message };
       if (!(err instanceof WrongAccountError)) throw err;
       if (tx.kind === "authorize" && person === "owner") {
         return { switchTo: { garminId: err.garminId, tokens: err.tokens } };
@@ -271,15 +292,14 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
         "This Garmin account hasn't joined this garmin-mcp-app yet. Ask the person who runs it for an invite code, then connect again and enter it.",
     };
   }
-  if (!(await site.findInvite(tx.invite))) {
+  const joined = await site.joinWithInvite(tx.invite, signedIn.garminId, signedIn.name);
+  if (joined === "invite") {
     return { error: "The invite code expired or was used meanwhile. Ask for a new one." };
   }
-  const added = await site.addMember(signedIn.garminId, signedIn.name);
-  if (!added) {
+  if (joined === "full") {
     return { error: `This garmin-mcp-app already has ${LIMITS.maxMembers} household members.` };
   }
-  await site.consumeInvite(tx.invite);
-  return keepIn(added.id);
+  return keepIn(joined.id);
 }
 
 function memberAccountError(name: string | undefined): string {

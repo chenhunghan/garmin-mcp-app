@@ -59,8 +59,8 @@ export class GarminVault extends DurableObject<Env> {
   findInvite(code: string) {
     return this.vault.findInvite(code);
   }
-  consumeInvite(code: string) {
-    return this.vault.consumeInvite(code);
+  joinWithInvite(code: string, garminId: string, name?: string) {
+    return this.vault.joinWithInvite(code, garminId, name);
   }
   listMembers() {
     return this.vault.listMembers();
@@ -70,9 +70,6 @@ export class GarminVault extends DurableObject<Env> {
   }
   findMemberByGarmin(garminId: string) {
     return this.vault.findMemberByGarmin(garminId);
-  }
-  addMember(garminId: string, name?: string) {
-    return this.vault.addMember(garminId, name);
   }
   renameMember(id: string, name: string) {
     return this.vault.renameMember(id, name);
@@ -104,6 +101,9 @@ export class GarminVault extends DurableObject<Env> {
   }
   saveTokens(tokens: Tokens) {
     return this.vault.saveTokens(tokens);
+  }
+  saveRefreshedTokens(tokens: Tokens) {
+    return this.vault.saveRefreshedTokens(tokens);
   }
   clearTokens() {
     return this.vault.clearTokens();
@@ -149,6 +149,12 @@ export class GarminVault extends DurableObject<Env> {
   }
   peekLinkNonce(nonce: string) {
     return this.vault.peekLinkNonce(nonce);
+  }
+  claimLinkNonce(nonce: string, by: string) {
+    return this.vault.claimLinkNonce(nonce, by);
+  }
+  releaseLinkNonce(nonce: string, by: string) {
+    return this.vault.releaseLinkNonce(nonce, by);
   }
   consumeLinkNonce(nonce: string) {
     return this.vault.consumeLinkNonce(nonce);

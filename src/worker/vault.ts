@@ -232,15 +232,31 @@ export class Vault {
 
   /** The tokens; null when there are none or they can't be opened (the key changed). */
   async loadTokens(): Promise<Tokens | null> {
-    const sealed = await this.storage.get<string>("tokens");
-    if (!sealed) return null;
-    try {
-      return await this.sealer.open<Tokens>("tokens", sealed);
-    } catch (err) {
-      if (!(err instanceof UnsealError)) throw err;
-      // Sealed under another key: useless now, sign in again
-      await this.storage.delete("tokens");
-      return null;
+    return (await this.currentTokens()).tokens;
+  }
+
+  /**
+   * The tokens and the generation they belong to. Opening them awaits
+   * WebCrypto, which lets other requests in: if tokens were saved or cleared
+   * meanwhile, they're read again.
+   */
+  private async currentTokens(): Promise<{ tokens: Tokens | null; generation: number }> {
+    for (;;) {
+      const generation = this.tokenGeneration;
+      const sealed = await this.storage.get<string>("tokens");
+      if (!sealed) return { tokens: null, generation };
+      try {
+        const tokens = await this.sealer.open<Tokens>("tokens", sealed);
+        if (generation === this.tokenGeneration) return { tokens, generation };
+      } catch (err) {
+        if (!(err instanceof UnsealError)) throw err;
+        if (generation === this.tokenGeneration) {
+          // Sealed under another key: useless now, sign in again
+          this.tokenGeneration++;
+          await this.storage.delete("tokens");
+          return { tokens: null, generation: this.tokenGeneration };
+        }
+      }
     }
   }
 
@@ -271,8 +287,8 @@ export class Vault {
   async saveRefreshedTokens(tokens: Tokens): Promise<boolean> {
     const sameAccount = (stored: Tokens | null) =>
       stored?.oauth1.oauth_token === tokens.oauth1.oauth_token;
-    const generation = this.tokenGeneration;
-    if (!sameAccount(await this.loadTokens())) return false;
+    const { tokens: stored, generation } = await this.currentTokens();
+    if (!sameAccount(stored)) return false;
     if (await this.saveTokensIfCurrent(tokens, generation)) return true;
     // Saved over meanwhile: still fine if it's the same account (another request's refresh)
     return sameAccount(await this.loadTokens());
@@ -295,10 +311,7 @@ export class Vault {
    */
   freshTokens(): Promise<Tokens | null> {
     this.refreshing ??= (async () => {
-      // Before loading: decrypting awaits WebCrypto, which lets other requests in
-      const generation = this.tokenGeneration;
-      const tokens = await this.loadTokens();
-      if (generation !== this.tokenGeneration) return this.loadTokens();
+      const { tokens, generation } = await this.currentTokens();
       if (!tokens || tokens.oauth2.expires_at - 60 > this.now() / 1000) return tokens;
       try {
         const fresh = await this.refresh(tokens);

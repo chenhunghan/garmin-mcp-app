@@ -63,6 +63,12 @@ const tokens = (expiresAt: number): Tokens => ({
   },
 });
 
+/** Another Garmin account's tokens */
+const accountB: Tokens = {
+  ...tokens(2e9),
+  oauth1: { oauth_token: "t2", oauth_token_secret: "s2", domain: "garmin.com" },
+};
+
 describe("crypto", () => {
   it("seals and opens a value; tampering or another name fails", async () => {
     const s = new Sealer(KEY);
@@ -209,6 +215,25 @@ describe("Vault", () => {
     const rotated = setup({ storage, key: "b".repeat(64) }).vault;
     expect(await rotated.loadTokens()).toBeNull();
     expect(storage.map.has("tokens")).toBe(false);
+  });
+
+  it("dropping unreadable tokens doesn't delete tokens saved while they were decrypted", async () => {
+    const { vault, storage } = setup();
+    await vault.saveTokens(tokens(2e9));
+    const rotated = setup({ storage, key: "b".repeat(64) }).vault;
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let signInDuringDecrypt = true;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      if (signInDuringDecrypt) {
+        signInDuringDecrypt = false;
+        await rotated.saveTokens(accountB);
+      }
+      return decrypt(...args);
+    });
+
+    expect((await rotated.loadTokens())?.oauth1.oauth_token).toBe("t2");
+    expect(storage.map.has("tokens")).toBe(true);
+    vi.restoreAllMocks();
   });
 
   it("keeps tokens when the key is missing (a configuration error, not a rotation)", async () => {
@@ -504,11 +529,6 @@ describe("token refreshes racing a logout or an account switch", () => {
     vi.unstubAllGlobals();
   });
 
-  const accountB: Tokens = {
-    ...tokens(2e9),
-    oauth1: { oauth_token: "t2", oauth_token_secret: "s2", domain: "garmin.com" },
-  };
-
   /** The owner's vault behind remoteDeps(), as the Worker wires a tool call's client. */
   function ownerDeps(vault: Vault) {
     const env = {
@@ -703,6 +723,51 @@ describe("token refreshes racing a logout or an account switch", () => {
     failRefresh();
 
     expect((await refreshing)?.oauth1.oauth_token).toBe("t2");
+  });
+
+  it("a reload after an account switch doesn't hand out tokens a logout deleted while it decrypted", async () => {
+    const { vault, now } = setup({ refresh: async () => accountB });
+    await vault.saveTokens(tokens(now() / 1000 + 30));
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let decrypts = 0;
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      decrypts++;
+      // The owner switches to B while A's tokens are decrypted, then logs out while B's are
+      if (decrypts === 1) await vault.saveTokens(accountB);
+      if (decrypts === 2) await vault.clearTokens();
+      return plain;
+    });
+
+    expect(await vault.freshTokens()).toBeNull();
+  });
+
+  it("a tool call's refresh isn't accepted when a logout lands while the vault rereads the tokens", async () => {
+    const { vault } = setup();
+    const start = tokens(Date.now() / 1000 + 3600);
+    await vault.saveTokens(start);
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let otherRefreshDuringSeal = true;
+    let decrypts = 0;
+    vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+      if (otherRefreshDuringSeal) {
+        otherRefreshDuringSeal = false;
+        // Another request saves its own refresh of the same account meanwhile
+        await vault.saveTokens({ ...start, oauth2: { ...start.oauth2, access_token: "other" } });
+      }
+      return encrypt(...args);
+    });
+    vi.spyOn(crypto.subtle, "decrypt").mockImplementation(async (...args) => {
+      const plain = await decrypt(...args);
+      // The reread after that save: the owner logs out while it decrypts
+      if (++decrypts === 2) await vault.clearTokens();
+      return plain;
+    });
+
+    const refreshed = { ...start, oauth2: { ...start.oauth2, access_token: "mine" } };
+    expect(await vault.saveRefreshedTokens(refreshed)).toBe(false);
+    expect(await vault.loadTokens()).toBeNull();
   });
 
   it("a refresh that fails after a logout hands out no tokens", async () => {

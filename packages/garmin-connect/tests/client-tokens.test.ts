@@ -193,8 +193,9 @@ describe("token refresh racing a logout or a sign-in", () => {
     const loggingOut = client.logout();
     save.release();
     await loggingOut;
-    await call.catch(() => undefined);
 
+    // resume() doesn't report success for a client that's signed out
+    await expect(call).rejects.toThrow(GarminAuthError);
     expect(current()).toBeNull();
     expect(client.isAuthenticated).toBe(false);
   });

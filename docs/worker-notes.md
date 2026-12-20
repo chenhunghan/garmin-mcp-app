@@ -80,7 +80,11 @@ the stdio bundle contains nothing from `src/worker/`.
   through `saveRefreshedTokens`) records it before loading the tokens and
   checks it after sealing, right before the put, since a WebCrypto await lets
   other requests in; so a refresh never undoes a logout, an account switch or
-  a new sign-in.
+  a new sign-in. Reading the tokens reads again when the generation changed
+  while they were decrypted, so no read hands out tokens deleted or replaced
+  meanwhile. When the vault refuses a client's refresh because its account was
+  signed out or replaced, the client drops its tokens and the request fails
+  instead of carrying on with that account.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): weekly, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way

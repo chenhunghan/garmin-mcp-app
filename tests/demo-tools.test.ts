@@ -180,6 +180,76 @@ describe("demo mode: tools with a view", () => {
     expect(future.flatMap((d) => d.activities)).toEqual([]);
   });
 
+  // This week from today, and all of next week
+  const nextMonday = addDays(today, 7 - ((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+  it.each([
+    ["this week", {}, today],
+    ["next week", { startDate: nextMonday }, nextMonday],
+  ] as const)("get-training-plan and show-training-week agree on %s", async (_, weekArgs, from) => {
+    const { data: week } = (await call("show-training-week", weekArgs)) as { data: TrainingWeek };
+    const { data: planData } = await call("get-training-plan", { date: from, days: 7 });
+    const [plan] = planData.plans as {
+      name: string;
+      workouts: { date: string; name?: string; workoutId?: number; rest?: boolean }[];
+    }[];
+    expect(plan).toMatchObject({ name: "Half Marathon" });
+    const fromWeek = week.days
+      .filter((d) => d.date >= from)
+      .flatMap((d) => d.planned.map((p) => ({ date: d.date, name: p.name, workoutId: p.workoutId })));
+    expect(fromWeek.length).toBeGreaterThan(0);
+    const fromPlan = plan!.workouts.filter((w) => !w.rest && w.date <= week.endDate);
+    expect(fromPlan.map(({ date, name, workoutId }) => ({ date, name, workoutId }))).toEqual(fromWeek);
+  });
+
+  it("a plan workout's focus follows the saved workout, not the weekday", async () => {
+    const focusOf: [RegExp, string][] = [
+      [/^Easy/, "AEROBIC_BASE"],
+      [/^Recovery/, "RECOVERY"],
+      [/^Track Intervals/, "VO2MAX"],
+      [/^Tempo/, "LACTATE_THRESHOLD"],
+      [/^Progression/, "TEMPO"],
+      [/^Long/, "AEROBIC_BASE"],
+    ];
+    const seen = new Set<string>();
+    for (const date of [today, nextMonday]) {
+      const { data } = await call("get-training-plan", { date, days: 7 });
+      const [plan] = data.plans as { workouts: { name?: string; focus?: string; workoutId?: number }[] }[];
+      for (const w of plan!.workouts.filter((x) => x.workoutId)) {
+        const expected = focusOf.find(([re]) => re.test(w.name!));
+        expect(expected, w.name).toBeDefined();
+        expect(w.focus, w.name).toBe(expected![1]);
+        seen.add(w.name!);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it("a workout the user schedules is their own, not the plan's", async () => {
+    // Two weeks out the calendar has no plan entries: the plan has its own sessions
+    const monday = addDays(nextMonday, 7);
+    const before = await call("get-training-plan", { date: monday, days: 7 });
+    const sessions = before.data.plans[0].workouts;
+    expect(sessions.length).toBeGreaterThan(0);
+
+    const saved = world.workouts[0]!;
+    const { data: scheduled } = await call("schedule-workout", {
+      workoutId: saved.workoutId,
+      date: addDays(monday, 2),
+    });
+    try {
+      const after = await call("get-training-plan", { date: monday, days: 7 });
+      expect(after.data.plans[0].workouts).toEqual(sessions);
+      const [y, m] = monday.split("-").map(Number);
+      const { data: cal } = await call("get-calendar", { year: y, month: m });
+      const items = cal.calendarItems as { id: number; trainingPlanId?: number }[];
+      const mine = items.find((i) => i.id === scheduled.workoutScheduleId);
+      expect(mine).toBeDefined();
+      expect(mine).not.toHaveProperty("trainingPlanId");
+    } finally {
+      await call("unschedule-workout", { scheduleId: scheduled.workoutScheduleId });
+    }
+  });
+
   it("splits for the latest run (one lap) fall back to per-km splits that add up", async () => {
     const { data } = await call("get-activity-splits", { activityId: latestRun.plan.id });
     expect(data.lapDTOs).toHaveLength(1);

@@ -771,6 +771,10 @@ export function shapeCalendar(raw: unknown): unknown {
     ? raw.calendarItems.map((item) => {
         if (!isRec(item)) return prune(item);
         const shaped = pick(item, CALENDAR_ITEM_KEYS);
+        // A training plan's workout (Garmin sends 0 on every other item)
+        if (typeof item.trainingPlanId === "number" && item.trainingPlanId > 0) {
+          shaped.trainingPlanId = item.trainingPlanId;
+        }
         // Calendar activity items report duration in milliseconds and
         // distance in centimeters; convert and rename so the units are
         // in the field names, not in a gotcha the model can't see
@@ -935,4 +939,209 @@ export function shapeDailySummary(raw: unknown): unknown {
   ])
     delete out[k];
   return prune(out);
+}
+
+/** Days from `a` to `b` (YYYY-MM-DD), as whole calendar days. */
+function daysBetween(a: string, b: string): number {
+  const ms = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  return Math.round((ms(b) - ms(a)) / 86_400_000);
+}
+
+const day = (v: unknown) => (typeof v === "string" && v.length >= 10 ? v.slice(0, 10) : undefined);
+/**
+ * The plan week `date` is in, from Garmin's `weekId` only: the task on that
+ * day, else the tasks either side when they agree. Weeks don't follow one
+ * rule (adaptive plans count 7-day blocks from the start, phased plans turn
+ * on Mondays), so a day between two weeks, or past `weeks`, has no week.
+ */
+function weekOf(
+  tasks: Rec[],
+  taskDate: (t: Rec) => string | undefined,
+  date: string,
+  weeks: unknown,
+) {
+  let before: Rec | undefined;
+  let after: Rec | undefined;
+  let beforeDate = "";
+  let afterDate = "";
+  for (const t of tasks) {
+    const d = taskDate(t);
+    if (d === undefined || typeof t.weekId !== "number") continue;
+    if (d <= date && d >= beforeDate) [before, beforeDate] = [t, d];
+    if (d >= date && (afterDate === "" || d < afterDate)) [after, afterDate] = [t, d];
+  }
+  const week =
+    beforeDate === date
+      ? before!.weekId
+      : before && after && before.weekId === after.weekId
+        ? before.weekId
+        : undefined;
+  return typeof week === "number" && (typeof weeks !== "number" || week <= weeks)
+    ? week
+    : undefined;
+}
+
+/**
+ * A phased plan's phase from its block lengths (`baseWeeks`, `buildWeeks`,
+ * `peakWeeks`, in that order from week 1) when it has no dated phases. Unset
+ * when the week or any block length is unknown, or the week is past them.
+ */
+function blockPhase(week: number | undefined, raw: Rec): string | undefined {
+  const blocks: [string, unknown][] = [
+    ["BASE", raw.baseWeeks],
+    ["BUILD", raw.buildWeeks],
+    ["PEAK", raw.peakWeeks],
+  ];
+  if (week === undefined || blocks.some(([, n]) => !Number.isInteger(n) || (n as number) < 0)) {
+    return undefined;
+  }
+  let end = 0;
+  for (const [phase, n] of blocks) {
+    end += n as number;
+    if (week <= end) return phase;
+  }
+  return undefined;
+}
+
+/** `obj` without null/undefined fields (and long floats rounded). */
+const compact = (obj: Rec) => pick(obj, Object.keys(obj));
+const key = (v: unknown, k: string) => (isRec(v) && typeof v[k] === "string" ? v[k] : undefined);
+
+/**
+ * A training plan (adaptive `fbt-adaptive/{id}` or `phased/{id}` detail) for
+ * the model: what the plan is, where `date` falls in it (week, phase), how many
+ * of its workouts before `date` are done (adaptive plans only report status),
+ * the days Garmin lists tasks for (`tasksFrom`–`tasksTo`), and only the
+ * workouts from `date` for `days` days. Progress stops at
+ * `today` (default `date`): asking about next week mustn't count this week's
+ * remaining workouts as missed. A plan holds 100–200
+ * tasks with long descriptions; returning them all would cost far more context
+ * than "what's on this week" needs.
+ */
+export function shapeTrainingPlan(
+  raw: unknown,
+  date: string,
+  days: number,
+  today: string = date,
+): unknown {
+  if (!isRec(raw)) return prune(raw);
+  const sport = key(raw.trainingType, "typeKey");
+  const start = day(raw.startDate);
+  const end = day(raw.endDate);
+  const phases = (
+    Array.isArray(raw.adaptivePlanPhases) ? raw.adaptivePlanPhases : raw.planPhases
+  ) as unknown[] | null | undefined;
+  const phaseList = Array.isArray(phases)
+    ? phases.filter(isRec).map((p) => ({
+        phase: p.trainingPhase,
+        startDate: day(p.startDate),
+        endDate: day(p.endDate),
+      }))
+    : undefined;
+  const current = phaseList?.find(
+    (p) => p.startDate && p.endDate && p.startDate <= date && date <= p.endDate,
+  );
+  const weekTypes = isRec(raw.weekTypes) ? raw.weekTypes : undefined;
+
+  const tasks = (Array.isArray(raw.taskList) ? raw.taskList : []).filter(isRec);
+  const taskDate = (t: Rec) =>
+    day(t.calendarDate) ?? day(isRec(t.taskWorkout) ? t.taskWorkout.scheduledDate : undefined);
+  const week = weekOf(tasks, taskDate, date, raw.durationInWeeks);
+  const isRest = (t: Rec) => isRec(t.taskWorkout) && t.taskWorkout.restDay === true;
+  const statusOf = (t: Rec) =>
+    isRec(t.taskWorkout) && typeof t.taskWorkout.adaptiveCoachingWorkoutStatus === "string"
+      ? t.taskWorkout.adaptiveCoachingWorkoutStatus
+      : undefined;
+
+  const cutoff = today < date ? today : date;
+  const before = tasks.filter((t) => {
+    const d = taskDate(t);
+    return d !== undefined && !isRest(t) && d < cutoff;
+  });
+  // Optional workouts left undone don't put the runner behind
+  const required = (t: Rec) =>
+    !isRec(t.taskWorkout) ||
+    t.taskWorkout.priorityType === undefined ||
+    t.taskWorkout.priorityType === null ||
+    t.taskWorkout.priorityType === "REQUIRED";
+  const withStatus = before.filter((t) => statusOf(t) !== undefined && required(t));
+  const progress = withStatus.length
+    ? {
+        completed: withStatus.filter((t) => statusOf(t) === "COMPLETE").length,
+        planned: withStatus.length,
+      }
+    : undefined;
+
+  // Garmin may list only part of an adaptive plan: say which days it covers,
+  // so an empty week past them isn't read as "nothing planned"
+  const dated = tasks
+    .map(taskDate)
+    .filter((d): d is string => d !== undefined)
+    .sort();
+  const workouts = tasks
+    .filter((t) => {
+      const d = taskDate(t);
+      // A task without a workout is a note, not something to do
+      return (
+        d !== undefined &&
+        isRec(t.taskWorkout) &&
+        daysBetween(date, d) >= 0 &&
+        daysBetween(date, d) < days
+      );
+    })
+    .sort(
+      (a, b) =>
+        (taskDate(a) ?? "").localeCompare(taskDate(b) ?? "") ||
+        Number(a.workoutOrder ?? 0) - Number(b.workoutOrder ?? 0),
+    )
+    .map((t) => {
+      const w = isRec(t.taskWorkout) ? t.taskWorkout : {};
+      if (w.restDay === true) return { date: taskDate(t), rest: true };
+      const wSport = key(w.sportType, "sportTypeKey");
+      const secs =
+        typeof w.estimatedDurationInSecs === "number" ? w.estimatedDurationInSecs : undefined;
+      const meters =
+        typeof w.estimatedDistanceInMeters === "number" ? w.estimatedDistanceInMeters : undefined;
+      const status = statusOf(t);
+      return compact({
+        date: taskDate(t),
+        name: w.workoutName,
+        sport: wSport && wSport.toLowerCase() !== sport?.toLowerCase() ? wSport : undefined,
+        focus: w.trainingEffectLabel,
+        minutes: secs !== undefined ? Math.round(secs / 60) : undefined,
+        km: meters !== undefined ? Math.round(meters / 100) / 10 : undefined,
+        key: t.keyWorkout === true ? true : undefined,
+        long: t.longWkt === true ? true : undefined,
+        optional: w.priorityType && w.priorityType !== "REQUIRED" ? w.priorityType : undefined,
+        status: status && status !== "NOT_COMPLETE" ? status : undefined,
+        // Due before today and not done (a looked-back window, or today's plan)
+        missed: status === "NOT_COMPLETE" && required(t) && taskDate(t)! < today ? true : undefined,
+        workoutId: w.workoutId,
+      });
+    });
+
+  return compact({
+    id: raw.trainingPlanId,
+    name: raw.name,
+    adaptive: raw.trainingPlanCategory === "FBT_ADAPTIVE" ? true : undefined,
+    sport,
+    goal: key(raw.trainingSubType, "subTypeKey"),
+    level: key(raw.trainingLevel, "levelKey"),
+    status: key(raw.trainingStatus, "statusKey"),
+    startDate: start,
+    endDate: end,
+    weeks: raw.durationInWeeks,
+    week,
+    avgWeeklyWorkouts: raw.avgWeeklyWorkouts,
+    phase: current?.phase ?? blockPhase(week, raw),
+    phases: phaseList?.length ? phaseList : undefined,
+    baseWeeks: raw.baseWeeks,
+    buildWeeks: raw.buildWeeks,
+    peakWeeks: raw.peakWeeks,
+    recoveryWeeks: Array.isArray(weekTypes?.RECOVERY) ? weekTypes.RECOVERY : undefined,
+    tasksFrom: dated[0],
+    tasksTo: dated.at(-1),
+    progress,
+    workouts,
+  });
 }

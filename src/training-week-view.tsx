@@ -35,6 +35,8 @@ interface PlannedWorkout {
   estimatedDistanceMeters: number | null;
   steps: WorkoutStep[];
   completed: boolean;
+  /** Garmin Coach workout: no activity can be tied to it */
+  completionUnknown?: true;
 }
 
 interface CompletedActivity {
@@ -59,6 +61,7 @@ interface TrainingWeek {
   summary: {
     plannedCount: number;
     plannedCompletedCount: number;
+    plannedCompletionUnknownCount: number;
     activityCount: number;
     plannedDurationSecs: number;
     plannedDistanceMeters: number;
@@ -168,7 +171,11 @@ function weekContext(week: TrainingWeek, today: string): string {
     `Training week ${week.startDate} to ${week.endDate} (Garmin calendar). Today is ${today}.`,
     `Planned: ${s.plannedCount} workouts${
       plannedVolume(week) ? ` (${plannedVolume(week)})` : ""
-    }, ${s.plannedCompletedCount} completed. Done: ${s.activityCount} activities${
+    }, ${s.plannedCompletedCount} completed${
+      s.plannedCompletionUnknownCount
+        ? ` (completion of ${s.plannedCompletionUnknownCount} Garmin Coach workouts not tracked)`
+        : ""
+    }. Done: ${s.activityCount} activities${
       volume(s.completedDurationSecs, s.completedDistanceMeters)
         ? ` (${volume(s.completedDurationSecs, s.completedDistanceMeters)})`
         : ""
@@ -178,7 +185,7 @@ function weekContext(week: TrainingWeek, today: string): string {
     const parts = [
       ...d.planned.map(
         (p) =>
-          `planned "${p.name}"${plannedMeta(p) ? ` (${plannedMeta(p)})` : ""}${p.completed ? ", completed" : ""}`,
+          `planned "${p.name}"${plannedMeta(p) ? ` (${plannedMeta(p)})` : ""}${p.completed ? ", completed" : p.completionUnknown ? ", completion not tracked" : ""}`,
       ),
       ...d.activities.map(
         (a) =>
@@ -277,6 +284,8 @@ export function TrainingWeekView({
   const questions = useMemo(() => (week ? weekQuestions(week, today) : []), [week, today]);
   const thisWeek = mondayOf(new Date());
   const s = week?.summary;
+  // Garmin Coach workouts can't be matched to an activity: leave them out of the ratio
+  const tracked = s ? s.plannedCount - s.plannedCompletionUnknownCount : 0;
 
   return (
     <Card className="border-border/50 shadow-none">
@@ -348,8 +357,16 @@ export function TrainingWeekView({
               {s.plannedCount > 0 && (
                 <StatTile
                   label="Plan completed"
-                  value={`${s.plannedCompletedCount} of ${s.plannedCount}`}
-                  footnote="planned workouts with an activity that day"
+                  value={
+                    tracked > 0 ? `${s.plannedCompletedCount} of ${tracked}` : "Completion unknown"
+                  }
+                  footnote={
+                    s.plannedCompletionUnknownCount
+                      ? `${s.plannedCompletionUnknownCount} Garmin Coach ${
+                          s.plannedCompletionUnknownCount === 1 ? "workout" : "workouts"
+                        } not tracked`
+                      : "planned workouts with an activity that day"
+                  }
                 />
               )}
             </div>
@@ -410,7 +427,8 @@ export function TrainingWeekView({
                                 {p.completed ? (
                                   <StatusBadge level="good" label="Done" />
                                 ) : (
-                                  isPast && (
+                                  isPast &&
+                                  !p.completionUnknown && (
                                     <span className="text-xs text-muted-foreground">Not done</span>
                                   )
                                 )}

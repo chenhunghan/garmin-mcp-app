@@ -9,6 +9,7 @@ import { endpoints, makeContext } from "../packages/garmin-connect/tests/live/en
 import { responseSchemas } from "../packages/garmin-connect/tests/schemas.ts";
 import { fakeTokenStorage } from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { createDemoServer } from "../src/demo/server.ts";
+import { DEMO_PLAN_ID } from "../src/demo/garmin-api.ts";
 import { DEMO_GEAR_UUID } from "../src/demo/garmin-api.ts";
 import { getWorld } from "../src/demo/world.ts";
 
@@ -21,6 +22,8 @@ const ctx = {
   ...makeContext(),
   activityId: world.runs.at(-1)!.plan.id,
   workoutId: world.workouts[0]!.workoutId,
+  // The demo runner follows an adaptive plan, so there is no phased plan to ask for
+  adaptivePlanId: DEMO_PLAN_ID,
   gearUuid: DEMO_GEAR_UUID,
 };
 
@@ -40,6 +43,10 @@ describe("demo mode answers every endpoint like Garmin", () => {
   });
 
   for (const ep of withSchema) {
+    if (ep.needs && !ctx[ep.needs]) {
+      it.skip(`${ep.name} (the demo has no ${ep.needs})`, () => {});
+      continue;
+    }
     it(ep.name, async () => {
       const result = await ep.call(await client(), ctx);
       const parsed = responseSchemas[ep.name]!.safeParse(result ?? null);

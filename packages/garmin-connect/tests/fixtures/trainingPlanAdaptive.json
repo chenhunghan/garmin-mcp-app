@@ -1,0 +1,3042 @@
+[
+  {
+    "method": "GET",
+    "url": "https://connectapi.garmin.com/trainingplan-service/trainingplan/fbt-adaptive/4000000001",
+    "status": 200,
+    "body": {
+      "trainingPlanId": 4000000001,
+      "trainingPlanCategory": "FBT_ADAPTIVE",
+      "trainingType": {
+        "typeId": 2,
+        "typeKey": "Running"
+      },
+      "trainingSubType": {
+        "subTypeId": 26,
+        "subTypeKey": "HalfMarathon"
+      },
+      "trainingLevel": {
+        "levelId": 3,
+        "levelKey": "Intermediate"
+      },
+      "trainingVersion": {
+        "versionId": 3,
+        "versionName": "Heart Rate"
+      },
+      "ownerId": 10000001,
+      "ownerDisplayName": null,
+      "trainingStatus": {
+        "statusId": 1,
+        "statusKey": "Scheduled"
+      },
+      "privacyRule": {
+        "typeId": 2,
+        "typeKey": "private"
+      },
+      "name": "Half Marathon",
+      "description": null,
+      "durationInWeeks": 16,
+      "avgWeeklyWorkouts": 5,
+      "parentPlanId": 92504257,
+      "createDate": "2026-08-10T00:00:00.0",
+      "startDate": "2026-08-10T00:00:00.0",
+      "pausedDate": null,
+      "resumedDate": null,
+      "endDate": "2026-11-29T00:00:00.0",
+      "taskList": [
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-11T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000000",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-11",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-12T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000001",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-12",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-13T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000002",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-13",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-14T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000003",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-14",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-15T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000004",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "SKIPPED",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-15",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 1,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-16T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000005",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-08-16",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-18T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000006",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-18",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-19T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000007",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-19",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-20T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000008",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-20",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-21T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000009",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-21",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-22T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000010",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-22",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 2,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-23T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000011",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-08-23",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-25T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000012",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-25",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-26T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000013",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "SKIPPED",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-26",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-27T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000014",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-27",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-28T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000015",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-28",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-29T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000016",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-08-29",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 3,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-08-30T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000017",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-08-30",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-01T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000018",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-01",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-02T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000019",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-02",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-03T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000020",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-03",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-04T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000021",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-04",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-05T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000022",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "SKIPPED",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-05",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 4,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-06T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000023",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-09-06",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-08T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000024",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-08",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-09T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000025",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-09",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-10T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000026",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-10",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-11T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000027",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-11",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-12T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000028",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-12",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 5,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-13T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000029",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-09-13",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-15T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000030",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-15",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-16T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000031",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "SKIPPED",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-16",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-17T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000032",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-17",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-18T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000033",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-18",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-19T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000034",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-19",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 6,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-20T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000035",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-09-20",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-22T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000036",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-22",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-23T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000037",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-23",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-24T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000038",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-24",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-25T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000039",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-25",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-26T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000040",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "SKIPPED",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-26",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 7,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-27T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000041",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-09-27",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-29T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000042",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-29",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-09-30T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000043",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-09-30",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-01T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000044",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-01",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-02T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000045",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-02",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-03T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000046",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-03",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 8,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-04T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000047",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-10-04",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-06T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000048",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-06",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-07T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000049",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-07",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-08T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000050",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-08",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-09T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000051",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-09",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-10T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000052",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-10",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 9,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-11T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000053",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-10-11",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-13T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000054",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-13",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-14T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000055",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-14",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-15T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000056",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-15",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-16T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000057",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-16",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-17T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000058",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-17",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 10,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-18T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000059",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-10-18",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-20T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000060",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-20",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-21T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000061",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-21",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-22T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000062",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-22",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-23T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000063",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-23",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-24T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000064",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-24",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 11,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-25T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000065",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-10-25",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-27T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000066",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-27",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-28T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000067",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-28",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-29T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000068",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-29",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-30T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000069",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-30",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-10-31T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000070",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-10-31",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 12,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-01T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000071",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-11-01",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-03T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000072",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-03",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-04T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000073",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-04",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-05T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000074",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-05",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-06T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000075",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-06",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-07T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000076",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-07",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 13,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-08T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000077",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-11-08",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-10T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000078",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-10",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-11T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000079",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-11",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-12T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000080",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-12",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-13T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000081",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-13",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-14T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000082",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-14",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 14,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-15T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000083",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-11-15",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-17T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000084",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-17",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-18T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000085",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-18",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-19T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000086",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-19",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-20T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000087",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-20",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-21T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000088",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-21",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 15,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Long Run",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-22T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000089",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 5700,
+            "estimatedDistanceInMeters": 16000,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": true,
+          "priority": 1,
+          "calendarDate": "2026-11-22",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 3,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Intervals",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-24T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000090",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3000,
+            "estimatedDistanceInMeters": 9000,
+            "trainingEffectLabel": "VO2MAX"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-24",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 4,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Base",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-25T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000091",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 2400,
+            "estimatedDistanceInMeters": 6500,
+            "trainingEffectLabel": "AEROBIC_BASE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-25",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 5,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Threshold",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-26T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000092",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 3300,
+            "estimatedDistanceInMeters": 10000,
+            "trainingEffectLabel": "LACTATE_THRESHOLD"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-26",
+          "grouped": false,
+          "keyWorkout": true
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 6,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": null,
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-27T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000093",
+            "restDay": true,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-27",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 7,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Recovery",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-28T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000094",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 1800,
+            "estimatedDistanceInMeters": 4500,
+            "trainingEffectLabel": "RECOVERY"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-28",
+          "grouped": false,
+          "keyWorkout": false
+        },
+        {
+          "trainingPlanId": 4000000001,
+          "weekId": 16,
+          "dayOfWeekId": 1,
+          "workoutOrder": 1,
+          "taskNote": null,
+          "taskWorkout": {
+            "workoutId": null,
+            "sportType": {
+              "sportTypeId": 1,
+              "sportTypeKey": "running",
+              "displayOrder": 1
+            },
+            "workoutName": "Half Marathon",
+            "workoutDescription": null,
+            "scheduledDate": "2026-11-29T00:00:00.0",
+            "workoutUuid": "00000000-0000-4000-8000-000000000095",
+            "restDay": false,
+            "benchmarkWorkout": false,
+            "priorityType": "REQUIRED",
+            "adaptiveCoachingWorkoutStatus": "NOT_COMPLETE",
+            "estimatedDurationInSecs": 6900,
+            "estimatedDistanceInMeters": 21097.5,
+            "trainingEffectLabel": "RACE"
+          },
+          "longWkt": false,
+          "priority": 1,
+          "calendarDate": "2026-11-29",
+          "grouped": false,
+          "keyWorkout": true
+        }
+      ],
+      "adaptivePlanPhases": [
+        {
+          "startDate": "2026-08-10",
+          "endDate": "2026-09-20",
+          "trainingPhase": "BASE",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-09-21",
+          "endDate": "2026-10-25",
+          "trainingPhase": "BUILD",
+          "currentPhase": true
+        },
+        {
+          "startDate": "2026-10-26",
+          "endDate": "2026-11-15",
+          "trainingPhase": "PEAK",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-11-16",
+          "endDate": "2026-11-28",
+          "trainingPhase": "TAPER",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-11-29",
+          "endDate": "2026-11-29",
+          "trainingPhase": "TARGET_EVENT_DAY",
+          "currentPhase": false
+        }
+      ],
+      "planPhases": [
+        {
+          "startDate": "2026-08-10",
+          "endDate": "2026-09-20",
+          "trainingPhase": "BASE",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-09-21",
+          "endDate": "2026-10-25",
+          "trainingPhase": "BUILD",
+          "currentPhase": true
+        },
+        {
+          "startDate": "2026-10-26",
+          "endDate": "2026-11-15",
+          "trainingPhase": "PEAK",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-11-16",
+          "endDate": "2026-11-28",
+          "trainingPhase": "TAPER",
+          "currentPhase": false
+        },
+        {
+          "startDate": "2026-11-29",
+          "endDate": "2026-11-29",
+          "trainingPhase": "TARGET_EVENT_DAY",
+          "currentPhase": false
+        }
+      ],
+      "supplementalSports": []
+    }
+  }
+]

@@ -18,6 +18,10 @@ describe("client endpoints (recorded Garmin responses)", () => {
       it.skip(`${ep.name} (no successful recording)`, () => {});
       continue;
     }
+    if (ep.needs && !ctx[ep.needs]) {
+      it.skip(`${ep.name} (no ${ep.needs} in the recorded context)`, () => {});
+      continue;
+    }
     it(ep.name, async () => {
       const client = new GarminClient({ storage: fakeTokenStorage() });
       await client.resume();

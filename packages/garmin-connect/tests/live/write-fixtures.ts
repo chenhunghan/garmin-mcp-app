@@ -8,10 +8,12 @@ import { join } from "node:path";
 import {
   assertClean,
   collectIdentity,
+  dropPlanItems,
   FAKE_UUID,
   sanitizeExchange,
   type Exchange,
 } from "./sanitize.ts";
+import { handwrittenSchemas } from "../handwritten-schemas.ts";
 import { makeSynthesizer } from "./synthesize.ts";
 
 const RAW = join(import.meta.dirname, "../../.live-capture");
@@ -25,6 +27,14 @@ for (const f of await readdir(RAW)) {
 }
 const identity = collectIdentity(raw);
 const { ctx } = JSON.parse(await readFile(join(RAW, "_summary.json"), "utf-8"));
+/**
+ * Fixtures never refreshed from a capture: the hand-written endpoints keep
+ * their synthetic fixtures (see handwritten-schemas.ts), and the plan catalog
+ * keeps its checked-in empty one. Plan responses carry names, notes and plain
+ * dates the scrubber leaves as they are.
+ */
+const KEEP = new Set([...Object.keys(handwrittenSchemas), "trainingPlans"]);
+const previous = JSON.parse(await readFile(join(OUT, "_context.json"), "utf-8").catch(() => "{}"));
 
 await mkdir(OUT, { recursive: true });
 // One synthesizer for all fixtures, so a field is scaled the same everywhere.
@@ -35,7 +45,9 @@ const synthesize = makeSynthesizer(fakeIds, {
   to: Date.parse(`${ctx.date}T23:59:59Z`),
 });
 for (const [name, exchanges] of Object.entries(raw)) {
+  if (KEEP.has(name)) continue;
   const clean = exchanges
+    .map((e) => ({ ...e, body: dropPlanItems(e.body) }))
     .map((e) => sanitizeExchange(e, identity))
     .map((e) => ({ ...e, body: synthesize(e.body, name) }));
   assertClean(name, clean, identity);
@@ -45,6 +57,10 @@ const fakeCtx = {
   ...ctx,
   activityId: ctx.activityId && Number(identity.get(String(ctx.activityId))),
   workoutId: ctx.workoutId && Number(identity.get(String(ctx.workoutId))),
+  // The synthetic plan fixtures' IDs and date, never the account's
+  adaptivePlanId: previous.adaptivePlanId,
+  phasedPlanId: previous.phasedPlanId,
+  planDate: previous.planDate,
   // Gear UUIDs aren't identity values: the sanitizer replaces every UUID
   gearUuid: ctx.gearUuid && FAKE_UUID,
 };

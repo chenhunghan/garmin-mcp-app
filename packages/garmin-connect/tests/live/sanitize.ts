@@ -113,10 +113,11 @@ export function collectIdentity(exchanges: Record<string, Exchange[]>): Map<stri
   add(profile.userName, "user@example.com");
   add(profile.location, "");
 
-  // Activity, workout and device IDs get sequential fakes so fixtures stay consistent
+  // Activity, workout, device and training plan IDs get sequential fakes so fixtures stay consistent
   let nextActivity = 1000000001;
   let nextWorkout = 2000000001;
   let nextDevice = 3000000001;
+  let nextPlan = 4000000001;
   const walk = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (v && typeof v === "object") {
@@ -126,6 +127,9 @@ export function collectIdentity(exchanges: Record<string, Exchange[]>): Map<stri
         }
         if (k === "workoutId" && typeof x === "number" && x >= MIN_ID && !map.has(String(x))) {
           map.set(String(x), String(nextWorkout++));
+        }
+        if (k === "trainingPlanId" && typeof x === "number" && x >= MIN_ID && !map.has(String(x))) {
+          map.set(String(x), String(nextPlan++));
         }
         // Device IDs also appear as JSON object keys (e.g. trainingStatus maps)
         if (isDeviceIdKey(k) && (typeof x === "number" || typeof x === "string")) {
@@ -225,4 +229,26 @@ export function assertClean(name: string, sanitized: unknown, identity: Map<stri
     Object.values(obj).forEach(walk);
   };
   walk(sanitized);
+}
+
+/**
+ * A month calendar without the entries a training plan put there: Garmin Coach
+ * workouts keep their real dates and item type through the scrubber, so they'd
+ * show which days the account trained on a plan. Other responses pass through.
+ */
+export function dropPlanItems(body: unknown): unknown {
+  if (typeof body !== "object" || body === null || !("calendarItems" in body)) return body;
+  const items = (body as { calendarItems: unknown }).calendarItems;
+  if (!Array.isArray(items)) return body;
+  return {
+    ...body,
+    calendarItems: items.filter(
+      (i) =>
+        !(
+          typeof i === "object" &&
+          i !== null &&
+          (i as { trainingPlanId?: unknown }).trainingPlanId
+        ),
+    ),
+  };
 }

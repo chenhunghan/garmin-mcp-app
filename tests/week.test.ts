@@ -71,6 +71,7 @@ describe("buildTrainingWeek", () => {
     expect(week.summary).toEqual({
       plannedCount: 3,
       plannedCompletedCount: 1,
+      plannedCompletionUnknownCount: 0,
       activityCount: 1,
       plannedDurationSecs: 4800,
       plannedDistanceMeters: 9000,
@@ -87,6 +88,43 @@ describe("buildTrainingWeek", () => {
       { 99: null },
     );
     expect(week.days[1]!.planned[0]).toMatchObject({ name: "Old plan", steps: [] });
+  });
+
+  it("counts Garmin Coach workouts (fbtAdaptiveWorkout) as planned", () => {
+    const week = buildTrainingWeek(
+      "2026-10-05",
+      [
+        {
+          id: 7,
+          itemType: "fbtAdaptiveWorkout",
+          date: "2026-10-08",
+          title: "Base",
+          sportTypeKey: "running",
+        },
+      ],
+      {},
+    );
+    expect(week.days[3]!.planned).toEqual([
+      expect.objectContaining({ scheduleId: 7, workoutId: null, name: "Base", sport: "running" }),
+    ]);
+  });
+
+  it("doesn't mark a Coach workout done by whatever was recorded that day", () => {
+    const week = buildTrainingWeek(
+      "2026-10-05",
+      [
+        { id: 7, itemType: "fbtAdaptiveWorkout", date: "2026-10-08", title: "Base" },
+        { id: 8, itemType: "activity", date: "2026-10-08", title: "Bike ride", duration: 3_600_000 },
+      ],
+      {},
+    );
+    expect(week.days[3]!.planned[0]).toMatchObject({ completed: false, completionUnknown: true });
+    expect(week.summary).toMatchObject({
+      plannedCount: 1,
+      plannedCompletedCount: 0,
+      plannedCompletionUnknownCount: 1,
+    });
+    expect(week.summary.activityCount).toBe(1);
   });
 });
 

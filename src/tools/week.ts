@@ -93,6 +93,11 @@ export interface PlannedWorkout {
   steps: WeekStep[];
   /** A completed activity that day came from this workout (or was paired with it) */
   completed: boolean;
+  /**
+   * Garmin Coach workout without a saved workout: no activity can be tied to
+   * it, so whether it was done is unknown (not paired with whatever was recorded that day)
+   */
+  completionUnknown?: true;
 }
 
 export interface CompletedActivity {
@@ -121,6 +126,8 @@ export interface TrainingWeek {
   summary: {
     plannedCount: number;
     plannedCompletedCount: number;
+    /** Planned workouts whose completion can't be tracked (Garmin Coach), not in the completed ratio */
+    plannedCompletionUnknownCount: number;
     activityCount: number;
     plannedDurationSecs: number;
     plannedDistanceMeters: number;
@@ -182,8 +189,11 @@ export function buildTrainingWeek(
     if (seen.has(key) || !item.date || item.date < start || item.date > end) continue;
     seen.add(key);
     const day = days.find((d) => d.date === item.date)!;
-    if (item.itemType === "workout") {
+    // Garmin Coach puts its workouts on the calendar as fbtAdaptiveWorkout
+    // (no workoutId: listed by title and sport, without steps)
+    if (item.itemType === "workout" || item.itemType === "fbtAdaptiveWorkout") {
       const w = item.workoutId != null ? workouts[item.workoutId] : null;
+      const coachOnly = item.itemType === "fbtAdaptiveWorkout" && item.workoutId == null;
       day.planned.push({
         scheduleId: item.id,
         workoutId: item.workoutId ?? null,
@@ -193,6 +203,7 @@ export function buildTrainingWeek(
         estimatedDistanceMeters: positive(w?.estimatedDistanceInMeters),
         steps: slimSteps(w?.workoutSegments?.flatMap((s) => s.workoutSteps ?? [])),
         completed: false,
+        ...(coachOnly && { completionUnknown: true as const }),
       });
     } else if (item.itemType === "activity") {
       day.activities.push({
@@ -221,8 +232,9 @@ export function buildTrainingWeek(
         unused.splice(i, 1);
       }
     }
+    // (an unrelated ride mustn't mark a Coach run done)
     for (const p of day.planned) {
-      if (!p.completed && unused.length) {
+      if (!p.completed && !p.completionUnknown && unused.length) {
         p.completed = true;
         unused.shift();
       }
@@ -239,6 +251,7 @@ export function buildTrainingWeek(
     summary: {
       plannedCount: planned.length,
       plannedCompletedCount: planned.filter((p) => p.completed).length,
+      plannedCompletionUnknownCount: planned.filter((p) => p.completionUnknown).length,
       activityCount: activities.length,
       plannedDurationSecs: Math.round(sum(planned.map((p) => p.estimatedDurationSecs))),
       plannedDistanceMeters: Math.round(sum(planned.map((p) => p.estimatedDistanceMeters))),

@@ -1,0 +1,62 @@
+[
+  {
+    "method": "GET",
+    "url": "https://connectapi.garmin.com/trainingplan-service/trainingplan/active-plans?startDate=2026-10-03",
+    "status": 200,
+    "body": {
+      "trainingPlanList": [
+        {
+          "trainingPlanId": 4000000001,
+          "trainingPlanCategory": "FBT_ADAPTIVE",
+          "trainingType": {
+            "typeId": 2,
+            "typeKey": "Running"
+          },
+          "trainingSubType": {
+            "subTypeId": 26,
+            "subTypeKey": "HalfMarathon"
+          },
+          "trainingLevel": {
+            "levelId": 3,
+            "levelKey": "Intermediate"
+          },
+          "trainingVersion": {
+            "versionId": 3,
+            "versionName": "Heart Rate"
+          },
+          "ownerId": 10000001,
+          "ownerDisplayName": null,
+          "trainingStatus": {
+            "statusId": 1,
+            "statusKey": "Scheduled"
+          },
+          "privacyRule": {
+            "typeId": 2,
+            "typeKey": "private"
+          },
+          "name": "Half Marathon",
+          "description": null,
+          "durationInWeeks": 16,
+          "avgWeeklyWorkouts": 5,
+          "parentPlanId": 92504257,
+          "createDate": "2026-08-10T00:00:00.0",
+          "startDate": "2026-08-10T00:00:00.0",
+          "pausedDate": null,
+          "resumedDate": null,
+          "endDate": "2026-11-29T00:00:00.0",
+          "taskList": null,
+          "adaptivePlanPhases": null,
+          "planPhases": null,
+          "supplementalSports": []
+        }
+      ],
+      "searchFilter": {
+        "ownerId": 10000001,
+        "trainingStatusList": [],
+        "start": 1,
+        "limit": 20,
+        "planKey": false
+      }
+    }
+  }
+]

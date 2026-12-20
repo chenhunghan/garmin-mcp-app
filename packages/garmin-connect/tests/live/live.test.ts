@@ -98,6 +98,11 @@ describe.skipIf(!LIVE)("live Garmin API", () => {
         const schema = responseSchemas[ep.name];
         expect(schema, `no schema for ${ep.name}`).toBeDefined();
         schema!.parse(result ?? null);
+        // Later cases may need IDs from this response (e.g. the active plan)
+        if (ep.discover) {
+          ep.discover(result, ctx);
+          await writeFile(join(OUT, "_summary.json"), JSON.stringify({ ctx }, null, 2));
+        }
       },
       30_000,
     );

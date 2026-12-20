@@ -38,6 +38,7 @@ import {
   type DemoDay,
   type DemoRun,
   type SavedWorkout,
+  templateKind,
   type World,
 } from "./world.ts";
 
@@ -1231,12 +1232,18 @@ function calendarMonth(w: World, year: number, month0: number) {
   for (const s of scheduleOf(w)) {
     if (s.date < gridStart || s.date > gridEnd) continue;
     const wk = byId.get(s.workoutId);
+    // Upcoming seeded workouts are the training plan's (see planTasks). Garmin
+    // lists Coach workouts as fbtAdaptiveWorkout without a workoutId; the demo
+    // keeps the saved workout's ID so the week view can show its steps
+    const fromPlan = isPlanItem(w, s.scheduleId) && s.date >= w.today && s.date <= w.race.date;
     items.push({
       id: s.scheduleId,
-      itemType: "workout",
+      itemType: fromPlan ? "fbtAdaptiveWorkout" : "workout",
       title: wk?.workout.workoutName ?? "Workout",
       date: s.date,
       workoutId: s.workoutId,
+      trainingPlanId: fromPlan ? DEMO_PLAN_ID : null,
+      tpType: fromPlan ? "FBT_ADAPTIVE" : null,
       sportTypeKey: "running",
       duration: null,
       distance: null,
@@ -1417,6 +1424,178 @@ const DEVICE = {
   registeredDate: localMs("2025-06-14", 12 * 3600),
   actualProductSku: "010-02810-00",
 };
+
+// ── Training plan ─────────────────────────────────────
+
+/** The adaptive (Garmin Coach style) plan the demo runner follows to the goal half marathon. */
+export const DEMO_PLAN_ID = 4_210_330_871;
+const PLAN_WEEKS = 16;
+/** Phase lengths in days, adding up to PLAN_WEEKS weeks and ending on race day. */
+const PLAN_PHASES: [string, number][] = [
+  ["BASE", 42],
+  ["BUILD", 35],
+  ["PEAK", 21],
+  ["TAPER", 13],
+  ["TARGET_EVENT_DAY", 1],
+];
+/** A schedule entry the demo world seeded (the plan's), not one the user added. */
+const isPlanItem = (w: World, scheduleId: number) =>
+  w.schedule.some((s) => s.scheduleId === scheduleId);
+const planStart = (w: World) => addDays(w.race.date, -(PLAN_WEEKS * 7 - 1));
+
+interface PlanSlot {
+  name: string;
+  workoutId?: number;
+  label: string;
+  secs: number;
+  meters: number;
+  key?: boolean;
+  long?: boolean;
+}
+/** The plan's week from today on, by weekday (0 = Sun). */
+const PLAN_WEEK: Partial<Record<number, PlanSlot>> = {
+  2: { name: "Intervals", label: "VO2MAX", secs: 3000, meters: 9000, key: true },
+  3: { name: "Base", label: "AEROBIC_BASE", secs: 2400, meters: 6500 },
+  4: { name: "Threshold", label: "LACTATE_THRESHOLD", secs: 3300, meters: 10000, key: true },
+  6: { name: "Recovery", label: "RECOVERY", secs: 1800, meters: 4500 },
+  0: { name: "Long Run", label: "AEROBIC_BASE", secs: 5700, meters: 16000, long: true },
+};
+const RUN_SLOT: Record<DemoRun["plan"]["kind"], Omit<PlanSlot, "name" | "secs" | "meters">> = {
+  easy: { label: "AEROBIC_BASE" },
+  recovery: { label: "RECOVERY" },
+  long: { label: "AEROBIC_BASE", long: true },
+  tempo: { label: "LACTATE_THRESHOLD", key: true },
+  intervals: { label: "VO2MAX", key: true },
+  progression: { label: "TEMPO", key: true },
+};
+
+function planPhases(w: World) {
+  let d = planStart(w);
+  return PLAN_PHASES.map(([trainingPhase, n]) => {
+    const startDate = d;
+    d = addDays(d, n);
+    const endDate = addDays(d, -1);
+    return {
+      startDate,
+      endDate,
+      trainingPhase,
+      currentPhase: startDate <= w.today && w.today <= endDate,
+    };
+  });
+}
+
+function planSummary(w: World) {
+  const start = planStart(w);
+  return {
+    trainingPlanId: DEMO_PLAN_ID,
+    trainingPlanCategory: "FBT_ADAPTIVE",
+    trainingType: { typeId: 2, typeKey: "Running" },
+    trainingSubType: { subTypeId: 26, subTypeKey: "HalfMarathon" },
+    trainingLevel: { levelId: 3, levelKey: "Intermediate" },
+    trainingStatus: { statusId: 1, statusKey: "Scheduled" },
+    ownerId: PERSONA.profileId,
+    name: "Half Marathon",
+    durationInWeeks: PLAN_WEEKS,
+    avgWeeklyWorkouts: 5,
+    createDate: `${addDays(start, -3)}T00:00:00.0`,
+    startDate: `${start}T00:00:00.0`,
+    endDate: `${w.race.date}T00:00:00.0`,
+    taskList: null,
+    adaptivePlanPhases: null,
+    planPhases: null,
+  };
+}
+
+/** Every task to race day: past days are the runs done (complete), today on the plan's week. */
+function planTasks(w: World) {
+  const start = planStart(w);
+  const taper = planPhases(w).find((p) => p.trainingPhase === "TAPER")!;
+  const tasks: Record<string, unknown>[] = [];
+  const byId = new Map(workoutsOf(w).map((x) => [x.workoutId, x]));
+  // The world's own schedule is the plan's; workouts the user schedules are their own
+  const onCalendar = new Map<string, SavedWorkout>();
+  for (const s of scheduleOf(w)) {
+    const saved = isPlanItem(w, s.scheduleId) ? byId.get(s.workoutId) : undefined;
+    if (saved && !onCalendar.has(s.date)) onCalendar.set(s.date, saved);
+  }
+  // Weeks the plan put on the calendar follow it exactly (rest where it has none)
+  const calendarWeeks = new Set(w.schedule.map((s) => mondayOf(s.date)));
+  const task = (date: string, order: number, slot: PlanSlot, status: string) => {
+    const dow = weekday(date);
+    tasks.push({
+      trainingPlanId: DEMO_PLAN_ID,
+      weekId: Math.floor(dayDiff(start, date) / 7) + 1,
+      dayOfWeekId: dow + 1,
+      workoutOrder: order,
+      calendarDate: date,
+      longWkt: slot.long === true,
+      keyWorkout: slot.key === true,
+      priority: 1,
+      taskWorkout: {
+        workoutId: slot.workoutId ?? null,
+        sportType: { sportTypeId: 1, sportTypeKey: "running", displayOrder: 1 },
+        workoutName: slot.name,
+        scheduledDate: `${date}T00:00:00.0`,
+        estimatedDurationInSecs: Math.round(slot.secs),
+        estimatedDistanceInMeters: Math.round(slot.meters),
+        restDay: false,
+        priorityType: "REQUIRED",
+        trainingEffectLabel: slot.label,
+        adaptiveCoachingWorkoutStatus: status,
+      },
+    });
+  };
+  for (let date = start; date <= w.race.date; date = addDays(date, 1)) {
+    if (date < w.today) {
+      (w.byDate.get(date)?.runs ?? []).forEach((run, i) =>
+        task(
+          date,
+          i + 1,
+          {
+            name: run.plan.name,
+            secs: run.summary.duration,
+            meters: run.summary.distance,
+            ...RUN_SLOT[run.plan.kind],
+          },
+          "COMPLETE",
+        ),
+      );
+    } else if (date === w.race.date) {
+      task(
+        date,
+        1,
+        { name: w.race.title, label: "RACE", secs: 6900, meters: 21_097.5, key: true },
+        "NOT_COMPLETE",
+      );
+    } else {
+      const planned = PLAN_WEEK[weekday(date)];
+      // The workouts on the calendar are the plan's: same name and workout
+      const saved = onCalendar.get(date);
+      const slot: PlanSlot | undefined = saved
+        ? {
+            name: saved.workout.workoutName,
+            workoutId: saved.workoutId,
+            // Focus and flags from the saved workout's kind, not the weekday's
+            ...RUN_SLOT[templateKind(saved.key)],
+            secs: saved.workout.estimatedDurationInSecs ?? planned?.secs ?? 2400,
+            meters: saved.workout.estimatedDistanceInMeters ?? planned?.meters ?? 6500,
+          }
+        : calendarWeeks.has(mondayOf(date))
+          ? undefined
+          : planned;
+      // Shorter sessions in the taper
+      const scale = date >= taper.startDate && !saved ? 0.65 : 1;
+      if (slot)
+        task(
+          date,
+          1,
+          { ...slot, secs: slot.secs * scale, meters: slot.meters * scale },
+          "NOT_COMPLETE",
+        );
+    }
+  }
+  return tasks;
+}
 
 // ── Personal records ──────────────────────────────────
 
@@ -2791,6 +2970,31 @@ function routes(): Route[] {
       path: /^\/goal-service\/goal\/goals$/,
       schema: "goals",
       handle: () => [],
+    },
+    {
+      method: "GET",
+      path: /^\/trainingplan-service\/trainingplan\/active-plans$/,
+      schema: "activeTrainingPlans",
+      handle: (_, params) => {
+        const date = params.get("startDate") ?? w().today;
+        const active = date >= planStart(w()) && date <= w().race.date;
+        return { trainingPlanList: active ? [planSummary(w())] : [], searchFilter: null };
+      },
+    },
+    {
+      method: "GET",
+      path: /^\/trainingplan-service\/trainingplan\/fbt-adaptive\/(\d+)$/,
+      schema: "trainingPlanAdaptive",
+      handle: ([, id]) => {
+        if (Number(id) !== DEMO_PLAN_ID) throw new HttpError(404, `No training plan ${id}`);
+        const phases = planPhases(w());
+        return {
+          ...planSummary(w()),
+          adaptivePlanPhases: phases,
+          planPhases: phases,
+          taskList: planTasks(w()),
+        };
+      },
     },
     {
       method: "GET",

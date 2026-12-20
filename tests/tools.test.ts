@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type ClientCapabilities } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   fakeTokenStorage,
   garminMockServer,
@@ -79,6 +80,8 @@ const toolArgs: Record<string, Record<string, unknown>> = {
   "get-gear": {},
   "get-goals": {},
   "get-training-plans": {},
+  // Synthetic fixtures: activeTrainingPlans.json, trainingPlanAdaptive.json
+  "get-training-plan": { date: ctx.planDate },
   "get-calendar": { year, month },
   // Synthetic fixtures: week-calendar.json, week-workouts.json
   "show-training-week": { startDate: ctx.date },
@@ -162,6 +165,7 @@ async function connect(name: string, capabilities?: ClientCapabilities): Promise
 }
 
 afterAll(() => mock.close());
+afterEach(() => mock.resetHandlers());
 
 describe("MCP tools", () => {
   it("every tool is tested or explicitly excluded", async () => {
@@ -194,6 +198,173 @@ describe("MCP tools", () => {
     for (const [k, v] of Object.entries(data)) {
       expect(v, `training context section ${k}`).not.toBeNull();
     }
+  });
+
+  it("get-training-plan returns the active plan's week, not every task", async () => {
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate, days: 7 },
+    })) as { content: { text: string }[] };
+    const data = JSON.parse(result.content[0]!.text);
+    expect(data.date).toBe(ctx.planDate);
+    expect(data.plans).toHaveLength(1);
+    const [plan] = data.plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", adaptive: true, phase: "BUILD" });
+    expect(plan.progress.planned).toBeGreaterThan(0);
+    expect(plan.workouts.length).toBeGreaterThan(0);
+    expect(plan.workouts.length).toBeLessThanOrEqual(7);
+    for (const w of plan.workouts) expect(w.date >= ctx.planDate!).toBe(true);
+  });
+
+  it("get-training-plan still names a plan whose details fail", async () => {
+    mock.use(
+      http.get(
+        /\/trainingplan-service\/trainingplan\/fbt-adaptive\//,
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: "failed" });
+    expect(plan).not.toHaveProperty("workouts");
+  });
+
+  it.each([
+    ["rate_limited", () => new HttpResponse(null, { status: 429 })],
+    ["empty", () => new HttpResponse(null, { status: 204 })],
+    ["empty", () => HttpResponse.json(null)],
+  ] as const)("get-training-plan says why details are missing: %s", async (reason, respond) => {
+    mock.use(http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, respond));
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: reason });
+    expect(plan).not.toHaveProperty("workouts");
+  });
+
+  it.each([
+    ["no task list", { trainingPlanId: 4000000001, name: "Half Marathon", taskList: null }],
+    ["another plan", { trainingPlanId: 4000000099, name: "Other", taskList: [] }],
+  ])("get-training-plan doesn't present incomplete details as a plan: %s", async (_, body) => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, () =>
+        HttpResponse.json(body),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { content: { text: string }[] };
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ name: "Half Marathon", detailsUnavailable: "incomplete" });
+    expect(plan).not.toHaveProperty("workouts");
+  });
+
+  it("get-training-plan only requests plans with a valid ID", async () => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () =>
+        HttpResponse.json({
+          trainingPlanList: [
+            { trainingPlanId: -1, trainingPlanCategory: "FBT_ADAPTIVE", name: "Negative" },
+            { trainingPlanId: 1.5, trainingPlanCategory: "ITP", name: "Fraction" },
+            { trainingPlanId: "12/../x", trainingPlanCategory: "ITP", name: "Path" },
+          ],
+        }),
+      ),
+    );
+    // Any detail request would be unhandled and fail the test
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0]!.text).plans).toEqual([]);
+  });
+
+  it.each([
+    ["not an object", "oops"],
+    ["no list", {}],
+    ["list isn't an array", { trainingPlanList: {} }],
+  ])("get-training-plan reports a malformed active plans list: %s", async (_, body) => {
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () => HttpResponse.json(body)),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/unexpected active training plans/);
+  });
+
+  it("get-training-plan keeps the active list's name when details leave it out", async () => {
+    const real = await import("../packages/garmin-connect/tests/fixtures/trainingPlanAdaptive.json");
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, () =>
+        HttpResponse.json({ ...real.default[0]!.body, name: null, trainingPlanCategory: null }),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate },
+    })) as { content: { text: string }[] };
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ id: 4000000001, name: "Half Marathon", adaptive: true });
+    expect(plan.workouts.length).toBeGreaterThan(0);
+  });
+
+  it("get-training-plan reads a non-adaptive plan from the phased endpoint", async () => {
+    const requested: string[] = [];
+    mock.use(
+      http.get(/\/trainingplan-service\/trainingplan\/active-plans/, () =>
+        HttpResponse.json({
+          trainingPlanList: [
+            { trainingPlanId: 77, trainingPlanCategory: "ITP", name: "Gran Fondo" },
+          ],
+        }),
+      ),
+      http.get(/\/trainingplan-service\/trainingplan\//, ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return HttpResponse.json({
+          trainingPlanId: 77,
+          trainingPlanCategory: "ITP",
+          name: "Gran Fondo",
+          taskList: [
+            {
+              calendarDate: ctx.planDate,
+              weekId: 1,
+              taskWorkout: { workoutName: "FTP test", workoutId: 5 },
+            },
+          ],
+        });
+      }),
+    );
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: ctx.planDate, days: 1 },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBeFalsy();
+    expect(requested).toEqual(["/trainingplan-service/trainingplan/phased/77"]);
+    const [plan] = JSON.parse(result.content[0]!.text).plans;
+    expect(plan).toMatchObject({ id: 77, name: "Gran Fondo" });
+    expect(plan.adaptive).toBeFalsy();
+    expect(plan.workouts).toEqual([{ date: ctx.planDate, name: "FTP test", workoutId: 5 }]);
+  });
+
+  it("get-training-plan refuses a date that isn't on the calendar", async () => {
+    const result = (await client.callTool({
+      name: "get-training-plan",
+      arguments: { date: "2026-02-30" },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/calendar date/);
   });
 
   it("get-gear merges each active item's recorded stats by UUID", async () => {

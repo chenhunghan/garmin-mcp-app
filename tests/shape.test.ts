@@ -11,6 +11,7 @@ import {
   shapeChartData,
   shapeDevices,
   shapeFloors,
+  shapeTrainingPlan,
   shapeGear,
   gearToMeasure,
   shapePersonalRecords,
@@ -477,6 +478,252 @@ describe("floors missing data", () => {
       floorValuesArray: [["2026-12-11T00:00:00.0", "2026-12-11T00:15:00.0", null, null]],
     }) as Record<string, unknown>;
     expect(shaped).not.toHaveProperty("floorsAscended");
+  });
+});
+
+describe("shapeTrainingPlan", () => {
+  const task = (calendarDate: string, w: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    // Adaptive weeks are 7-day blocks from the start (Mon 10 Aug 2026)
+    weekId: Math.floor((Date.parse(calendarDate) - Date.parse("2026-08-10")) / 604_800_000) + 1,
+    dayOfWeekId: 1,
+    workoutOrder: 1,
+    calendarDate,
+    taskWorkout: { workoutId: null, sportType: { sportTypeKey: "running" }, restDay: false, ...w },
+    ...extra,
+  });
+  const adaptive = {
+    trainingPlanId: 7,
+    trainingPlanCategory: "FBT_ADAPTIVE",
+    trainingType: { typeKey: "Running" },
+    trainingSubType: { subTypeKey: "HalfMarathon" },
+    trainingStatus: { statusKey: "Scheduled" },
+    name: "Half Marathon",
+    durationInWeeks: 16,
+    startDate: "2026-08-10T00:00:00.0",
+    endDate: "2026-11-29T00:00:00.0",
+    ownerId: 123,
+    description: "long text the model doesn't need",
+    adaptivePlanPhases: [
+      { startDate: "2026-08-10", endDate: "2026-09-20", trainingPhase: "BASE", currentPhase: false },
+      { startDate: "2026-09-21", endDate: "2026-10-25", trainingPhase: "BUILD", currentPhase: true },
+    ],
+    taskList: [
+      task("2026-10-01", { workoutName: "Old", adaptiveCoachingWorkoutStatus: "COMPLETE" }),
+      task("2026-10-02", { workoutName: "Missed", adaptiveCoachingWorkoutStatus: "NOT_COMPLETE" }),
+      task("2026-10-02", { restDay: true, adaptiveCoachingWorkoutStatus: "NOT_COMPLETE" }),
+      task(
+        "2026-10-04",
+        {
+          workoutName: "Long Run",
+          estimatedDurationInSecs: 5700,
+          estimatedDistanceInMeters: 16000,
+          trainingEffectLabel: "AEROBIC_BASE",
+          adaptiveCoachingWorkoutStatus: "NOT_COMPLETE",
+        },
+        { longWkt: true },
+      ),
+      task("2026-10-03", { restDay: true }),
+      task("2026-10-03", { workoutName: "Strength", sportType: { sportTypeKey: "strength_training" } }, { workoutOrder: 2 }),
+      task("2026-10-10", { workoutName: "Beyond the window" }),
+    ],
+  };
+
+  it("frames the plan at the date and keeps only that window's workouts", () => {
+    expect(shapeTrainingPlan(adaptive, "2026-10-03", 7)).toEqual({
+      id: 7,
+      name: "Half Marathon",
+      adaptive: true,
+      sport: "Running",
+      goal: "HalfMarathon",
+      status: "Scheduled",
+      startDate: "2026-08-10",
+      endDate: "2026-11-29",
+      weeks: 16,
+      week: 8,
+      phase: "BUILD",
+      phases: [
+        { phase: "BASE", startDate: "2026-08-10", endDate: "2026-09-20" },
+        { phase: "BUILD", startDate: "2026-09-21", endDate: "2026-10-25" },
+      ],
+      tasksFrom: "2026-10-01",
+      tasksTo: "2026-10-10",
+      // Rest days don't count; one of two workouts before the date was done
+      progress: { completed: 1, planned: 2 },
+      workouts: [
+        { date: "2026-10-03", rest: true },
+        { date: "2026-10-03", name: "Strength", sport: "strength_training" },
+        { date: "2026-10-04", name: "Long Run", focus: "AEROBIC_BASE", minutes: 95, km: 16, long: true },
+      ],
+    });
+  });
+
+  it("a phased plan has no progress but keeps its block lengths and workout IDs", () => {
+    const phased = {
+      trainingPlanId: 8,
+      trainingPlanCategory: "ITP",
+      trainingType: { typeKey: "Cycling" },
+      name: "Gran Fondo",
+      startDate: "2026-09-01T00:00:00.0",
+      endDate: "2027-02-28T00:00:00.0",
+      baseWeeks: 12,
+      buildWeeks: 8,
+      peakWeeks: 6,
+      weekTypes: { RECOVERY: [4, 8] },
+      adaptivePlanPhases: null,
+      planPhases: null,
+      taskList: [
+        task("2026-09-01", { workoutName: "Done?", workoutId: 1 }, { weekId: 1 }),
+        task(
+          "2026-09-02",
+          { workoutName: "FTP test", workoutId: 2, sportType: { sportTypeKey: "cycling" } },
+          { weekId: 1 },
+        ),
+      ],
+    };
+    expect(shapeTrainingPlan(phased, "2026-09-02", 1)).toEqual({
+      id: 8,
+      name: "Gran Fondo",
+      sport: "Cycling",
+      startDate: "2026-09-01",
+      endDate: "2027-02-28",
+      week: 1,
+      phase: "BASE",
+      baseWeeks: 12,
+      buildWeeks: 8,
+      peakWeeks: 6,
+      recoveryWeeks: [4, 8],
+      tasksFrom: "2026-09-01",
+      tasksTo: "2026-09-02",
+      workouts: [{ date: "2026-09-02", name: "FTP test", workoutId: 2 }],
+    });
+  });
+
+  it("infers a phased plan's block from its week when Garmin sends no phases", () => {
+    const phased = (weekId: number) => ({
+      trainingPlanId: 8,
+      trainingPlanCategory: "ITP",
+      name: "Gran Fondo",
+      durationInWeeks: 30,
+      baseWeeks: 12,
+      buildWeeks: 8,
+      peakWeeks: 6,
+      planPhases: null,
+      taskList: [task("2026-09-02", { workoutName: "Ride", workoutId: 2 }, { weekId })],
+    });
+    const phaseAt = (weekId: number) =>
+      (shapeTrainingPlan(phased(weekId), "2026-09-02", 1) as Record<string, unknown>).phase;
+    expect(phaseAt(12)).toBe("BASE");
+    expect(phaseAt(13)).toBe("BUILD");
+    expect(phaseAt(26)).toBe("PEAK");
+    // Past the blocks (taper/race weeks) the phase isn't guessed
+    expect(phaseAt(27)).toBeUndefined();
+  });
+
+  it("counts progress only up to today when looking ahead", () => {
+    // Asking on Thu 1 Oct about the week from Sat 3 Oct: the 2 Oct workout isn't due yet
+    const shaped = shapeTrainingPlan(adaptive, "2026-10-03", 7, "2026-10-02") as Record<string, unknown>;
+    expect(shaped.progress).toEqual({ completed: 1, planned: 1 });
+    // Without a today, the requested date is the cutoff
+    expect((shapeTrainingPlan(adaptive, "2026-10-03", 7) as Record<string, unknown>).progress).toEqual({
+      completed: 1,
+      planned: 2,
+    });
+  });
+
+  it("marks workouts due before today and not done as missed", () => {
+    // Looking back at the week of 1 Oct on 5 Oct
+    const shaped = shapeTrainingPlan(adaptive, "2026-10-01", 4, "2026-10-05") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(shaped.workouts.find((w) => w.name === "Missed")).toMatchObject({ missed: true });
+    expect(shaped.workouts.find((w) => w.name === "Old")).not.toHaveProperty("missed");
+    // Rest days and tasks without a status are never missed
+    for (const w of shaped.workouts.filter((x) => x.rest || x.name === "Strength")) {
+      expect(w).not.toHaveProperty("missed");
+    }
+    // Today's and later workouts are not missed yet
+    const ahead = shapeTrainingPlan(adaptive, "2026-10-04", 1, "2026-10-04") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(ahead.workouts[0]).not.toHaveProperty("missed");
+  });
+
+  it("doesn't count optional workouts left undone as behind", () => {
+    const withOptional = {
+      ...adaptive,
+      taskList: [
+        ...adaptive.taskList,
+        task("2026-10-02", {
+          workoutName: "Optional strides",
+          priorityType: "OPTIONAL",
+          adaptiveCoachingWorkoutStatus: "NOT_COMPLETE",
+        }),
+      ],
+    };
+    const shaped = shapeTrainingPlan(withOptional, "2026-10-03", 7) as Record<string, unknown>;
+    expect(shaped.progress).toEqual({ completed: 1, planned: 2 });
+    // ...nor as missed when looking back
+    const back = shapeTrainingPlan(withOptional, "2026-10-02", 1, "2026-10-05") as {
+      workouts: Record<string, unknown>[];
+    };
+    expect(back.workouts.find((w) => w.name === "Optional strides")).not.toHaveProperty("missed");
+    expect(back.workouts.find((w) => w.name === "Missed")).toMatchObject({ missed: true });
+  });
+
+  it("leaves note-only tasks (no workout) out of the workouts", () => {
+    const withNote = {
+      ...adaptive,
+      taskList: [...adaptive.taskList, { calendarDate: "2026-10-05", weekId: 9, taskWorkout: null, taskNote: "Race week tips" }],
+    };
+    const shaped = shapeTrainingPlan(withNote, "2026-10-05", 1) as Record<string, unknown>;
+    expect(shaped.workouts).toEqual([]);
+  });
+
+  it("takes the week from Garmin's weekId, never guessing across a boundary", () => {
+    // Phased plan starting Tuesday 9 Sept: Monday 15 Sept is already week 2
+    const plan = {
+      trainingPlanId: 9,
+      name: "Midweek start",
+      durationInWeeks: 2,
+      startDate: "2025-09-09T00:00:00.0",
+      taskList: [
+        task("2025-09-12", { workoutName: "Easy" }, { weekId: 1 }),
+        task("2025-09-15", { workoutName: "Tempo" }, { weekId: 2 }),
+        task("2025-09-18", { workoutName: "Long" }, { weekId: 2 }),
+        task("2025-09-22", { workoutName: "Past the plan" }, { weekId: 3 }),
+      ],
+    };
+    const week = (date: string) => (shapeTrainingPlan(plan, date, 1) as Record<string, unknown>).week;
+    expect(week("2025-09-15")).toBe(2); // a task that day
+    expect(week("2025-09-16")).toBe(2); // between two week-2 tasks
+    expect(week("2025-09-13")).toBeUndefined(); // between week 1 and week 2
+    expect(week("2025-09-22")).toBeUndefined(); // beyond durationInWeeks
+    expect(week("2025-10-01")).toBeUndefined(); // after the last listed task
+  });
+
+  it("says which days Garmin lists, so a later empty window isn't a rest week", () => {
+    const shaped = shapeTrainingPlan(adaptive, "2026-11-01", 7) as Record<string, unknown>;
+    expect(shaped).toMatchObject({ tasksFrom: "2026-10-01", tasksTo: "2026-10-10", workouts: [] });
+  });
+
+  it("before the plan starts there is no week or phase", () => {
+    const shaped = shapeTrainingPlan(adaptive, "2026-08-01", 3) as Record<string, unknown>;
+    expect(shaped.week).toBeUndefined();
+    expect(shaped.phase).toBeUndefined();
+    expect(shaped.workouts).toEqual([]);
+  });
+});
+
+describe("shapeCalendar trainingPlanId", () => {
+  it("marks a training plan's workouts, not every item", () => {
+    const shaped = shapeCalendar({
+      calendarItems: [
+        { id: 1, itemType: "workout", title: "Coach run", trainingPlanId: 4000000001 },
+        { id: 2, itemType: "workout", title: "My run", trainingPlanId: 0 },
+        { id: 3, itemType: "activity", title: "Run", trainingPlanId: null },
+      ],
+    }) as { calendarItems: Record<string, unknown>[] };
+    expect(shaped.calendarItems.map((i) => i.trainingPlanId)).toEqual([4000000001, undefined, undefined]);
   });
 });
 

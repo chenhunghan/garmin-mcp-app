@@ -1,8 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
-import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
+import {
+  GarminAuthError,
+  GarminRateLimitError,
+  GarminTokenExpiredError,
+  type GarminClient,
+} from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { signInRequired } from "./data.js";
+import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
   prune,
@@ -18,6 +24,7 @@ import {
   shapePersonalRecords,
   shapePrimaryDevice,
   shapeRespiration,
+  shapeTrainingPlan,
   shapeTypedSplits,
   shapeUserSettings,
 } from "../lib/shape.js";
@@ -62,6 +69,74 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
 const date = z.string().describe("Date in YYYY-MM-DD format");
 const startDate = z.string().describe("Start date in YYYY-MM-DD format");
 const endDate = z.string().describe("End date in YYYY-MM-DD format");
+/** A real calendar day as YYYY-MM-DD (2026-02-30 is refused, not rolled into March). */
+const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, "Not a calendar date");
+
+/**
+ * A plan whose details couldn't be read, named from the active-plan list,
+ * without workouts, and why: `rate_limited` (Garmin asked to slow down: try
+ * later), `failed`, `empty` (no plan in the response) or `incomplete` (no
+ * task list, or another plan's details).
+ */
+function planWithoutDetails(
+  summary: unknown,
+  reason: "rate_limited" | "failed" | "empty" | "incomplete",
+) {
+  const { workouts: _, ...rest } = summary as Record<string, unknown>;
+  return { ...rest, detailsUnavailable: reason };
+}
+
+/**
+ * The plans in an active-plans response. No content (204), `null` or a null
+ * list mean no active plan; anything else that isn't a list is an unexpected
+ * response, not "no plan", so it's an error rather than an empty answer.
+ */
+function activePlanList(
+  response: unknown,
+): { trainingPlanId?: unknown; trainingPlanCategory?: string }[] {
+  if (response === undefined || response === null) return [];
+  const list =
+    typeof response === "object" && !Array.isArray(response)
+      ? (response as { trainingPlanList?: unknown }).trainingPlanList
+      : undefined;
+  if (list === null) return [];
+  if (!Array.isArray(list)) {
+    throw new Error("Garmin returned an unexpected active training plans response");
+  }
+  return list as { trainingPlanId?: unknown; trainingPlanCategory?: string }[];
+}
+
+/** What identifies a plan, from its active-list summary. */
+function planIdentity(summary: unknown) {
+  const s = summary as Record<string, unknown>;
+  const keys = [
+    "id",
+    "name",
+    "adaptive",
+    "sport",
+    "goal",
+    "level",
+    "status",
+    "startDate",
+    "endDate",
+    "weeks",
+  ];
+  return Object.fromEntries(keys.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+}
+
+/** A plan ID that is safe to put in a request path: a positive integer. */
+const isPlanId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+
+/** Most active plans one get-training-plan call reads (each is a request). */
+const MAX_ACTIVE_PLANS = 3;
+/** Longest window of planned workouts get-training-plan returns. */
+const MAX_PLAN_DAYS = 28;
 /** Most gear items one get-gear call fetches lifetime stats for. */
 const MAX_GEAR_STATS = 20;
 
@@ -357,6 +432,78 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   );
   tool("get-training-plans", "Get Training Plans", "Available and active training plans", {}, (c) =>
     c.getTrainingPlans(),
+  );
+  tool(
+    "get-training-plan",
+    "Get Training Plan",
+    "The user's active Garmin training plan (e.g. a Garmin Coach adaptive plan for a race): goal, dates, current week and phase, workouts completed so far, and the planned workouts from `date` for `days` days. Garmin may list only part of a plan: `tasksFrom`/`tasksTo` are the first and last days it lists tasks for, so no workouts after `tasksTo` means not yet scheduled, not a rest week. Empty `plans` when no plan is active; a plan with `detailsUnavailable` (`rate_limited`: try again later) has no workouts",
+    {
+      date: calendarDate
+        .optional()
+        .describe("First day of the workouts shown, YYYY-MM-DD (default today)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_PLAN_DAYS)
+        .optional()
+        .describe(
+          `Days from \`date\` to include, within the days Garmin lists (default 7, max ${MAX_PLAN_DAYS})`,
+        ),
+    },
+    async (c, a) => {
+      const now = today(deps.timeZone);
+      const date = a.date ?? now;
+      const days = a.days ?? 7;
+      const list = activePlanList(await c.getActiveTrainingPlans(date));
+      const plans = list
+        .filter((p): p is { trainingPlanId: number; trainingPlanCategory?: string } =>
+          isPlanId(p?.trainingPlanId),
+        )
+        .slice(0, MAX_ACTIVE_PLANS);
+      const details = await Promise.allSettled(
+        plans.map((p) =>
+          p.trainingPlanCategory === "FBT_ADAPTIVE"
+            ? c.getAdaptiveTrainingPlan(p.trainingPlanId)
+            : c.getPhasedTrainingPlan(p.trainingPlanId),
+        ),
+      );
+      // Signed out: let plainResult answer with sign-in guidance
+      const auth = details.find(
+        (d) =>
+          d.status === "rejected" &&
+          (d.reason instanceof GarminAuthError || d.reason instanceof GarminTokenExpiredError),
+      );
+      if (auth?.status === "rejected") throw auth.reason;
+      return {
+        date,
+        plans: details.map((d, i) => {
+          const summary = () => shapeTrainingPlan(plans[i], date, days, now);
+          if (d.status === "rejected") {
+            const limited = d.reason instanceof GarminRateLimitError;
+            return planWithoutDetails(summary(), limited ? "rate_limited" : "failed");
+          }
+          // 204 (undefined) or null: no plan to shape
+          const value = d.value;
+          if (typeof value !== "object" || value === null || Array.isArray(value)) {
+            return planWithoutDetails(summary(), "empty");
+          }
+          // Without its task list (or for another plan) the details would read
+          // as a plan with nothing scheduled
+          const detail = value as { trainingPlanId?: unknown; taskList?: unknown };
+          const otherPlan =
+            detail.trainingPlanId != null && detail.trainingPlanId !== plans[i]!.trainingPlanId;
+          if (!Array.isArray(detail.taskList) || otherPlan) {
+            return planWithoutDetails(summary(), "incomplete");
+          }
+          // Details with null name/ID/category keep what the plan list says
+          return {
+            ...planIdentity(summary()),
+            ...(shapeTrainingPlan(value, date, days, now) as object),
+          };
+        }),
+      };
+    },
   );
   tool(
     "get-calendar",

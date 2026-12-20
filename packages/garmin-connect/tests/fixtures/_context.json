@@ -6,5 +6,6 @@
   "activityId": 1000000001,
   "workoutId": 2000000002,
   "adaptivePlanId": 4000000001,
-  "planDate": "2026-10-03"
+  "planDate": "2026-10-03",
+  "gearUuid": "00000000-0000-4000-8000-000000000000"
 }

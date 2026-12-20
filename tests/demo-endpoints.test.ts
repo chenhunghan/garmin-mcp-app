@@ -10,6 +10,7 @@ import { responseSchemas } from "../packages/garmin-connect/tests/schemas.ts";
 import { fakeTokenStorage } from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { createDemoServer } from "../src/demo/server.ts";
 import { DEMO_PLAN_ID } from "../src/demo/garmin-api.ts";
+import { DEMO_GEAR_UUID } from "../src/demo/garmin-api.ts";
 import { getWorld } from "../src/demo/world.ts";
 
 const server = createDemoServer();
@@ -23,6 +24,7 @@ const ctx = {
   workoutId: world.workouts[0]!.workoutId,
   // The demo runner follows an adaptive plan, so there is no phased plan to ask for
   adaptivePlanId: DEMO_PLAN_ID,
+  gearUuid: DEMO_GEAR_UUID,
 };
 
 async function client() {

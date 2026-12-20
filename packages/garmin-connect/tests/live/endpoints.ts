@@ -14,13 +14,14 @@ export interface LiveContext {
   phasedPlanId?: number;
   /** Day the active-plans fixture was made for (synthetic); a live run uses `date` */
   planDate?: string;
+  gearUuid?: string;
 }
 
 export interface EndpointCase {
   name: string;
   call: (client: GarminClient, ctx: LiveContext) => Promise<unknown>;
   /** Skip when the context lacks what the call needs (e.g. no activities yet). */
-  needs?: "activityId" | "workoutId" | "adaptivePlanId" | "phasedPlanId";
+  needs?: "activityId" | "workoutId" | "gearUuid" | "adaptivePlanId" | "phasedPlanId";
   /** Record IDs from a successful response that later cases need. */
   discover?: (result: unknown, ctx: LiveContext) => void;
 }
@@ -112,6 +113,7 @@ export const endpoints: EndpointCase[] = [
   { name: "deviceLastUsed", call: (c) => c.getDeviceLastUsed() },
   { name: "primaryTrainingDevice", call: (c) => c.getPrimaryTrainingDevice() },
   { name: "gear", call: (c) => c.getGear() },
+  { name: "gearStats", call: (c, x) => c.getGearStats(x.gearUuid!), needs: "gearUuid" },
   { name: "goals", call: (c) => c.getGoals() },
   { name: "trainingPlans", call: (c) => c.getTrainingPlans() },
   {

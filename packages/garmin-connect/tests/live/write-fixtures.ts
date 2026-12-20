@@ -9,6 +9,7 @@ import {
   assertClean,
   collectIdentity,
   dropPlanItems,
+  FAKE_UUID,
   sanitizeExchange,
   type Exchange,
 } from "./sanitize.ts";
@@ -60,6 +61,8 @@ const fakeCtx = {
   adaptivePlanId: previous.adaptivePlanId,
   phasedPlanId: previous.phasedPlanId,
   planDate: previous.planDate,
+  // Gear UUIDs aren't identity values: the sanitizer replaces every UUID
+  gearUuid: ctx.gearUuid && FAKE_UUID,
 };
 assertClean("_context", fakeCtx, identity);
 await writeFile(join(OUT, "_context.json"), JSON.stringify(fakeCtx, null, 2) + "\n");

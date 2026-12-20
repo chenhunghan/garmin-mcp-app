@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { GarminClient } from "garmin-connect";
+import { fakeTokenStorage } from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { createDemoServer, writeDemoTokens } from "../src/demo/server.ts";
 import { getWorld } from "../src/demo/world.ts";
 import { addDays } from "../src/demo/time.ts";
@@ -272,5 +274,48 @@ describe("ChatGPT (openai/mcp-extensions) metadata", () => {
     const meta = contents[0]!._meta as Record<string, Record<string, unknown>>;
     expect(meta["openai/ui"]).toEqual({ availableDisplayModes: ["inline", "fullscreen"] });
     expect(meta.ui).toEqual({ csp: { resourceDomains: [], connectDomains: [] } });
+  });
+});
+
+describe("demo mode: get-gear", () => {
+  it("matches each shoe's own stats by UUID", async () => {
+    const garmin = new GarminClient({ storage: fakeTokenStorage() });
+    await garmin.resume();
+    const raw = (await garmin.getGear()) as {
+      uuid: string;
+      displayName: string;
+      gearStatusName: string;
+      maximumMeters: number;
+    }[];
+    const active = raw.filter((g) => g.gearStatusName === "active");
+    const expected = await Promise.all(
+      active.map(async (g) => {
+        const s = (await garmin.getGearStats(g.uuid)) as {
+          totalDistance: number;
+          totalActivities: number;
+        };
+        return {
+          name: g.displayName,
+          distanceKm: Math.round(s.totalDistance / 100) / 10,
+          activities: s.totalActivities,
+          maxKm: Math.round(g.maximumMeters / 100) / 10,
+          usedPercent: Math.round((s.totalDistance / g.maximumMeters) * 100),
+        };
+      }),
+    );
+    // Distinct UUIDs with distinct usage, so a mix-up would show
+    expect(new Set(active.map((g) => g.uuid)).size).toBe(active.length);
+    expect(new Set(expected.map((e) => e.distanceKm)).size).toBe(active.length);
+    expect(active.length).toBeGreaterThan(1);
+
+    const { data } = await call("get-gear", {});
+    const shaped = data as Record<string, unknown>[];
+    for (const e of expected) {
+      expect(shaped.find((g) => g.name === e.name)).toMatchObject(e);
+    }
+    // Retired gear is listed without usage
+    for (const g of shaped.filter((x) => x.status === "retired")) {
+      expect(g).not.toHaveProperty("distanceKm");
+    }
   });
 });

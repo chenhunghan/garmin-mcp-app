@@ -297,6 +297,19 @@ describe("MCP tools", () => {
     expect(result.content[0]!.text).toMatch(/calendar date/);
   });
 
+  it("get-gear merges each active item's recorded stats by UUID", async () => {
+    const result = (await client.callTool({ name: "get-gear", arguments: {} })) as {
+      content: { text: string }[];
+    };
+    const gear = JSON.parse(result.content[0]!.text) as Record<string, unknown>[];
+    const active = gear.filter((g) => g.status === "active");
+    expect(active.length).toBeGreaterThan(0);
+    for (const g of active) {
+      expect(g).toHaveProperty("distanceKm");
+      expect(g).toHaveProperty("activities");
+    }
+  });
+
   it("get-daily-briefing gets every source from the recordings", async () => {
     const result = (await client.callTool({
       name: "get-daily-briefing",

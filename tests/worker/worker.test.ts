@@ -27,7 +27,8 @@ const APP_HTML = "<!doctype html><title>stub app</title>";
 
 /**
  * Garmin account per email: other@ is a second account, member@ a household
- * member, stranger@ someone without an invite; mfa@ (account 1) needs a code.
+ * member, stranger@ someone without an invite; mfa@ (account 1) needs a code;
+ * guest1@ to guest3@ are more people to invite.
  */
 const profileId = (email: string) =>
   email.startsWith("other")
@@ -36,11 +37,54 @@ const profileId = (email: string) =>
       ? 3
       : email.startsWith("stranger")
         ? 4
-        : 1;
-const NAMES: Record<number, string> = { 1: "Owner Runner", 3: "Member Runner" };
+        : email.startsWith("guest")
+          ? 10 + Number(email[5])
+          : 1;
+const NAMES: Record<number, string> = {
+  1: "Owner Runner",
+  3: "Member Runner",
+  11: "Guest One",
+  12: "Guest Two",
+  13: "Guest Three",
+};
 /** Each account's steps, so tests can tell whose data a token reads */
 const STEPS: Record<number, number> = { 1: 9000, 3: 5000 };
 const garminCalls: string[] = [];
+/** A profile name too large to send to the Durable Object: keeping the account then throws */
+let oversizedProfileName = false;
+
+/**
+ * Sign-ins held at the profile request, the last Garmin call before the Worker
+ * decides whose account it is: lets a test run another request in between.
+ */
+const profileHolds = new Map<
+  string,
+  { waiting: number; arrive: () => void; released: Promise<void> }
+>();
+
+function holdProfile(email: string) {
+  let release!: () => void;
+  const hold = {
+    waiting: 0,
+    arrive: () => {},
+    released: new Promise<void>((r) => (release = r)),
+  };
+  profileHolds.set(email, hold);
+  return {
+    /** Resolves once `count` sign-ins wait at the hold */
+    waiting: (count: number) =>
+      new Promise<void>((resolve) => {
+        hold.arrive = () => {
+          if (hold.waiting >= count) resolve();
+        };
+        hold.arrive();
+      }),
+    release: () => {
+      profileHolds.delete(email);
+      release();
+    },
+  };
+}
 let ssoPassword = "";
 
 const html = (body: string, status = 200) =>
@@ -96,8 +140,15 @@ async function garmin(request: Request): Promise<Response> {
     }
     const email = (request.headers.get("Authorization") ?? "").replace(/^Bearer acc-/, "");
     if (url.pathname === "/userprofile-service/socialProfile") {
+      const hold = profileHolds.get(email);
+      if (hold) {
+        hold.waiting++;
+        hold.arrive();
+        await hold.released;
+      }
       const id = profileId(email);
-      return Response.json({ profileId: id, displayName: "runner", fullName: NAMES[id] ?? null });
+      const fullName = oversizedProfileName ? "x".repeat(40_000_000) : (NAMES[id] ?? null);
+      return Response.json({ profileId: id, displayName: "runner", fullName });
     }
     if (url.pathname.startsWith("/usersummary-service/stats/steps/daily/")) {
       const totalSteps = STEPS[profileId(email)] ?? 1;
@@ -297,9 +348,9 @@ async function ownerAction(browser: Browser & { csrf(): string }, fields: Record
 }
 
 /** A household member connects a new client: member path, optional invite, Garmin. */
-async function memberConnect(email: string, invite = "") {
+async function memberConnect(email: string, invite = "", ip = "203.0.113.77") {
   const id = await registerClient();
-  const { browser, verifier } = await startAuthorize(id, { ip: "203.0.113.77" });
+  const { browser, verifier } = await startAuthorize(id, { ip });
   await browser.post("/authorize", { as: "member" });
   expect(browser.html).toContain('name="invite"');
   const step = await browser.post("/authorize", { invite });
@@ -742,5 +793,123 @@ describe("self-hosted Worker", () => {
     for (let i = 0; i < 11; i++) statuses.push((await register()).status);
     expect(statuses.slice(0, 10).every((s) => s === 201)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+
+  /** The owner page's id for the member shown with this name. */
+  function memberId(ownerHtml: string, name: string): string {
+    const row = ownerHtml.slice(ownerHtml.indexOf(`<strong>${name}</strong>`));
+    return /name="action" value="remove-ask"><input type="hidden" name="id" value="([^"]+)"/.exec(
+      row,
+    )![1]!;
+  }
+
+  async function invite(): Promise<string> {
+    const owner = await ownerPage();
+    const res = await ownerAction(owner, { action: "invite" });
+    await owner.send(res.headers.get("Location")!);
+    return /\/join\?code=([A-Z0-9]{8})/.exec(owner.html)![1]!;
+  }
+
+  /** A one-time sign-in link, from a tool call after logging out of Garmin. */
+  async function signInLink(token: string): Promise<string> {
+    const client = await mcpClient(token);
+    await client.callTool({ name: "garmin-logout" });
+    const steps = (await client.callTool({
+      name: "get-steps",
+      arguments: { date: "2026-10-01" },
+    })) as ToolResult;
+    await client.close();
+    return (JSON.parse(steps.content[0]!.text) as { signInUrl: string }).signInUrl;
+  }
+
+  it("a member removed while their sign-in link is in use keeps no Garmin sign-in", async () => {
+    const joined = await memberConnect("guest3@example.com", await invite(), "203.0.113.83");
+    expect(joined.res.status).toBe(302);
+    const link = await signInLink(joined.token!);
+
+    const tab = new Browser("203.0.113.83");
+    await tab.send(link);
+    const hold = holdProfile("guest3@example.com");
+    const signingIn = tab.post("/signin", { email: "guest3@example.com", password: "x" });
+    await hold.waiting(1);
+
+    const owner = await ownerPage();
+    await ownerAction(owner, { action: "remove", id: memberId(owner.html, "Guest Three") });
+    await owner.send("/owner");
+    expect(owner.html).not.toContain("Guest Three");
+    hold.release();
+
+    expect((await signingIn).status).toBe(403);
+  });
+
+  /** A new access token for the owner, who is signed in to Garmin already. */
+  async function ownerToken(): Promise<string> {
+    const { browser, verifier } = await startAuthorize(clientId);
+    const res = await browser.post("/authorize", { passphrase: PASSPHRASE });
+    expect(res.status).toBe(302);
+    return exchangeCode(clientId, res.headers.get("Location")!, verifier);
+  }
+
+  it("a one-time sign-in link completes one sign-in, even in two tabs at once", async () => {
+    const link = await signInLink(await ownerToken());
+    const tabs = [new Browser("203.0.113.84"), new Browser("203.0.113.85")];
+    for (const tab of tabs) await tab.send(link);
+    const hold = holdProfile("other@example.com");
+    const signingIn = tabs.map((tab) =>
+      tab.post("/signin", { email: "other@example.com", password: "x" }),
+    );
+    await hold.waiting(2);
+    hold.release();
+
+    const statuses = (await Promise.all(signingIn)).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 410]);
+  });
+
+  it("a sign-in form sent twice at once completes one sign-in", async () => {
+    const link = await signInLink(await ownerToken());
+    const tab = new Browser("203.0.113.86");
+    await tab.send(link);
+    const hold = holdProfile("other@example.com");
+    const sends = [1, 2].map(() => tab.post("/signin", { email: "other@example.com", password: "x" }));
+    await hold.waiting(2);
+    hold.release();
+
+    const statuses = (await Promise.all(sends)).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 410]);
+  });
+
+  it("a sign-in that fails unexpectedly leaves its link usable", async () => {
+    const link = await signInLink(await ownerToken());
+    const failing = new Browser("203.0.113.87");
+    await failing.send(link);
+    oversizedProfileName = true;
+    try {
+      const res = await failing.post("/signin", { email: "other@example.com", password: "x" });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      oversizedProfileName = false;
+    }
+
+    const retry = new Browser("203.0.113.88");
+    await retry.send(link);
+    expect((await retry.post("/signin", { email: "other@example.com", password: "x" })).status).toBe(
+      200,
+    );
+  });
+
+  it("an invite used by two people at once admits only one", async () => {
+    const code = await invite();
+    const holds = [holdProfile("guest1@example.com"), holdProfile("guest2@example.com")];
+    const joining = [
+      memberConnect("guest1@example.com", code, "203.0.113.81"),
+      memberConnect("guest2@example.com", code, "203.0.113.82"),
+    ];
+    await Promise.all(holds.map((h) => h.waiting(1)));
+    for (const h of holds) h.release();
+
+    const statuses = (await Promise.all(joining)).map((j) => j.res.status).sort();
+    expect(statuses).toEqual([302, 403]);
+    const owner = await ownerPage();
+    expect(["Guest One", "Guest Two"].filter((name) => owner.html.includes(name))).toHaveLength(1);
   });
 });

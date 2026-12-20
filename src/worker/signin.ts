@@ -10,7 +10,7 @@ import { memoryTokenStorage, type Tokens } from "./vault.js";
 
 export interface SignInVault {
   bindOwner(garminId: string): Promise<boolean>;
-  saveTokens(tokens: Tokens): Promise<void>;
+  saveTokens(tokens: Tokens): Promise<boolean>;
   setName(name: string): Promise<void>;
 }
 
@@ -33,6 +33,16 @@ export class WrongAccountError extends Error {
   }
 }
 
+/** The household member this sign-in is for was removed meanwhile. */
+export class MemberRemovedError extends Error {
+  constructor() {
+    super(
+      "You were removed from this garmin-mcp-app. Ask the person who runs it for a new invite.",
+    );
+    this.name = "MemberRemovedError";
+  }
+}
+
 export type GarminSignIn =
   | { status: "success"; account: SignedIn }
   | { status: "needs_mfa"; mfaState: MfaState };
@@ -52,12 +62,15 @@ export async function garminMfa(code: string, mfaState: MfaState): Promise<Signe
   return account(client, storage.current());
 }
 
-/** Keeps the tokens in `vault`; WrongAccountError if the vault belongs to another account. */
+/**
+ * Keeps the tokens in `vault`; WrongAccountError if the vault belongs to
+ * another account, MemberRemovedError if its member was removed.
+ */
 export async function keep(vault: SignInVault, signedIn: SignedIn): Promise<void> {
   if (!(await vault.bindOwner(signedIn.garminId))) {
     throw new WrongAccountError(signedIn.garminId, signedIn.tokens);
   }
-  await vault.saveTokens(signedIn.tokens);
+  if (!(await vault.saveTokens(signedIn.tokens))) throw new MemberRemovedError();
   if (signedIn.name) await vault.setName(signedIn.name);
 }
 

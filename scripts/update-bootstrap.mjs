@@ -41,7 +41,7 @@ export function compactWorkflow(template) {
     .split("\n")
     .filter((line) => line.trim() && !line.trimStart().startsWith("#"));
   return [
-    "# Weekly auto-update for your garmin-mcp-app copy.",
+    "# Daily auto-update for your garmin-mcp-app copy.",
     `# Commented original: ${TEMPLATE_PATH} in this repository.`,
     ...lines,
     "",
@@ -101,7 +101,7 @@ export function bootstrapNotice({ root, env = process.env }) {
   const lines = [
     "",
     "==================================================================",
-    "One-time step to turn on weekly auto-updates",
+    "One-time step to turn on auto-updates",
     "",
     "Cloudflare's copy of garmin-mcp-app does not include the update",
     "workflow, so this copy will not update itself yet. Add it once:",
@@ -125,7 +125,7 @@ export function bootstrapNotice({ root, env = process.env }) {
   }
   lines.push(
     "",
-    "From then on your copy checks for a new release every Monday and",
+    "From then on your copy checks for a new release every day and",
     "Cloudflare redeploys it. To update right away afterwards:",
     "GitHub → your copy → Actions → Update garmin-mcp-app → Run workflow.",
     "==================================================================",

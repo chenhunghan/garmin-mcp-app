@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.14.0...garmin-mcp-app-v0.15.0) (2026-12-21)
+
+
+### Features
+
+* **skills:** ship coaching skills over MCP (SEP-2640) ([#77](https://github.com/chenhunghan/garmin-mcp-app/issues/77)) ([a6e8e4b](https://github.com/chenhunghan/garmin-mcp-app/commit/a6e8e4bcfde22bff1df9c38ca7d5bd9781934d85))
+
 ## [0.14.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.13.2...garmin-mcp-app-v0.14.0) (2026-12-20)
 
 

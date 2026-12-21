@@ -1,9 +1,10 @@
 name: Update garmin-mcp-app
 
 # Keeps your own copy of garmin-mcp-app (made by the Deploy to Cloudflare button)
-# up to date: every Monday it copies the latest release into your repository
-# and pushes it, and Cloudflare redeploys your Worker. Your data, password and
-# connected apps stay as they are.
+# up to date: once a day it checks for a new release, copies it into your
+# repository and pushes it, and Cloudflare redeploys your Worker. A day with
+# no new release changes nothing. Your data, password and connected apps stay
+# as they are.
 #
 # - wrangler.jsonc (where Cloudflare wrote your resource IDs) is merged, not
 #   replaced: your deployed name and resource IDs win any clash, and other
@@ -14,7 +15,7 @@ name: Update garmin-mcp-app
 # - To update right away: Actions → Update garmin-mcp-app → Run workflow.
 on:
   schedule:
-    - cron: "23 5 * * 1"
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +34,7 @@ jobs:
       UPSTREAM: chenhunghan/garmin-mcp-app
     steps:
       - name: Check out your copy
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Find the latest release
         id: version

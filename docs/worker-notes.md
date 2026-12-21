@@ -86,7 +86,7 @@ the stdio bundle contains nothing from `src/worker/`.
   signed out or replaced, the client drops its tokens and the request fails
   instead of carrying on with that account.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
-  (`github.repository` check): weekly, it copies the latest release tag over the
+  (`github.repository` check): daily, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way
   merges `wrangler.jsonc` (yours / the release you had / the new one, `--ours` on
   conflicts so a renamed project keeps its name/IDs) and pushes; Workers Builds
@@ -153,7 +153,7 @@ the stdio bundle contains nothing from `src/worker/`.
 - [ ] S5: UI rendering on Claude web, Claude desktop (remote connector), Claude iOS/Android, ChatGPT web; text fallback everywhere.
 - [ ] Wrong passphrase rejected, lockout, second Garmin account rejected (also covered by `test:worker`).
 - [ ] Household on real devices: invite from the owner page on a phone, a second person joins from Claude iOS/Android, sees only their data; removal disconnects them.
-- [ ] The updater in a real copy: weekly run, manual run, Workers Builds redeploys after its push.
+- [ ] The updater in a real copy: daily run, manual run, Workers Builds redeploys after its push.
 - [ ] Garmin token revoked → sign-in form where the UI renders, working one-time link elsewhere, no reconnect.
 - [ ] No tool exceeds the free plan's CPU limit (replay data, briefing), nor
       `resources/read` of the 6.5 MB `app.html` (serializing it took 14–19 ms

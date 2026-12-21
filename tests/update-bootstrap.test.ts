@@ -55,7 +55,7 @@ describe("prefilledUrl", () => {
     const value = parsed.searchParams.get("value") ?? "";
     expect(value).toContain("name: Update garmin-mcp-app");
     expect(value).toContain("git merge-file --ours -p");
-    expect(value).toContain('cron: "23 5 * * 1"');
+    expect(value).toContain('cron: "23 5 * * *"');
   });
 
   it("rejects a bad repo and falls back to main for a bad branch", () => {

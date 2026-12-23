@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   # Re-publish the latest release to npm (skipped if already there) and the
-  # MCP Registry, e.g. after the registry step failed
+  # MCP Registry (likewise), e.g. after one of them failed
   workflow_dispatch:
 
 permissions:
@@ -111,12 +111,10 @@ jobs:
             server.json
           if-no-files-found: error
 
-  # Publishes that package, then its server.json to the MCP Registry (which
-  # checks the package's `mcpName`, so npm goes first). Installs and builds
-  # nothing: only this job may publish. Both use OIDC: no NPM_TOKEN secret; the
-  # npm trusted publisher (this repo + release-please.yml) is configured on
-  # npmjs.com.
-  npm-and-registry:
+  # Publishes that package. Installs, builds and downloads nothing else. Uses
+  # OIDC, no NPM_TOKEN secret: the npm trusted publisher (this repo +
+  # release-please.yml) is configured on npmjs.com.
+  npm:
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -143,24 +141,38 @@ jobs:
             npm publish "./garmin-mcp-app-$version.tgz" --access public
           fi
 
-      # The registry checks the version exists on npm, which can take minutes to show up
-      - name: Wait for the npm release
-        run: |
-          version=$(node -p 'require("./server.json").version')
-          for i in $(seq 1 40); do
-            npm view "garmin-mcp-app@$version" version >/dev/null 2>&1 && exit 0
-            sleep 30
-          done
-          echo "garmin-mcp-app@$version did not show up on npm in 20 minutes" >&2
-          exit 1
+  # Publishes the package's server.json to the MCP Registry, which checks the
+  # package's `mcpName` on npm, so npm goes first. Uses OIDC too. npm trusts this
+  # whole file, so this job could also publish there: it runs only the registry's
+  # own tool, and only the file with this checksum.
+  registry:
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: package
 
-      - name: Install mcp-publisher
-        run: curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+      - name: Get mcp-publisher 1.8.41
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/tool.tar.gz" https://github.com/modelcontextprotocol/registry/releases/download/v1.8.41/mcp-publisher_linux_amd64.tar.gz
+          echo "19c312e8ca959461cdcd66dd64439a0cbfba0ba0ad546faf9ab2b69d66955821  $RUNNER_TEMP/tool.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/tool.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+
+      # A new version can take minutes to show up there
+      - name: Wait for the npm release
+        run: '"$RUNNER_TEMP/mcp-publisher" wait-for-npm --timeout 20m'
+
+      - name: Sign in to the MCP Registry
+        run: '"$RUNNER_TEMP/mcp-publisher" login github-oidc'
 
       - name: Publish to the MCP Registry
-        run: |
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+        run: '"$RUNNER_TEMP/mcp-publisher" publish --skip-existing'
 
   # ChatGPT / Codex plugin: publish the ready-built marketplace to the
   # `chatgpt-plugin` branch, so users can run

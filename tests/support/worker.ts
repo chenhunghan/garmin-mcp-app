@@ -101,17 +101,21 @@ export function goesTo(html: string): string {
 /** A page's form state: the sign-in id and the cookie binding it to "this browser". */
 export class Browser {
   cookies = new Map<string, string>();
+  /** The cookies browsers leave out when another site's link leads here */
+  private strict = new Set<string>();
   tx = "";
   html = "";
 
   constructor(private ip = "203.0.113.1") {}
 
-  async send(path: string, init: RequestInit = {}): Promise<Response> {
+  /** `from`: "elsewhere" when another site, such as the assistant's, leads here */
+  async send(path: string, init: RequestInit = {}, from?: "elsewhere"): Promise<Response> {
+    const cookies = [...this.cookies].filter(([k]) => !from || !this.strict.has(k));
     const res = await fetchWorker(path, {
       ...init,
       headers: {
         ...(init.headers as Record<string, string>),
-        Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+        Cookie: cookies.map(([k, v]) => `${k}=${v}`).join("; "),
         "CF-Connecting-IP": this.ip,
       },
     });
@@ -120,6 +124,7 @@ export class Browser {
       const [k, v] = kv!.split("=");
       if (v) this.cookies.set(k!, v);
       else this.cookies.delete(k!);
+      if (/SameSite=Strict/.test(c)) this.strict.add(k!);
     }
     if (res.headers.get("Content-Type")?.startsWith("text/html")) {
       this.html = await res.clone().text();
@@ -144,7 +149,8 @@ export function accountAsked(html: string): string {
 
 /**
  * A visit to connect an app, with the first question (did you set this up, or
- * were you invited?) answered; `as: null` stays on it.
+ * were you invited?) answered; `as: null` stays on it. While only the owner can
+ * connect it isn't asked: the first page is the one for their password.
  */
 export async function startAuthorize(
   clientId: string,
@@ -162,10 +168,11 @@ export async function startAuthorize(
     state: "state-1",
     resource: `${ORIGIN}/mcp`,
   });
-  const res = await browser.send(`/authorize?${params}`);
+  const res = await browser.send(`/authorize?${params}`, {}, "elsewhere");
   expect(res.status).toBe(200);
   const { as = "owner" } = opts;
-  if (as) await browser.post("/authorize", { as });
+  if (as === "member") expect(browser.html).toContain("Yes, I was invited");
+  if (as && browser.html.includes('name="as"')) await browser.post("/authorize", { as });
   return { browser, verifier, res };
 }
 

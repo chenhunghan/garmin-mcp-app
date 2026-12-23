@@ -59,8 +59,12 @@ export interface SignInTransaction {
   browser: string;
   /** Steps saved so far (updateSignIn) */
   rev?: number;
-  /** authorize starts at "who" (the owner or a member), signin at "garmin" */
-  stage: "who" | "passphrase" | "invite" | "garmin" | "mfa" | "switch";
+  /**
+   * authorize starts at "who" (the owner or a member), or at "only-owner" (the
+   * passphrase, on the page that asks for access) while nobody else can
+   * connect; signin at "garmin"
+   */
+  stage: "who" | "only-owner" | "passphrase" | "invite" | "garmin" | "mfa" | "switch";
   mfaState?: MfaState;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds */
   linkNonce?: string;
@@ -545,6 +549,16 @@ export class Vault {
     if (!invite) return false;
     await this.storage.delete(`invite:${invite.id}`);
     return true;
+  }
+
+  /** Nobody has joined and no invite is open: whoever connects is the owner. */
+  async onlyOwner(): Promise<boolean> {
+    // Both at once: someone joining in between would be in neither
+    const [members, invites] = await Promise.all([
+      this.storage.list({ prefix: "member:" }),
+      this.storage.list<{ exp: number }>({ prefix: "invite:" }),
+    ]);
+    return members.size === 0 && [...invites.values()].every((i) => i.exp <= this.now());
   }
 
   async listMembers(): Promise<Member[]> {

@@ -44,7 +44,7 @@ async function fresh(bindings?: Record<string, string>): Promise<void> {
   claude = await registerClient(CLAUDE);
 }
 
-/** Someone connects Claude, past "did you set this up, or were you invited?" */
+/** Someone connects Claude, past "did you set this up, or were you invited?" if it's asked */
 const visit = (as: "owner" | "member" | null, browser = new Browser(ip())) =>
   startAuthorize(claude, { as, redirect: CLAUDE, browser });
 
@@ -123,39 +123,57 @@ describe("first visit", () => {
   });
 });
 
-describe("connect, the owner", () => {
+/** Connects an app on this computer and one nobody knows: their first pages. */
+async function otherApps() {
+  const local = "http://127.0.0.1:8765/callback";
+  const code = await registerClient(local, 'Claude <b>"Code"');
+  const elsewhere = "https://app.example.com/back";
+  const other = await registerClient(elsewhere, "Claude");
+  return {
+    onComputer: await startAuthorize(code, { as: null, redirect: local }),
+    unknown: await startAuthorize(other, { as: null, redirect: elsewhere }),
+  };
+}
+
+describe("connect, only the owner", () => {
   const flow = "Connect";
   beforeAll(() => fresh());
 
   it("asks one thing at a time, and keeps the email after a wrong password", async () => {
     const { browser, res } = await visit(null);
-    expect(await seePage(res, flow, "1 Who")).toContain("Let Claude see your Garmin?");
+    // Who it is needs no question: the password is the answer
+    const first = await seePage(res, flow, "1 Own password");
+    expect(first).toContain("Let Claude see your Garmin?");
+    expect(first).toContain("Only if you just asked for this in Claude.");
+    expect(first).toContain("It can change your workouts too.");
+    expect(first).toContain('name="passphrase"');
+    expect(first).not.toContain('name="as"');
     const post = async (fields: Record<string, string>, step: string) =>
       seePage(await browser.post(at, fields), flow, step);
-    await post({ as: "owner" }, "2 Own password");
-    const wrong = await post({ passphrase: "my garmin password" }, "2 Wrong password");
+    const wrong = await post({ passphrase: "my garmin password" }, "1 Wrong password");
     expect(wrong).not.toContain("my garmin password");
-    await post({ passphrase: PASSPHRASE }, "3 Log in to Garmin");
+    expect(wrong).toContain("Let Claude see your Garmin?");
+    await post({ passphrase: PASSPHRASE }, "2 Log in to Garmin");
 
     const mistyped = await post(
       { email: "mfa@example.com", password: "wrong" },
-      "3 Wrong Garmin password",
+      "2 Wrong Garmin password",
     );
     expect(mistyped).toContain('value="mfa@example.com"');
     expect(mistyped).not.toContain('value="wrong"');
-    const busy = await post({ email: "busy@example.com", password: "x" }, "3 Garmin is busy");
+    const busy = await post({ email: "busy@example.com", password: "x" }, "2 Garmin is busy");
     expect(busy).toContain("wait a while");
-    const odd = await post({ email: "broken@example.com", password: "x" }, "3 Garmin's fault");
+    const odd = await post({ email: "broken@example.com", password: "x" }, "2 Garmin's fault");
     expect(odd).toContain("Something went wrong at Garmin");
-    await post({ email: "mfa@example.com", password: "x" }, "4 Code");
-    await post({ code: "000000" }, "4 Wrong code");
+    await post({ email: "mfa@example.com", password: "x" }, "3 Code");
+    await post({ code: "000000" }, "3 Wrong code");
   });
 
   it("ends with Done and goes back by itself", async () => {
     const { browser } = await visit("owner");
     await browser.post(at, { passphrase: PASSPHRASE });
     const res = await browser.post(at, { email: "owner@example.com", password: "x" });
-    const done = await seePage(res, flow, "5 Done");
+    const done = await seePage(res, flow, "4 Done");
     expect(goesTo(done)).toMatch(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=/);
     expect(done).toContain("Go back to Claude");
     // The form sent again after that, or another browser's
@@ -167,24 +185,32 @@ describe("connect, the owner", () => {
   it("says no without changing anything", async () => {
     const { browser } = await visit(null);
     await seePage(await browser.send("/no"), flow, "1 No");
-    expect((await browser.post(at, { as: "owner" })).status).toBe(200);
+    expect((await browser.post(at, { passphrase: PASSPHRASE })).status).toBe(200);
   });
 
   it("names an app by where access goes, not by what it says", async () => {
-    const local = "http://127.0.0.1:8765/callback";
-    const code = await registerClient(local, 'Claude <b>"Code"');
-    const onComputer = await startAuthorize(code, { as: null, redirect: local });
+    await fresh();
+    const { onComputer, unknown } = await otherApps();
     const seen = await seePage(onComputer.res, flow, "1 App on this computer");
     expect(seen).toContain("Let an app on this computer see your Garmin?");
     expect(seen).toContain("It calls itself Claude &lt;b&gt;&quot;Code&quot;.");
-
-    const elsewhere = "https://app.example.com/back";
-    const other = await registerClient(elsewhere, "Claude");
-    const unknown = await startAuthorize(other, { as: null, redirect: elsewhere });
     const page = await seePage(unknown.res, flow, "1 Unknown app");
     expect(page).toContain("Let app.example.com see your Garmin?");
+    expect(page).toContain("We don't know this app.");
     expect(page).not.toContain("Claude");
-    const next = await unknown.browser.post(at, { as: "owner" });
+    for (const [step, { browser }] of Object.entries({
+      "1 App on this computer": onComputer,
+      "1 Unknown app": unknown,
+    })) {
+      expect(browser.html).toContain("It can change your workouts too.");
+      expect(browser.html).toContain('name="passphrase"');
+      const title = /<h1>.*?<\/h1>/.exec(browser.html)![0];
+      const wrong = await browser.post(at, { passphrase: "nope" });
+      expect(await seePage(wrong, flow, `${step}, wrong password`)).toContain(title);
+    }
+    expect(unknown.browser.html).toContain("We don't know this app.");
+    // Past the page that says so, its address stays in sight
+    const next = await unknown.browser.post(at, { passphrase: PASSPHRASE });
     expect(await seePage(next, flow, "2 Unknown app")).toContain("For app.example.com");
   });
 
@@ -213,6 +239,87 @@ describe("connect, the owner", () => {
 
   it("answers a request that isn't valid", async () => {
     await seePage(await new Browser(ip()).send("/authorize?client_id=x"), flow, "Not valid");
+  });
+});
+
+describe("connect, when others can too", () => {
+  const flow = "Connect, with family";
+  const asksWho = (html: string) => html.includes("Yes, I was invited");
+
+  it("asks who it is while someone is invited or has joined, not before or after", async () => {
+    await fresh();
+    const first = async () => asksWho((await visit(null)).browser.html);
+    const owner = await ownerPage();
+    const cancel = () => {
+      const id = /name="id" value="([^"]+)"/.exec(owner.html)![1]!;
+      return ownerAction(owner, { action: "cancel-invite", id });
+    };
+    expect(await first()).toBe(false);
+    const code = await invite(owner);
+    expect(await first()).toBe(true);
+    const guest = new Browser(ip());
+    await guest.send(`/join?code=${code}`);
+    await cancel();
+    expect(await first()).toBe(false);
+    // It doesn't work any more, but whoever opened it isn't the owner
+    const { browser } = await visit(null, guest);
+    expect(asksWho(browser.html)).toBe(true);
+    await browser.post(at, { as: "member" });
+    expect(browser.html).toContain("That code doesn&#39;t work");
+    expect([...guest.cookies.keys()].filter((k) => k.includes("invite"))).toEqual([]);
+
+    await join("guest1@example.com", await invite(owner));
+    expect(await first()).toBe(true);
+    await ownerAction(owner, { action: "remove", id: await memberId(owner, "Guest One") });
+    expect(await first()).toBe(false);
+  });
+
+  it("asks one thing at a time", async () => {
+    await fresh();
+    await invite();
+    const { browser, res } = await visit(null);
+    const who = await seePage(res, flow, "1 Who");
+    expect(who).toContain("Let Claude see your Garmin?");
+    expect(who).not.toContain('name="passphrase"');
+    await seePage(await browser.post(at, { as: "owner" }), flow, "2 Own password");
+    const wrong = await browser.post(at, { passphrase: "nope" });
+    expect(await seePage(wrong, flow, "2 Wrong password")).toContain("Enter your own password");
+
+    const { onComputer, unknown } = await otherApps();
+    await seePage(onComputer.res, flow, "1 App on this computer");
+    expect(await seePage(unknown.res, flow, "1 Unknown app")).not.toContain("Claude");
+    const next = await unknown.browser.post(at, { as: "owner" });
+    expect(await seePage(next, flow, "2 Unknown app")).toContain("For app.example.com");
+  });
+
+  it("lets someone say they were invited after the page was opened", async () => {
+    await fresh();
+    const early = await visit(null);
+    const owner = await visit(null);
+    expect(asksWho(early.browser.html)).toBe(false);
+    await early.browser.send(`/join?code=${await invite()}`);
+    // The invitation leads to a new visit, which asks
+    expect(asksWho((await visit(null, new Browser(ip()))).browser.html)).toBe(true);
+    // In the page still open they can only type a password: a wrong one asks too
+    const tx = early.browser.tx;
+    const wrong = await early.browser.post(at, { passphrase: "my garmin password" });
+    const asked = await seePage(wrong, flow, "1 Who, after a wrong password");
+    expect(asksWho(asked)).toBe(true);
+    expect(asked).toContain("That password isn&#39;t right.");
+    expect(early.browser.tx).toBe(tx);
+    await early.browser.post(at, { as: "member" });
+    await early.browser.post(at, { email: "guest1@example.com", password: "x" });
+    goesTo(early.browser.html);
+    expect(early.browser.html).toContain("Done");
+    // They joined with their own Garmin; the owner has none yet
+    const settings = await ownerPage();
+    await settings.send("/owner");
+    expect(settings.html).toContain("Not connected");
+    expect(settings.html).toContain("You and 1 more");
+    // The owner's password still says it's the owner
+    await owner.browser.post(at, { passphrase: PASSPHRASE });
+    await owner.browser.post(at, { email: "owner@example.com", password: "x" });
+    goesTo(owner.browser.html);
   });
 });
 
@@ -252,7 +359,17 @@ describe("connect, limits", () => {
   const flow = "Limits";
   beforeAll(() => fresh());
 
+  it("too many wrong passwords, while only the owner can connect", async () => {
+    const first = (await otherApps()).unknown.browser;
+    let res!: Response;
+    for (let i = 0; i < 5; i++) res = await first.post(at, { passphrase: "nope" });
+    const locked = await seePage(res, flow, "Wrong passwords, only the owner");
+    expect(locked).toContain("Try again in 15 minutes.");
+    expect(locked).toContain("We don't know this app.");
+  });
+
   it("too many wrong passwords", async () => {
+    await invite();
     const { browser } = await visit("owner");
     let res!: Response;
     for (let i = 0; i < 5; i++) res = await browser.post(at, { passphrase: "nope" });

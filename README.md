@@ -90,7 +90,7 @@ Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your
 1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates can deploy automatically.
 2. Tick **Create private Git repository** (recommended). Leave the project name, KV namespace, and build/deploy commands exactly as prefilled.
 3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Make up a long password for this, not your Garmin one, then tap **Deploy**.
-4. Open your garmin-mcp-app's address when the deploy finishes (`https://garmin-mcp-app.<you>.workers.dev`). It asks which assistant you use and shows how to add it there, one step at a time. When you connect, choose *Yes, I set this up*, enter the password you made up and log in to Garmin.
+4. Open your garmin-mcp-app's address when the deploy finishes (`https://garmin-mcp-app.<you>.workers.dev`). It asks which assistant you use and shows how to add it there, one step at a time. When you connect, enter the password you made up and log in to Garmin. (Once you've invited someone, it asks who you are first: choose *Yes, I set this up*.)
 
 **Your household:** open **Settings** (linked from that page), choose **Family**, then **Invite someone**, and send them the invitation. It takes them through the same steps in their own assistant; when they connect, they choose *Yes, I was invited* and log in with their own Garmin account. If they're asked for a code, it's in the invitation. To connect another assistant later, they choose *I joined before* instead. You can remove someone anytime, which deletes their Garmin login and disconnects their assistants.
 

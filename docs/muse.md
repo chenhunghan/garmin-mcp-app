@@ -38,11 +38,12 @@ as HTTP 403 on the first tool call even with a valid credential.
 The Worker's page asks one thing at a time:
 
 1. "Let Muse see your Garmin?" The person who deployed the Worker
-   chooses *Yes, I set this up*. Someone they invited chooses *Yes, I
-   was invited*.
-2. The one who deployed it: "Enter your own password". That's the
-   password they made up as `OWNER_PASSPHRASE` when deploying, not their
-   Garmin password.
+   enters their own password. That's the one they made up as
+   `OWNER_PASSPHRASE` when deploying, not their Garmin password.
+2. Only once they've invited someone, the first page asks who it is
+   instead. The one who deployed it chooses *Yes, I set this up* and
+   enters the password next. Someone they invited chooses *Yes, I was
+   invited*.
 3. "Log in to Garmin", with their own Garmin account, and the code
    Garmin sends if they use two-step login. The one who deployed it
    skips this if the Worker already has their Garmin login.

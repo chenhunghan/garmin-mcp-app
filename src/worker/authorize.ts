@@ -1,8 +1,9 @@
 /**
  * The sign-in pages, one question each. `/authorize` connects an MCP client
  * (Claude, ChatGPT): it says who gets access and asks whether this is the owner
- * or someone they invited. The owner enters their own password, then signs in to
- * Garmin (skipped when their vault already has tokens). A household member signs
+ * or someone they invited. The owner enters their own password (on that first
+ * page already, while nobody else can connect), then signs in to Garmin
+ * (skipped when their vault already has tokens). A household member signs
  * in to Garmin, with an invite code the first time (taken from the cookie of the
  * invitation they opened, if it was in this browser): their Garmin account says
  * who they are.
@@ -57,6 +58,8 @@ import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js"
 const COOKIE = "__Host-rc-";
 /** The code of the invitation opened in this browser (join.ts), for a day. */
 const INVITE_COOKIE = "__Host-rc-invite";
+/** Says there is one, without the code: browsers send this one along from the assistant's site too. */
+const INVITED_COOKIE = "__Host-rc-invited";
 
 /** Sign-ins one IP may start per 10 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
@@ -93,7 +96,10 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
     }
     return stopPage("That didn't work", "Go back to your assistant and connect again.", 400);
   }
-  const consent = await env.OAUTH_PROVIDER.describeConsent(authRequest);
+  const [consent, alone] = await Promise.all([
+    env.OAUTH_PROVIDER.describeConsent(authRequest),
+    onlyOwner(request, env),
+  ]);
   return startSignIn(request, env, {
     kind: "authorize",
     authRequest,
@@ -104,8 +110,13 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
           { local: true, name: shortName(consent.clientName) }
         : { app: KNOWN_REDIRECTS.get(authRequest.redirectUri) }),
     },
-    stage: "who",
+    stage: alone ? "only-owner" : "who",
   });
+}
+
+/** Whether nobody but the owner can be connecting: then who it is isn't asked. */
+async function onlyOwner(request: Request, env: Env): Promise<boolean> {
+  return !cookie(request, INVITED_COOKIE) && vaultOf(env).onlyOwner();
 }
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
@@ -210,20 +221,30 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     }
     if (!(await vault.updateSignIn(id, tx))) return show();
     const res = render(id, tx, { error: inviteError(check.retryAfterMs) });
-    if (!check.retryAfterMs) res.headers.append("Set-Cookie", inviteCookie(""));
+    if (!check.retryAfterMs) {
+      for (const [k, v] of inviteCookies("")) res.headers.append(k, v);
+    }
     return res;
   }
 
   if (tx.stage === "who") return render(id, tx);
 
-  if (tx.stage === "passphrase") {
+  if (tx.stage === "passphrase" || tx.stage === "only-owner") {
     // An earlier step's form sent again isn't a wrong password
     if (!form.has("passphrase")) return render(id, tx);
     const check = await vault.checkPassphrase(
       String(form.get("passphrase") ?? ""),
       await clientKey(request),
     );
-    if (!check.ok) return render(id, tx, ownPasswordError(check.retryAfterMs));
+    if (!check.ok) {
+      const shown = ownPasswordError(check.retryAfterMs);
+      if (tx.stage === "passphrase" || (await onlyOwner(request, env))) {
+        return render(id, tx, shown);
+      }
+      // Someone was invited while this page was open: it may be them
+      tx.stage = "who";
+      return show(shown);
+    }
     tx.role = "owner";
     // Already signed in to Garmin (e.g. connecting a second app): done
     if (await vault.loadTokens()) return finish(env, "owner", id, tx);
@@ -445,7 +466,7 @@ async function finish(
     `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
   );
   if (tx.kind === "authorize") {
-    if (tx.invite) headers.append("Set-Cookie", inviteCookie(""));
+    if (tx.invite) for (const [k, v] of inviteCookies("")) headers.append(k, v);
     const request = tx.authRequest!;
     // Grants belong to the person (removing a member revokes theirs); each
     // app (Claude, ChatGPT) gets its own. Grants from before households have
@@ -480,7 +501,8 @@ function render(id: string, tx: SignInTransaction, shown: Shown = {}): Response 
   const form = formTo(tx.kind === "authorize" ? "/authorize" : "/signin", { tx: id });
   const { client } = tx;
   // An app we don't know gets access too: its address stays in sight
-  const stranger = client && !client.app && !client.local && tx.stage !== "who";
+  const inTitle = tx.stage === "who" || tx.stage === "only-owner";
+  const stranger = client && !client.app && !client.local && !inTitle;
   return stepPage(
     STEPS[tx.stage](tx, form, shown),
     shown,
@@ -492,25 +514,41 @@ type ShowStep = (tx: SignInTransaction, form: Form, shown: Shown) => Step;
 
 const NO = `<a class="quiet" href="/no">No</a>`;
 
+/** The page that asks for access: which app it's for, and when to say no. */
+function accessStep({ client }: SignInTransaction, more: string, rest: string): Step {
+  const { app, local, name = "", host } = client!;
+  const care = app
+    ? `<p>Only if you just asked for this in ${app}. ${more}</p>`
+    : local
+      ? `<p>It calls itself ${escapeHtml(name)}. Only if you just asked for this. ${more}</p>`
+      : `<p class="warn">We don't know this app. Go on only if you're setting it up yourself.</p>${more && `<p>${more}</p>`}`;
+  return {
+    title: `Let ${app ?? (local ? "an app on this computer" : host)} see your Garmin?`,
+    body: care + rest,
+  };
+}
+
+/** Its tools create, change and delete workouts */
+const MORE = "It can change your workouts too.";
+
 const STEPS: Record<SignInTransaction["stage"], ShowStep> = {
-  who: (tx, form) => {
-    const { app, local, name = "", host } = tx.client!;
-    // Its tools create, change and delete workouts
-    const more = "It can change your workouts too.";
-    const care = app
-      ? `<p>Only if you just asked for this in ${app}. ${more}</p>`
-      : local
-        ? `<p>It calls itself ${escapeHtml(name)}. Only if you asked for this just now. ${more}</p>`
-        : `<p class="warn">We don't know this app. Go on only if you're setting it up yourself.</p><p>${more}</p>`;
-    return {
-      title: `Let ${app ?? (local ? "an app on this computer" : host)} see your Garmin?`,
-      body: `${care}${form(
+  who: (tx, form) =>
+    accessStep(
+      tx,
+      MORE,
+      form(
         pick("Yes, I set this up", undefined, { name: "as", value: "owner" }) +
           pick("Yes, I was invited", undefined, { name: "as", value: "member" }),
         `<div class="end">${NO}</div>`,
-      )}`,
-    };
-  },
+      ),
+    ),
+  // After an error, only what helps with it: they've read the rest
+  "only-owner": (tx, form, { error, wrong }) =>
+    accessStep(
+      tx,
+      error ? "" : MORE,
+      `${error && !wrong ? "" : OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
+    ),
   passphrase: (_tx, form, { wrong }) => ({
     title: "Enter your own password",
     body: `${OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
@@ -604,9 +642,13 @@ function tooManyPage(retryAfterMs: number): Response {
   );
 }
 
-/** Keeps the code of an invitation in the browser that opened it; "" forgets it. */
-export function inviteCookie(code: string): string {
-  return `${INVITE_COOKIE}=${code}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${code ? 86_400 : 0}`;
+/** Headers that keep the code of an invitation in the browser that opened it; "" forgets it. */
+export function inviteCookies(code: string): [string, string][] {
+  const rest = `Path=/; Secure; HttpOnly; Max-Age=${code ? 86_400 : 0}`;
+  return [
+    ["Set-Cookie", `${INVITE_COOKIE}=${code}; ${rest}; SameSite=Strict`],
+    ["Set-Cookie", `${INVITED_COOKIE}=${code && 1}; ${rest}; SameSite=Lax`],
+  ];
 }
 
 /**

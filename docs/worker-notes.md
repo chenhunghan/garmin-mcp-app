@@ -15,7 +15,7 @@ the stdio bundle contains nothing from `src/worker/`.
 | `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/garmin-mcp-app`, in-memory login key, sign-in page on 127.0.0.1 (`src/signin-page.ts`). |
 | `src/worker/index.ts` | `OAuthProvider` (per request origin) → `/mcp` (`createMcpHandler`, stateless, for the token's person), `/authorize`, `/signin`, `/owner`, `/join`, `/`. |
 | `src/worker/vault.ts`, `vault-do.ts` | SQLite Durable Objects of one class, sealed with AES-GCM: `owner` (the owner's Garmin data, plus what the server shares: sign-ins, links, invites, members, sessions, rate limits), `member:<id>` (a member's Garmin data), `keyring` (the generated key). Plain class + thin DO wrapper, so it's unit-tested in Node. |
-| `src/worker/authorize.ts` | Who (owner or invited)? Owner: password → Garmin → MFA. Member: invite code (first time, from a cookie when the invitation was opened in this browser) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
+| `src/worker/authorize.ts` | Who (owner or invited)? Not asked while only the owner can connect. Owner: password → Garmin → MFA. Member: invite code (first time, from a cookie when the invitation was opened in this browser) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
 | `src/html.ts`, `src/signin-forms.ts` | The pages' design and parts, one question per page, and the Garmin steps with their words and limits. The stdio build's own sign-in page uses them too. |
 | `src/worker/signin.ts` | Signs in with in-memory tokens and reads the Garmin `profileId`; `keep()` saves to a vault only if that vault is unclaimed or the same account. |
 | `src/worker/owner.ts`, `join.ts`, `landing.ts` | Settings (password, 30-min session, CSRF token: household, invites, removal, update check), invitation page, steps to add it to an assistant. |
@@ -49,6 +49,13 @@ the stdio bundle contains nothing from `src/worker/`.
   used or wrong. Opening the invitation, or a link preview, never uses it up. A step's
   form sent again (a double click, an old page) isn't taken for a wrong password or
   for "I joined before".
+- **Not asked while there's one answer:** with no member and no open invitation
+  (`onlyOwner`), the page that asks for access takes the owner's password itself. A
+  browser that opened an invitation is always asked, also when that was cancelled since:
+  the Strict cookie stays behind when the assistant's site leads here, so a second one
+  without the code comes along (`__Host-rc-invited`, Lax). When someone is invited while
+  the password page is open, a wrong password there leads to the question. So a stranger
+  with a connect link can tell whether anyone else is on the server or invited, but not who.
 - **Password managers:** Garmin's login and the owner's password are two logins on one
   site, and every Worker of the account counts as the same site (`workers.dev` is a
   public suffix). So the owner's password carries a user name nobody types, "My Garmin

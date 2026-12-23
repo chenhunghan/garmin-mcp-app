@@ -27,7 +27,7 @@ export const SIGN_IN_LIMITS = {
 export interface Shown {
   /** What went wrong, and what to do */
   error?: string;
-  /** The error is about what was typed */
+  /** The error is about what was typed: worth another try */
   wrong?: boolean;
   /** What was typed, to correct: never a password */
   typed?: string;

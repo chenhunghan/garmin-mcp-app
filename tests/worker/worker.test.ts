@@ -67,8 +67,6 @@ describe("self-hosted Worker", () => {
     expect(browser.html).not.toContain("Test Client");
     // Not a chat app's own callback: the page says so
     expect(browser.html).toContain("We don't know this app");
-    await browser.post("/authorize", { as: "owner" });
-    expect(browser.html).toContain("For client.example");
     const res = await browser.post("/authorize", { passphrase: "nope" });
     expect(res.status).toBe(400);
     expect(browser.html).toContain("password isn&#39;t right");
@@ -456,7 +454,8 @@ describe("self-hosted Worker", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     });
     expect(res.status).toBe(401);
-    // Joining again needs a new invite
+    // Joining again needs a new invite, not just one that's open for someone
+    await ownerAction(owner, { action: "invite" });
     expect((await memberConnect("member@example.com")).res.status).toBe(403);
     expect(await stepsOf(accessToken)).toBe(9000);
   });
@@ -607,7 +606,12 @@ describe("self-hosted Worker", () => {
 });
 
 describe("sign-in limits", () => {
-  beforeAll(() => freshWorker(), 60_000);
+  /** A fresh server where someone was invited: people who aren't the owner can try too. */
+  async function openServer(): Promise<void> {
+    await freshWorker();
+    await ownerAction(await ownerPage(), { action: "invite" });
+  }
+  beforeAll(openServer, 60_000);
 
   const logins = () => garminCalls.filter((c) => c === "POST sso.garmin.com/sso/signin").length;
   /** How many Garmin logins `run` made. */
@@ -618,7 +622,7 @@ describe("sign-in limits", () => {
   }
   const guess = (tab: Browser, path: string) =>
     tab.post(path, { email: "victim@example.com", password: "wrong" });
-  /** A sign-in at the Garmin step without a password or an invite, as anyone can open. */
+  /** A sign-in at the Garmin step without a password or an invite, as anyone can open there. */
   async function stranger(client: string, ip: string): Promise<Browser> {
     const { browser } = await startAuthorize(client, { ip, as: "member" });
     await browser.post("/authorize", { invite: "" });
@@ -757,7 +761,7 @@ describe("sign-in limits", () => {
   });
 
   it("stops strangers' Garmin logins from many addresses, but not the owner's", async () => {
-    await freshWorker();
+    await openServer();
     const id = await registerClient();
     const made = await loginsDuring(async () => {
       for (let i = 0; i < 6; i++) {

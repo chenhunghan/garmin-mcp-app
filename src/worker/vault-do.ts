@@ -62,6 +62,9 @@ export class GarminVault extends DurableObject<Env> {
   joinWithInvite(code: string, garminId: string, name?: string) {
     return this.vault.joinWithInvite(code, garminId, name);
   }
+  onlyOwner() {
+    return this.vault.onlyOwner();
+  }
   listMembers() {
     return this.vault.listMembers();
   }

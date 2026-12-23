@@ -117,7 +117,7 @@ export function whose(name: string): string {
  * The owner's own password, and the line that tells it apart from Garmin's,
  * which people type here otherwise. The same words wherever it's asked.
  */
-export const OWN_PASSWORD_HINT = "<p>The password you made up for this, not Garmin's.</p>";
+export const OWN_PASSWORD_HINT = "<p>The password you made up, not Garmin's.</p>";
 
 export function ownPasswordField(wrong = false): string {
   return (

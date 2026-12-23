@@ -5,7 +5,7 @@
  * browser keeps the code in a cookie, so nobody types it when they connect
  * from this browser.
  */
-import { clientKey, inviteCookies, shortName } from "./authorize.js";
+import { clientKey, inviteCookie, shortName } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
 import { ask, page } from "../html.js";
 import { waitTitle } from "../signin-forms.js";
@@ -43,6 +43,6 @@ export async function joinPage(request: Request, env: Env): Promise<Response> {
       "How do I leave?",
       "Remove it in your assistant, and ask the person who invited you to remove you. That deletes your login from their server.",
     )}</div>`,
-    headers: inviteCookies(invite.code),
+    headers: { "Set-Cookie": inviteCookie(invite.code) },
   });
 }

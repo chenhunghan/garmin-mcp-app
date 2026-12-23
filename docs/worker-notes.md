@@ -50,12 +50,11 @@ the stdio bundle contains nothing from `src/worker/`.
   form sent again (a double click, an old page) isn't taken for a wrong password or
   for "I joined before".
 - **Not asked while there's one answer:** with no member and no open invitation
-  (`onlyOwner`), the page that asks for access takes the owner's password itself. A
-  browser that opened an invitation is always asked, also when that was cancelled since:
-  the Strict cookie stays behind when the assistant's site leads here, so a second one
-  without the code comes along (`__Host-rc-invited`, Lax). When someone is invited while
-  the password page is open, a wrong password there leads to the question. So a stranger
-  with a connect link can tell whether anyone else is on the server or invited, but not who.
+  (`onlyOwner`), the page that asks for access takes the owner's password itself. When
+  someone is invited while that page is open, or an invitation this browser opened was
+  cancelled since, a wrong password there leads to the question. (The Strict cookie comes
+  along with the form, not when the assistant's site leads here.) So a stranger with a
+  connect link can tell whether anyone else is on the server or invited, but not who.
 - **Password managers:** Garmin's login and the owner's password are two logins on one
   site, and every Worker of the account counts as the same site (`workers.dev` is a
   public suffix). So the owner's password carries a user name nobody types, "My Garmin

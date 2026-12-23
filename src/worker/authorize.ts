@@ -58,8 +58,6 @@ import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js"
 const COOKIE = "__Host-rc-";
 /** The code of the invitation opened in this browser (join.ts), for a day. */
 const INVITE_COOKIE = "__Host-rc-invite";
-/** Says there is one, without the code: browsers send this one along from the assistant's site too. */
-const INVITED_COOKIE = "__Host-rc-invited";
 
 /** Sign-ins one IP may start per 10 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
@@ -114,9 +112,13 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
   });
 }
 
-/** Whether nobody but the owner can be connecting: then who it is isn't asked. */
+/**
+ * Whether nobody but the owner can be connecting: then who it is isn't asked.
+ * Browsers leave the invitation's cookie out when the assistant's site leads
+ * here, but send it with a form: a wrong password shows who opened one.
+ */
 async function onlyOwner(request: Request, env: Env): Promise<boolean> {
-  return !cookie(request, INVITED_COOKIE) && vaultOf(env).onlyOwner();
+  return !cookie(request, INVITE_COOKIE) && vaultOf(env).onlyOwner();
 }
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
@@ -221,9 +223,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     }
     if (!(await vault.updateSignIn(id, tx))) return show();
     const res = render(id, tx, { error: inviteError(check.retryAfterMs) });
-    if (!check.retryAfterMs) {
-      for (const [k, v] of inviteCookies("")) res.headers.append(k, v);
-    }
+    if (!check.retryAfterMs) res.headers.append("Set-Cookie", inviteCookie(""));
     return res;
   }
 
@@ -241,7 +241,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       if (tx.stage === "passphrase" || (await onlyOwner(request, env))) {
         return render(id, tx, shown);
       }
-      // Someone was invited while this page was open: it may be them
+      // Someone has an invitation, perhaps since this page was opened: it may be them
       tx.stage = "who";
       return show(shown);
     }
@@ -466,7 +466,7 @@ async function finish(
     `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
   );
   if (tx.kind === "authorize") {
-    if (tx.invite) for (const [k, v] of inviteCookies("")) headers.append(k, v);
+    if (tx.invite) headers.append("Set-Cookie", inviteCookie(""));
     const request = tx.authRequest!;
     // Grants belong to the person (removing a member revokes theirs); each
     // app (Claude, ChatGPT) gets its own. Grants from before households have
@@ -642,13 +642,9 @@ function tooManyPage(retryAfterMs: number): Response {
   );
 }
 
-/** Headers that keep the code of an invitation in the browser that opened it; "" forgets it. */
-export function inviteCookies(code: string): [string, string][] {
-  const rest = `Path=/; Secure; HttpOnly; Max-Age=${code ? 86_400 : 0}`;
-  return [
-    ["Set-Cookie", `${INVITE_COOKIE}=${code}; ${rest}; SameSite=Strict`],
-    ["Set-Cookie", `${INVITED_COOKIE}=${code && 1}; ${rest}; SameSite=Lax`],
-  ];
+/** Keeps the code of an invitation in the browser that opened it; "" forgets it. */
+export function inviteCookie(code: string): string {
+  return `${INVITE_COOKIE}=${code}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${code ? 86_400 : 0}`;
 }
 
 /**

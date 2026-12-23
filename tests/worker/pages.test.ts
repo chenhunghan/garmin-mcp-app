@@ -261,8 +261,10 @@ describe("connect, when others can too", () => {
     await guest.send(`/join?code=${code}`);
     await cancel();
     expect(await first()).toBe(false);
-    // It doesn't work any more, but whoever opened it isn't the owner
+    // It doesn't work any more; whoever opened it may still say they were invited
     const { browser } = await visit(null, guest);
+    expect(asksWho(browser.html)).toBe(false);
+    await browser.post(at, { passphrase: "my garmin password" });
     expect(asksWho(browser.html)).toBe(true);
     await browser.post(at, { as: "member" });
     expect(browser.html).toContain("That code doesn&#39;t work");

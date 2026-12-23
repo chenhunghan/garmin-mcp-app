@@ -207,6 +207,32 @@ describe("the same answers when something is wrong", () => {
   });
 });
 
+describe("the same answers when the token has to be renewed first", () => {
+  beforeAll(async () => {
+    garminHere.tokenSeconds = garminThere.tokenSeconds = 30;
+    for (const client of [here, there]) {
+      await signInWithForm(client, RUNNER.email, RUNNER.password);
+    }
+  });
+  afterAll(() => {
+    garminHere.tokenSeconds = garminThere.tokenSeconds = 3600;
+  });
+
+  it.each([503, 429])("and Garmin answers %i", async (status) => {
+    garminHere.outage = garminThere.outage = status;
+    const local = await expectSame(everyTool);
+    garminHere.outage = garminThere.outage = undefined;
+    for (const [name, answer] of Object.entries(local)) {
+      expect(answer, name).not.toMatch(/not.?(signed|authenticated)|<link>/i);
+    }
+    expect(local["get-devices"]).toContain("You're still signed in: try again in a few minutes.");
+    expect(local["garmin-check-auth"]).toContain('\\"authenticated\\":true');
+    // Nobody signed in again
+    const { "get-devices": later } = await expectSame({ "get-devices": {} });
+    expect(later).not.toContain("isError");
+  });
+});
+
 describe("the same sign-in", () => {
   const bothForms = async (email: string, password: string) => {
     const [local, worker] = await Promise.all(

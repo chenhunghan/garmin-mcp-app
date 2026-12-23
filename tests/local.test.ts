@@ -142,3 +142,48 @@ describe("the app's form", () => {
     expect(text).toContain("The sign-in expired, please start again");
   });
 });
+
+describe("the saved token has to be renewed, and Garmin can't do it right now", () => {
+  const saved = new FileTokenStorage(dir);
+  beforeEach(async () => {
+    const { oauth1, oauth2 } = (await fakeTokenStorage().load())!;
+    await saved.save(oauth1, { ...oauth2!, expires_at: 1 });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  afterAll(() => saved.clear());
+  const garminAnswers = (status: number) =>
+    vi.stubGlobal("fetch", async () => new Response("", { status }));
+  const offline = () =>
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND") });
+    });
+
+  it.each([
+    ["offline", offline, "failed: getaddrinfo ENOTFOUND"],
+    ["rate limited", () => garminAnswers(429), "Rate limit exceeded"],
+    ["an error at Garmin", () => garminAnswers(503), "API error: 503"],
+  ])("%s: says so, and asks for no sign-in", async (_, happens, reason) => {
+    happens();
+    // One tool of each kind: with a view, data only, workouts
+    for (const [name, args] of [
+      ["get-steps", { date: "2026-10-01" }],
+      ["get-devices", {}],
+      ["list-workouts", {}],
+    ] as const) {
+      const { text, isError } = await call(name, args);
+      expect(isError).toBe(true);
+      expect(text).toContain(reason);
+      expect(text).toContain("You're still signed in: try again in a few minutes.");
+      expect(text).not.toMatch(/not.?(signed|authenticated)|signin/i);
+    }
+    // The app shows its form only for `authenticated: false`
+    const check = JSON.parse((await call("garmin-check-auth")).text);
+    expect(check).toEqual({ authenticated: true, error: expect.stringContaining(reason) });
+  });
+
+  it.each([400, 401, 403])("Garmin refuses it (%i): asks for a new sign-in", async (status) => {
+    garminAnswers(status);
+    expect((await call("get-devices")).text).toContain("Not signed in to Garmin Connect.");
+    expect(JSON.parse((await call("garmin-check-auth")).text)).toEqual({ authenticated: false });
+  });
+});

@@ -375,7 +375,7 @@ export class Vault {
         // Signed out or in again meanwhile: that wins over this refresh
         return (await this.saveTokensIfCurrent(fresh, generation)) ? fresh : this.loadTokens();
       } catch {
-        // The request's own client retries, and asks for a sign-in if that fails too;
+        // The request's own client retries, and its tool says why if that fails too;
         // after a sign-out or another sign-in meanwhile, only what's stored now counts
         return generation === this.tokenGeneration ? tokens : this.loadTokens();
       }

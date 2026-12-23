@@ -24,8 +24,10 @@ export class FakeGarmin {
   logins: { email: string; password: string }[] = [];
   /** Accounts Garmin signed out: their tokens and their OAuth1 sign-ins don't work */
   revoked = new Set<string>();
-  /** The status every request for data gets instead of its answer */
+  /** The status every request for data or a new token gets instead of its answer */
   outage?: number;
+  /** How long a new token lasts, in seconds; one that ends within a minute is renewed first */
+  tokenSeconds = 3600;
 
   answer = async (request: Request): Promise<Response> => {
     const { status, headers, body } = await this.respond(request);
@@ -45,12 +47,13 @@ export class FakeGarmin {
     if (url.pathname === "/oauth-service/oauth/exchange/user/2.0") {
       const token = /oauth_token="([^"]+)"/.exec(auth)?.[1] ?? "";
       const email = decodeURIComponent(token).replace(/^tok-/, "");
+      if (this.outage) return new Response("", { status: this.outage });
       if (this.revoked.has(email)) return new Response("", { status: 401 });
       return Response.json({
         access_token: `acc-${email}`,
         token_type: "Bearer",
         refresh_token: "refresh",
-        expires_in: 3600,
+        expires_in: this.tokenSeconds,
         refresh_token_expires_in: 7200,
       });
     }

@@ -3,6 +3,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { GarminStorageError } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
+import { tryLater } from "./data.js";
 
 export function registerAuthTools(server: McpServer, resourceUri: string, deps: ServerDeps) {
   const getClient = () => deps.getClient();
@@ -16,20 +17,18 @@ export function registerAuthTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async () => {
-      const client = getClient();
+      const answer = (state: { authenticated: boolean; error?: string }) => ({
+        content: [{ type: "text" as const, text: JSON.stringify(state) }],
+      });
       try {
-        await client.resume();
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ authenticated: true }) }],
-        };
+        await getClient().resume();
+        return answer({ authenticated: true });
       } catch (err) {
+        const later = tryLater(err);
+        if (later) return answer({ authenticated: true, error: later.message });
         // The app shows its form for both; signing in there replaces a damaged file
         const error = err instanceof GarminStorageError ? { error: err.message } : {};
-        return {
-          content: [
-            { type: "text" as const, text: JSON.stringify({ authenticated: false, ...error }) },
-          ],
-        };
+        return answer({ authenticated: false, ...error });
       }
     },
   );

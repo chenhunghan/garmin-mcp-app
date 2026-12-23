@@ -2,8 +2,10 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import {
+  GarminApiError,
   GarminAuthError,
-  GarminStorageError,
+  GarminNetworkError,
+  GarminRateLimitError,
   GarminTokenExpiredError,
   computeKmSplits,
   type GarminClient,
@@ -31,6 +33,27 @@ type ToolResult = {
   isError?: boolean;
 };
 
+/** Someone has to sign in: nobody is, or Garmin refused the saved sign-in. */
+const needsSignIn = (err: unknown) =>
+  err instanceof GarminAuthError || err instanceof GarminTokenExpiredError;
+
+/**
+ * Why the saved sign-in can't be used right now, when that passes by itself:
+ * offline, rate limited or an error at Garmin while renewing the token.
+ */
+export function tryLater(err: unknown): Error | null {
+  if (
+    err instanceof GarminNetworkError ||
+    err instanceof GarminRateLimitError ||
+    err instanceof GarminApiError
+  ) {
+    return new Error(
+      `Garmin isn't answering right now (${err.message.trim()}). You're still signed in: try again in a few minutes.`,
+    );
+  }
+  return null;
+}
+
 /**
  * Runs a Garmin call signed in with the saved tokens, or throws
  * SignInRequiredError when someone has to sign in, at the start or because
@@ -45,17 +68,13 @@ export async function signedIn<T>(
   try {
     await client.resume();
   } catch (err) {
-    // Saved but unreadable: the tool says so instead of asking for a sign-in
-    if (err instanceof GarminStorageError) throw err;
-    throw await deps.auth.signInRequired();
+    // Nothing was asked of Garmin yet, so trying again is safe, also for a write
+    throw needsSignIn(err) ? await deps.auth.signInRequired() : (tryLater(err) ?? err);
   }
   try {
     return await fn(client);
   } catch (err) {
-    if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
-      throw await deps.auth.signInRequired();
-    }
-    throw err;
+    throw needsSignIn(err) ? await deps.auth.signInRequired() : err;
   }
 }
 

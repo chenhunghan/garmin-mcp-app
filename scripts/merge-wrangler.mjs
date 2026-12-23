@@ -20,9 +20,8 @@ import { pathToFileURL } from "node:url";
 const RESOURCE_KEYS = ["id", "preview_id", "database_id", "database_name", "bucket_name", "preview_bucket_name"];
 
 /**
- * Walks JSONC text and returns the location of every value: its path, the
- * [start, end) span, and for objects the offset of their closing brace.
- * Throws on anything that isn't JSONC.
+ * Walks JSONC text and returns the location of every value: its path and
+ * [start, end) span. Throws on anything that isn't JSONC.
  */
 export function scan(text) {
   const values = [];
@@ -70,7 +69,7 @@ export function scan(text) {
           skip();
         } else if (text[i] !== "}") fail("expected ',' or '}'");
       }
-      entry.close = i++;
+      i++;
     } else if (text[i] === "[") {
       i++;
       skip();
@@ -147,10 +146,9 @@ export function carryOver(release, yours) {
     const literal = JSON.stringify(item.value);
     if (existing) edits.push({ start: existing.start, end: existing.end, text: literal });
     else {
-      // A binding entry always has "binding", so this goes after its last pair:
-      // { "binding": "X", "id": "…" }
-      const parent = at(path.slice(0, -1));
-      const insertAt = parent.start + release.slice(parent.start, parent.close).trimEnd().length;
+      // A binding entry always has "binding", so this goes right after its last
+      // value, before any trailing comma or comment: { "binding": "X", "id": "…" }
+      const insertAt = values.findLast((v) => v.path.length === path.length && v.path.slice(0, -1).every((p, k) => p === path[k])).end;
       edits.push({ start: insertAt, end: insertAt, text: `, ${JSON.stringify(path.at(-1))}: ${literal}` });
     }
   }

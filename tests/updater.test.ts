@@ -239,6 +239,17 @@ describe("mergeWrangler", () => {
     expect(parse(text)).toMatchObject({ name: "garmin-mcp-app-family", kv_namespaces: [{ binding: "OTHER_KV" }] });
     expect(text).not.toContain(KV_ID);
   });
+
+  it.each([
+    ["a trailing comma", '[{ "binding": "OAUTH_KV", }]'],
+    ["a line comment at the end", '[{\n    "binding": "OAUTH_KV" // clients, grants\n  }]'],
+    ["a trailing comma and comments", '[{\n    "binding": "OAUTH_KV", // clients\n    /* grants */\n  }]'],
+  ])("writes the id into a release's binding that ends with %s", (_, entry) => {
+    const next = released.replace('[{ "binding": "OAUTH_KV" }]', entry);
+    const { text, how } = mergeWrangler(deployed(released), null, next);
+    expect(how).toBe("release");
+    expect(parse(text)).toEqual({ ...parse(next), name: "garmin-mcp-app-family", kv_namespaces: [{ binding: "OAUTH_KV", id: KV_ID }] });
+  });
 });
 
 describe("the project's wrangler.jsonc", () => {

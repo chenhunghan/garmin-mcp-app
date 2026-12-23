@@ -1,9 +1,16 @@
 import type { OAuth1Token, OAuth2Token } from "./types.ts";
 
+export interface SavedTokens {
+  oauth1: OAuth1Token;
+  /** Null when only this one is missing: the OAuth1 token gets a new one */
+  oauth2: OAuth2Token | null;
+}
+
 /** Interface for token storage — implement for custom backends (DB, Redis, etc.) */
 export interface TokenStorage {
   save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void>;
-  load(): Promise<{ oauth1: OAuth1Token; oauth2: OAuth2Token } | null>;
+  /** Null when signed out; GarminStorageError when that can't be told. */
+  load(): Promise<SavedTokens | null>;
   clear(): Promise<void>;
 }
 

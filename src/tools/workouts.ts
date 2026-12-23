@@ -8,7 +8,7 @@ import {
   type WorkoutSpec,
 } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
-import { notAuthenticated, signInRequired } from "./data.js";
+import { notAuthenticated, resumed, signInRequired } from "./data.js";
 import { rendersViews } from "./view.js";
 
 type ToolResult = {
@@ -31,27 +31,22 @@ async function workoutResult(
   // Decide routing now, synchronously within the request's identity scope;
   // after the awaits below another call may have replaced/cleared it.
   const showView = rendersViews(server);
-  const client = deps.getClient();
-  if (!client.isAuthenticated) {
-    try {
-      await client.resume();
-    } catch {
-      const remote = await signInRequired(deps);
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: remote
-              ? notAuthenticated(remote)
-              : JSON.stringify({
-                  code: "not_authenticated",
-                  message: "Not authenticated with Garmin Connect",
-                }),
-          },
-        ],
-      };
-    }
+  if (!(await resumed(deps.getClient()))) {
+    const remote = await signInRequired(deps);
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: remote
+            ? notAuthenticated(remote)
+            : JSON.stringify({
+                code: "not_authenticated",
+                message: "Not authenticated with Garmin Connect",
+              }),
+        },
+      ],
+    };
   }
   try {
     const data = await fn();

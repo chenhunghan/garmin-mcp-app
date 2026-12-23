@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
+import { GarminStorageError } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 
 export function registerAuthTools(server: McpServer, resourceUri: string, deps: ServerDeps) {
@@ -21,9 +22,13 @@ export function registerAuthTools(server: McpServer, resourceUri: string, deps: 
         return {
           content: [{ type: "text" as const, text: JSON.stringify({ authenticated: true }) }],
         };
-      } catch {
+      } catch (err) {
+        // The app shows its form for both; signing in there replaces a damaged file
+        const error = err instanceof GarminStorageError ? { error: err.message } : {};
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ authenticated: false }) }],
+          content: [
+            { type: "text" as const, text: JSON.stringify({ authenticated: false, ...error }) },
+          ],
         };
       }
     },

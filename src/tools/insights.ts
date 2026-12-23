@@ -7,7 +7,7 @@ import {
   type GarminClient,
 } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
-import { signInRequired } from "./data.js";
+import { resumed, signInRequired } from "./data.js";
 import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
@@ -47,13 +47,7 @@ async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promi
     ],
   });
   const client = deps.getClient();
-  if (!client.isAuthenticated) {
-    try {
-      await client.resume();
-    } catch {
-      return notSignedIn();
-    }
-  }
+  if (!(await resumed(client))) return notSignedIn();
   try {
     const data = await fn(client);
     return { content: [{ type: "text" as const, text: JSON.stringify(prune(data ?? null)) }] };

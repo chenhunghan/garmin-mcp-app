@@ -2,10 +2,20 @@
  * The token files, in temporary folders only: `~` is a made-up home here, so
  * no test can reach the real ~/.garminconnect.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GarminClient, GarminStorageError } from "../src/index.ts";
 import { FileTokenStorage } from "../src/file-storage.ts";
 import type { OAuth1Token, OAuth2Token } from "../src/types.ts";
 
@@ -14,6 +24,19 @@ vi.mock("node:os", async (original) => ({
   ...(await original<typeof import("node:os")>()),
   homedir: () => home.dir,
 }));
+
+/** Runs before each rename; throwing there is a process that ends at that point. */
+const onRename = vi.hoisted(() => ({ run: (): void => undefined }));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    rename: async (from: string, to: string) => {
+      onRename.run();
+      return fs.rename(from, to);
+    },
+  };
+});
 
 /** The tokens of one sign-in; both name it, so a mismatched pair shows. */
 const oauth1 = (signIn: string): OAuth1Token => ({
@@ -36,7 +59,14 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "garmin-files-"));
   home.dir = mkdtempSync(join(tmpdir(), "garmin-home-"));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  onRename.run = () => undefined;
+});
+
+const file1 = () => join(dir, "oauth1_token.json");
+const file2 = () => join(dir, "oauth2_token.json");
 
 describe("where the token files are", () => {
   it("is the user's home folder, also without HOME (Windows)", async () => {
@@ -73,5 +103,99 @@ describe("where the token files are", () => {
     expect(JSON.parse(readFileSync(file, "utf-8"))).toEqual(oauth2("A"));
     expect(existsSync(join(dir, "oauth1_token.json"))).toBe(true);
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("reading while something else writes", () => {
+  it("always finds a whole pair of one sign-in", async () => {
+    const writer = new FileTokenStorage(dir);
+    await writer.save(oauth1("0"), oauth2("0"));
+    let writing = true;
+    const writes = (async () => {
+      for (let i = 1; i <= 60; i++) await writer.save(oauth1(`${i}`), oauth2(`${i}`));
+      writing = false;
+    })();
+    const reader = new FileTokenStorage(dir);
+    const seen = new Set<string>();
+    while (writing) {
+      const tokens = await reader.load();
+      expect(tokens).not.toBeNull();
+      const signIn = tokens!.oauth1.oauth_token;
+      // Null (get a new one) is fine; another sign-in's token isn't
+      if (tokens!.oauth2) expect(tokens!.oauth2.access_token).toBe(oauth2(signIn).access_token);
+      seen.add(signIn);
+    }
+    await writes;
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it("waits for a program that writes the files in place", async () => {
+    writeFileSync(file1(), '{ "oauth_to');
+    writeFileSync(file2(), "");
+    const loading = new FileTokenStorage(dir).load();
+    setTimeout(() => {
+      writeFileSync(file1(), JSON.stringify(oauth1("A")));
+      writeFileSync(file2(), JSON.stringify(oauth2("A")));
+    }, 150);
+    expect(await loading).toEqual({ oauth1: oauth1("A"), oauth2: oauth2("A") });
+  });
+});
+
+describe("files that aren't all there", () => {
+  it("no OAuth1 file is signed out", async () => {
+    expect(await new FileTokenStorage(dir).load()).toBeNull();
+    writeFileSync(file2(), JSON.stringify(oauth2("A")));
+    expect(await new FileTokenStorage(dir).load()).toBeNull();
+  });
+
+  it("a file that can't be read isn't signed out", async () => {
+    mkdirSync(file1());
+    await expect(new FileTokenStorage(dir).load()).rejects.toThrow(GarminStorageError);
+    await expect(new FileTokenStorage(dir).load()).rejects.toThrow(/EISDIR/);
+  });
+
+  it("a damaged file isn't signed out, and its content isn't in the message", async () => {
+    writeFileSync(file1(), '{"oauth_token":"private');
+    const error = await new FileTokenStorage(dir).load().catch((e: Error) => e);
+    expect(error).toBeInstanceOf(GarminStorageError);
+    expect((error as Error).message).toContain("oauth1_token.json is damaged");
+    expect((error as Error).message).not.toContain("private");
+  });
+
+  it("a missing or damaged OAuth2 file is replaced, without signing in again", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (!url.includes("/oauth/exchange/user/2.0")) throw new Error(`unexpected ${url}`);
+      return Response.json({ access_token: "new", expires_in: 3600 });
+    });
+    for (const broken of [() => rmSync(file2()), () => writeFileSync(file2(), '{"access')]) {
+      const storage = new FileTokenStorage(dir);
+      await storage.save(oauth1("A"), oauth2("A"));
+      broken();
+      const oauthConsumer = { consumer_key: "k", consumer_secret: "s" };
+      await new GarminClient({ storage, oauthConsumer }).resume();
+      expect((await storage.load())?.oauth2?.access_token).toBe("new");
+    }
+  });
+
+  it.each([
+    [1, "A"],
+    [2, "B"],
+  ])("a sign-in cut off at step %i never pairs up two accounts", async (step, account) => {
+    const storage = new FileTokenStorage(dir);
+    await storage.save(oauth1("A"), oauth2("A"));
+    let steps = 0;
+    onRename.run = () => {
+      if (++steps === step) throw Object.assign(new Error("cut off"), { code: "ECUT" });
+    };
+    await expect(storage.save(oauth1("B"), oauth2("B"))).rejects.toThrow(/ECUT/);
+    expect(await storage.load()).toEqual({ oauth1: oauth1(account), oauth2: null });
+  });
+
+  it("signing out leaves no token behind, not even from a write that was cut off", async () => {
+    const storage = new FileTokenStorage(dir);
+    await storage.save(oauth1("A"), oauth2("A"));
+    writeFileSync(`${file2()}.0b1c.tmp`, JSON.stringify(oauth2("A")));
+    await storage.clear();
+    expect(readdirSync(dir)).toEqual([]);
   });
 });

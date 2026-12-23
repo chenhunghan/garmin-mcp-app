@@ -3,6 +3,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import {
   GarminAuthError,
+  GarminStorageError,
   GarminTokenExpiredError,
   computeKmSplits,
   type GarminClient,
@@ -30,6 +31,19 @@ type ToolResult = {
   isError?: boolean;
 };
 
+/** Signs in with the saved tokens; false when someone has to sign in to Garmin. */
+export async function resumed(client: GarminClient): Promise<boolean> {
+  if (client.isAuthenticated) return true;
+  try {
+    await client.resume();
+    return true;
+  } catch (err) {
+    // Saved but unreadable: the tool says so instead of asking for a sign-in
+    if (err instanceof GarminStorageError) throw err;
+    return false;
+  }
+}
+
 /**
  * `withAuth(fn, view, args)`: run a Garmin call, waiting for sign-in through
  * the app UI if needed. `view` picks the chart; `args` are echoed so the chart
@@ -51,16 +65,9 @@ export function authed(server: McpServer, deps: ServerDeps) {
   ): Promise<ToolResult> {
     const structured = view ? viewRouting(server, view, args) : {};
     try {
-      const client = deps.getClient();
-      if (!client.isAuthenticated) {
-        try {
-          await client.resume();
-        } catch {
-          // Wait for the user to log in through the MCP App UI.
-          // The tool stays "pending" while the iframe shows the login form.
-          await deps.auth.waitForSignIn();
-        }
-      }
+      // Wait for the user to log in through the MCP App UI.
+      // The tool stays "pending" while the iframe shows the login form.
+      if (!(await resumed(deps.getClient()))) await deps.auth.waitForSignIn();
       try {
         const data = await fn();
         return {

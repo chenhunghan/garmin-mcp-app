@@ -1,20 +1,32 @@
 /**
- * `/owner`: the owner's page, behind the garmin-mcp-app password. Shows whether the
- * owner's Garmin account is connected, the household (members, open invites,
- * inviting and removing people) and whether an update is out. A sign-in lasts
- * 30 minutes (a `__Host-` cookie whose hash the vault keeps); every form also
- * carries a token derived from it. Removing a member deletes their vault and
- * revokes their apps' grants.
+ * `/owner`: the owner's settings, behind their own password. A short list
+ * (their Garmin, the family, updates); each line opens one question. A sign-in
+ * lasts 30 minutes (a `__Host-` cookie whose hash the vault keeps); every form
+ * that changes something also carries a token derived from it. Removing a
+ * member deletes their vault and revokes their apps' grants.
  */
-import { clientKey } from "./authorize.js";
+import { clientKey, ownPasswordError, shortName } from "./authorize.js";
 import { personVault, vaultOf, type Env } from "./env.js";
-import { copyScript, escapeHtml, page } from "../html.js";
-import { DISCLAIMER } from "./landing.js";
+import {
+  OWN_PASSWORD_HINT,
+  ask,
+  copyScript,
+  escapeHtml,
+  ownPasswordField,
+  page,
+  pick,
+} from "../html.js";
 import { LIMITS, formatInviteCode, type Invite, type Member } from "./vault.js";
 
 const COOKIE = "__Host-rc-owner";
 const PACKAGE_URL =
   "https://raw.githubusercontent.com/chenhunghan/garmin-mcp-app/main/package.json";
+const UPDATES_GUIDE =
+  "https://github.com/chenhunghan/garmin-mcp-app#claude-web-and-mobile-chatgpt-web-self-host-free";
+
+const FAMILY = "/owner?see=family";
+/** Nothing to do here: back to the list. `quiet`: another choice under it */
+const ok = (quiet = "") => `<div class="end"><a class="go" href="/owner">OK</a>${quiet}</div>`;
 
 export async function handleOwner(request: Request, env: Env, version: string): Promise<Response> {
   const vault = vaultOf(env);
@@ -36,36 +48,54 @@ export async function handleOwner(request: Request, env: Env, version: string): 
         return redirect("/owner", clearCookie());
       case "invite": {
         const invite = await vault.createInvite();
-        return redirect(invite ? `/owner?new=${invite.id}` : "/owner?full=invites");
+        return redirect(invite ? `/owner?invite=${invite.id}` : `${FAMILY}&full`);
       }
       case "cancel-invite":
         await vault.cancelInvite(id);
-        return redirect("/owner");
-      case "remove-ask": {
-        const member = await vault.getMember(id);
-        return member ? confirmRemove(member, await csrfToken(session)) : redirect("/owner");
-      }
+        return redirect(FAMILY);
       case "remove":
         await removeMember(env, id);
-        return redirect("/owner");
+        return redirect(FAMILY);
     }
     return redirect("/owner");
   }
 
   if (!signedIn) return loginPage();
-  return dashboard(request, env, version, await csrfToken(session));
+  const { searchParams, origin } = new URL(request.url);
+  const csrf = await csrfToken(session);
+  /** A form with one button, for what changes something */
+  const button = (action: string, label: string, cls: "go" | "quiet", id = "") =>
+    `<form method="post" action="/owner">${Object.entries({ csrf, action, ...(id && { id }) })
+      .map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`)
+      .join("")}<button class="${cls}">${label}</button></form>`;
+
+  const invite = searchParams.get("invite");
+  if (invite) {
+    const open = (await vault.listInvites()).find((i) => i.id === invite);
+    return open ? invitePage(open, origin, button) : redirect(FAMILY);
+  }
+  const person = searchParams.get("person");
+  if (person) {
+    const member = await vault.getMember(person);
+    return member ? removePage(member, button) : redirect(FAMILY);
+  }
+  switch (searchParams.get("see")) {
+    case "garmin":
+      return garminPage(env);
+    case "family":
+      return familyPage(env, searchParams.has("full"), button);
+    case "updates":
+      return updatesPage(version, await latestVersion());
+  }
+  return settings(env, version, button);
 }
+
+type Button = (action: string, label: string, cls: "go" | "quiet", id?: string) => string;
 
 async function login(request: Request, env: Env, passphrase: string): Promise<Response> {
   const vault = vaultOf(env);
   const check = await vault.checkPassphrase(passphrase, await clientKey(request));
-  if (!check.ok) {
-    return loginPage(
-      check.retryAfterMs
-        ? `Too many wrong tries. Try again in ${Math.ceil(check.retryAfterMs / 60_000)} minutes.`
-        : "That password isn't right.",
-    );
-  }
+  if (!check.ok) return loginPage(ownPasswordError(check.retryAfterMs));
   const secret = await vault.createSession();
   return redirect(
     "/owner",
@@ -73,117 +103,135 @@ async function login(request: Request, env: Env, passphrase: string): Promise<Re
   );
 }
 
-function loginPage(error?: string): Response {
+function loginPage({ error, wrong }: { error?: string; wrong?: boolean } = {}): Response {
   return page({
-    title: "Owner page",
-    body: `<h1>Owner page</h1>${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
-<p class="muted">Invite your household and check for updates.</p>
-<form method="post" action="/owner"><input type="hidden" name="action" value="login">
-<label for="passphrase">garmin-mcp-app password</label>
-<input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
-<button type="submit">Sign in</button></form>
-<p class="muted" style="margin-top:18px">Forgot it? In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets and change <code>OWNER_PASSPHRASE</code>.</p>`,
+    title: "Settings",
+    error,
+    body: `${OWN_PASSWORD_HINT}<form method="post" action="/owner"><input type="hidden" name="action" value="login">
+<div class="fields">${ownPasswordField(wrong)}</div><div class="end"><button class="go">Next</button>${ask(
+      "I forgot it",
+      "In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Change <b>OWNER_PASSPHRASE</b> to a new password. Assistants stay connected.",
+    )}</div></form>`,
     status: error ? 400 : 200,
   });
 }
 
-async function dashboard(
-  request: Request,
-  env: Env,
-  version: string,
-  csrf: string,
-): Promise<Response> {
-  const url = new URL(request.url);
+async function settings(env: Env, version: string, button: Button): Promise<Response> {
   const vault = vaultOf(env);
-  const [ownerName, ownerTokens, members, invites, timeZone, latest] = await Promise.all([
-    vault.getName(),
+  const [tokens, members, latest] = await Promise.all([
     vault.loadTokens(),
     vault.listMembers(),
-    vault.listInvites(),
-    vault.getTimeZone(),
     latestVersion(),
   ]);
-  const day = (ms: number) =>
-    new Intl.DateTimeFormat("en", { dateStyle: "medium", ...(timeZone && { timeZone }) }).format(
-      ms,
-    );
-  const hidden = `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">`;
-  const button = (action: string, label: string, id = "", cls = "small secondary") =>
-    `<form method="post" action="/owner">${hidden}<input type="hidden" name="action" value="${action}">${
-      id ? `<input type="hidden" name="id" value="${escapeHtml(id)}">` : ""
-    }<button type="submit" class="${cls}">${label}</button></form>`;
-
-  const you = ownerTokens
-    ? `<p class="ok">● Connected${ownerName ? ` as ${escapeHtml(ownerName)}` : ""}</p>`
-    : `<p>Not connected yet. Follow the steps on the <a href="/">setup page</a> to add garmin-mcp-app to Claude.</p>`;
-
-  const newId = url.searchParams.get("new");
-  const inviteText = (invite: Invite) =>
-    `Join my garmin-mcp-app to ask Claude about your Garmin data: ${url.origin}/join?code=${invite.code}`;
-  const inviteRows = invites
-    .map((invite) => {
-      const fresh = invite.id === newId;
-      const text = escapeHtml(inviteText(invite));
-      const row = `<div class="item"><div class="grow"><strong>${escapeHtml(formatInviteCode(invite.code))}</strong>
-<div class="muted">Invite · works until ${escapeHtml(day(invite.exp))}, once</div>${
-        fresh
-          ? ""
-          : `<button type="button" class="small secondary" style="margin-top:6px" data-copy="${text}">Copy message</button>`
-      }</div>${button("cancel-invite", "Cancel", invite.id)}</div>`;
-      // Just created: the message to send, full width under its row
-      return fresh
-        ? `${row}<div class="box" style="margin-top:8px"><p style="margin:0 0 8px">Send this message to the person you're inviting:</p><p class="muted" style="margin:0;overflow-wrap:anywhere">${text}</p><button type="button" data-copy="${text}">Copy message</button></div>`
-        : row;
-    })
-    .join("");
-  const memberRows = members
-    .map(
-      (
-        m,
-      ) => `<div class="item"><div class="grow"><strong>${escapeHtml(m.name ?? "Household member")}</strong>
-<div class="muted">Joined ${escapeHtml(day(m.joinedAt))}</div></div>${button("remove-ask", "Remove", m.id)}</div>`,
-    )
-    .join("");
-  const full = url.searchParams.get("full") === "invites";
-  const canInvite = members.length < LIMITS.maxMembers;
-
+  const others = members.length;
   const update =
     latest === null
-      ? `<p class="muted">Version ${escapeHtml(version)}. Couldn't check for updates right now.</p>`
+      ? `Version ${version}`
       : newer(latest, version)
-        ? `<p><strong>Version ${escapeHtml(latest)} is out</strong> (you have ${escapeHtml(version)}).</p>
-<p class="muted">Your copy checks for updates every day and installs them by itself. To update now: on GitHub, open your copy of the repository → Actions → Update garmin-mcp-app → Run workflow. Cloudflare then redeploys it in a few minutes.</p>`
-        : `<p class="ok">● Up to date (version ${escapeHtml(version)})</p>`;
-
+        ? `Version ${latest} is coming`
+        : "Up to date";
   return page({
-    title: "Owner page",
-    body: `<h1>Owner page</h1>
-<h2>Your Garmin</h2>${you}
-<h2>Household</h2>
-<p class="muted">Everyone signs in with their own Garmin account and sees only their own data. Invite someone, send them the message, and they follow its steps.</p>
-${memberRows}${inviteRows}
-${full ? `<p class="error" role="alert">${LIMITS.maxInvites} invites are open already. Cancel one first.</p>` : ""}
-${canInvite ? button("invite", "Invite someone", "", "") : `<p class="muted">The household is full (${LIMITS.maxMembers} members).</p>`}
-<h2>Updates</h2>${update}
-<h2>Setup</h2>
-<p><a href="/">Setup page</a>: how to add garmin-mcp-app to Claude.</p>
-${button("logout", "Sign out", "", "secondary")}
-<p class="muted" style="margin-top:18px">${DISCLAIMER}</p>`,
+    title: "Settings",
+    body: `<div class="fields">${
+      pick("Your Garmin", tokens ? "Connected" : "Not connected", { href: "/owner?see=garmin" }) +
+      pick("Family", others ? `You and ${others} more` : "Only you", { href: FAMILY }) +
+      pick("Updates", update, { href: "/owner?see=updates" })
+    }</div><div class="end">${button("logout", "Close settings", "quiet")}</div>`,
+  });
+}
+
+async function garminPage(env: Env): Promise<Response> {
+  const vault = vaultOf(env);
+  const [tokens, name] = await Promise.all([vault.loadTokens(), vault.getName()]);
+  return tokens
+    ? page({
+        title: "Your Garmin is connected",
+        body: `${name ? `<p>As ${escapeHtml(shortName(name))}.</p>` : ""}${ok(`<a class="quiet" href="/">Add another assistant</a>`)}`,
+      })
+    : page({
+        title: "Your Garmin isn't connected",
+        body: `<p>Add this to your assistant, and you log in to Garmin on the way.</p>
+<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a></div>`,
+      });
+}
+
+async function familyPage(env: Env, full: boolean, button: Button): Promise<Response> {
+  const vault = vaultOf(env);
+  const [members, invites, day] = await Promise.all([
+    vault.listMembers(),
+    vault.listInvites(),
+    dayFormat(env),
+  ]);
+  const people = members.map((m) =>
+    pick(shortName(m.name ?? "Family member"), `Joined ${day(m.joinedAt)}`, {
+      href: `/owner?person=${encodeURIComponent(m.id)}`,
+    }),
+  );
+  const waiting = invites.map((i) =>
+    pick("Invitation", `Until ${day(i.exp)}`, { href: `/owner?invite=${i.id}` }),
+  );
+  const list = [...people, ...waiting].join("");
+  return page({
+    title: "Family",
+    error: full ? `${LIMITS.maxInvites} invitations are waiting. Cancel one first.` : undefined,
+    body: `${full ? "" : "<p>Everyone sees only their own Garmin.</p>"}${list && `<div class="fields">${list}</div>`}
+<div class="end">${
+      members.length < LIMITS.maxMembers
+        ? button("invite", "Invite someone", "go")
+        : `<p>${LIMITS.maxMembers} people have joined, which is the most.</p>`
+    }<a class="quiet" href="/owner">Back</a></div>`,
+  });
+}
+
+/** One open invitation, just made or still waiting: the message to send. */
+async function invitePage(invite: Invite, origin: string, button: Button): Promise<Response> {
+  // The code by itself too: their assistant may open another browser than this link does
+  const message = escapeHtml(
+    `Ask your assistant about your own Garmin: ${origin}/join?code=${invite.code} (code ${formatInviteCode(invite.code)})`,
+  );
+  return page({
+    title: "Invite someone",
+    body: `<p>Send this to one person. They see only their own Garmin.</p><p class="say">${message}</p>
+<div class="end"><a class="go" href="${FAMILY}" data-copy="${message}">Copy the invitation</a>${button("cancel-invite", "Cancel the invitation", "quiet", invite.id)}</div>`,
     script: await copyScript(),
   });
 }
 
-function confirmRemove(member: Member, csrf: string): Response {
-  const name = escapeHtml(member.name ?? "this household member");
+function removePage(member: Member, button: Button): Response {
   return page({
-    title: "Remove member",
-    body: `<h1>Remove ${name}?</h1>
-<p>Their Garmin sign-in and settings are deleted from this garmin-mcp-app and their apps are disconnected. Their data in Garmin Connect isn't touched. You can invite them again later.</p>
-<form method="post" action="/owner"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-<input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${escapeHtml(member.id)}">
-<button type="submit">Remove</button></form>
-<form method="get" action="/owner"><button type="submit" class="secondary">Keep</button></form>`,
+    title: `Remove ${member.name ? shortName(member.name) : "this person"}?`,
+    body: `<p>Their Garmin login is deleted here, and their assistants are disconnected. Nothing changes in Garmin. You can invite them again.</p>
+<div class="end">${button("remove", "Remove", "go", member.id)}<a class="quiet" href="${FAMILY}">Keep</a></div>`,
   });
+}
+
+function updatesPage(version: string, latest: string | null): Response {
+  if (latest !== null && newer(latest, version)) {
+    return page({
+      title: `Version ${latest} is coming`,
+      body: `<p>It comes by itself within a day. You have ${escapeHtml(version)}.</p>${ok(
+        ask(
+          "It didn't come",
+          `Updates may not be turned on: <a href="${UPDATES_GUIDE}">see how</a>. To update now, open your copy on GitHub, then <b>Actions</b>, <b>Update garmin-mcp-app</b> and <b>Run workflow</b>.`,
+        ),
+      )}`,
+    });
+  }
+  return page({
+    title: latest === null ? "Couldn't check for updates" : "You're up to date",
+    body: `<p>You have version ${escapeHtml(version)}. New ones come by themselves.</p>${ok()}`,
+  });
+}
+
+/** Days as the owner's calendar has them. */
+async function dayFormat(env: Env): Promise<(ms: number) => string> {
+  const timeZone = await vaultOf(env).getTimeZone();
+  const format = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    ...(timeZone && { timeZone }),
+  });
+  return (ms) => format.format(ms);
 }
 
 /** Deletes the member, their vault, and every grant their apps hold. */

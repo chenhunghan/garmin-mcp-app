@@ -1,8 +1,12 @@
 /**
- * The sign-in pages. `/authorize` connects an MCP client (Claude, ChatGPT).
- * The owner enters the garmin-mcp-app password, then signs in to Garmin (skipped
- * when their vault already has tokens). A household member signs in to Garmin,
- * with an invite code the first time: their Garmin account says who they are.
+ * The sign-in pages, one question each. `/authorize` connects an MCP client
+ * (Claude, ChatGPT): it says who gets access and asks whether this is the owner
+ * or someone they invited. The owner enters their own password (on that first
+ * page already, while nobody else can connect), then signs in to Garmin
+ * (skipped when their vault already has tokens). A household member signs
+ * in to Garmin, with an invite code the first time (taken from the cookie of the
+ * invitation they opened, if it was in this browser): their Garmin account says
+ * who they are.
  * `/signin?t=…` (a one-time link) is the Garmin step alone, for when one
  * person's Garmin sign-in expired. Each sign-in lives in the owner's vault for
  * 10 minutes, bound to the browser that started it by a cookie. Nothing else is
@@ -13,19 +17,32 @@
 import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
-import { escapeHtml, page } from "../html.js";
+import {
+  OWN_PASSWORD_HINT,
+  TICK,
+  escapeHtml,
+  field,
+  ownPasswordField,
+  page,
+  pick,
+} from "../html.js";
 import {
   NEW_LINK,
   codeStep,
-  errorPage,
-  formPage,
-  hiddenFields,
+  end,
+  formTo,
+  garminError,
+  garminStep,
   linkUsedPage,
-  passwordStep,
-  refusedMessage,
-  signedInPage,
+  loggedInPage,
+  lowerFirst,
+  stepPage,
+  stopPage,
   tooManyLoginsPage,
-  type FormStep,
+  waitTitle,
+  type Form,
+  type Shown,
+  type Step,
 } from "../signin-forms.js";
 import { checkSignInLink } from "./signin-link.js";
 import {
@@ -36,9 +53,11 @@ import {
   keep,
   type SignedIn,
 } from "./signin.js";
-import { LIMITS, formatInviteCode, normalizeInviteCode, type SignInTransaction } from "./vault.js";
+import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js";
 
 const COOKIE = "__Host-rc-";
+/** The code of the invitation opened in this browser (join.ts), for a day. */
+const INVITE_COOKIE = "__Host-rc-invite";
 
 /** Sign-ins one IP may start per 10 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
@@ -48,12 +67,12 @@ const STARTS_PER_IP = 20;
  * other callbacks there that anyone can set up (a custom GPT's, for one).
  * Anything else gets a warning.
  */
-const KNOWN_REDIRECTS = [
-  "https://claude.ai/api/mcp/auth_callback",
-  "https://claude.com/api/mcp/auth_callback",
-  "https://chatgpt.com/connector_platform_oauth_redirect",
-  "https://agent.meta.ai/api/hatch/oauth/callback",
-];
+const KNOWN_REDIRECTS = new Map([
+  ["https://claude.ai/api/mcp/auth_callback", "Claude"],
+  ["https://claude.com/api/mcp/auth_callback", "Claude"],
+  ["https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT"],
+  ["https://agent.meta.ai/api/hatch/oauth/callback", "Muse"],
+]);
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
@@ -73,21 +92,33 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
     ) {
       return Response.redirect(err.redirectTo, 302);
     }
-    return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
+    return stopPage("That didn't work", "Go back to your assistant and connect again.", 400);
   }
-  const consent = await env.OAUTH_PROVIDER.describeConsent(authRequest);
+  const [consent, alone] = await Promise.all([
+    env.OAUTH_PROVIDER.describeConsent(authRequest),
+    onlyOwner(request, env),
+  ]);
   return startSignIn(request, env, {
     kind: "authorize",
     authRequest,
     client: {
-      // A registered client's name is whatever it said: only a CIMD domain is verified
-      name: consent.clientDomain ?? consent.clientName,
-      verified: consent.clientDomain !== undefined,
       host: consent.redirectHost,
-      known: !consent.redirectIsLoopback && KNOWN_REDIRECTS.includes(authRequest.redirectUri),
+      ...(consent.redirectIsLoopback
+        ? // Any app here could be listening, whatever name it gives
+          { local: true, name: shortName(consent.clientName) }
+        : { app: KNOWN_REDIRECTS.get(authRequest.redirectUri) }),
     },
-    stage: "passphrase",
+    stage: alone ? "only-owner" : "who",
   });
+}
+
+/**
+ * Whether nobody but the owner can be connecting: then who it is isn't asked.
+ * Browsers leave the invitation's cookie out when the assistant's site leads
+ * here, but send it with a form: a wrong password shows who opened one.
+ */
+async function onlyOwner(request: Request, env: Env): Promise<boolean> {
+  return !cookie(request, INVITE_COOKIE) && vaultOf(env).onlyOwner();
 }
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
@@ -112,7 +143,7 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
 
 /** A chat app's callback we know, or a loopback address (an app on the user's own computer). */
 function trustedRedirect(url: string): boolean {
-  if (KNOWN_REDIRECTS.includes(url)) return true;
+  if (KNOWN_REDIRECTS.has(url)) return true;
   let u: URL;
   try {
     u = new URL(url);
@@ -156,7 +187,7 @@ async function startSignIn(
 
 async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const form = await request.formData().catch(() => null);
-  if (!form) return errorPage("That request isn't a form from this page.", 400);
+  if (!form) return expiredPage();
   const id = String(form.get("tx") ?? "");
   const vault = vaultOf(env);
   const tx = /^[\w-]{10,40}$/.test(id) ? await vault.getSignIn(id) : null;
@@ -165,28 +196,54 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     return expiredPage();
   }
   /** Saves the step and shows it, or the step another request reached first */
-  const show = async (): Promise<Response> => {
-    if (await vault.updateSignIn(id, tx)) return render(id, tx);
+  const show = async (shown?: Shown): Promise<Response> => {
+    if (await vault.updateSignIn(id, tx)) return render(id, tx, shown);
     const current = await vault.getSignIn(id);
     return current ? render(id, current) : expiredPage();
   };
 
-  if (tx.stage === "passphrase") {
-    // "I'm a household member"
-    if (form.get("as") === "member") {
-      tx.stage = "invite";
-      tx.role = "member";
+  // The owner or a member: the answer, or another one from a page still open
+  const as = form.get("as");
+  if (isWho(tx.stage) && (as === "owner" || as === "member")) {
+    const stage = as === "owner" ? "passphrase" : "invite";
+    // Clicked twice
+    if (tx.stage === stage) return render(id, tx);
+    tx.stage = stage;
+    delete tx.role;
+    if (as === "owner") return show();
+    tx.role = "member";
+    // The invitation was opened in this browser: nobody has to type its code
+    const code = normalizeInviteCode(cookie(request, INVITE_COOKIE) ?? "");
+    if (!code) return show();
+    const check = await vault.checkInvite(code, await clientKey(request));
+    if (check.ok) {
+      tx.invite = code;
+      tx.stage = "garmin";
       return show();
     }
+    if (!(await vault.updateSignIn(id, tx))) return show();
+    const res = render(id, tx, { error: inviteError(check.retryAfterMs) });
+    if (!check.retryAfterMs) res.headers.append("Set-Cookie", inviteCookie(""));
+    return res;
+  }
+
+  if (tx.stage === "who") return render(id, tx);
+
+  if (tx.stage === "passphrase" || tx.stage === "only-owner") {
+    // An earlier step's form sent again isn't a wrong password
+    if (!form.has("passphrase")) return render(id, tx);
     const check = await vault.checkPassphrase(
       String(form.get("passphrase") ?? ""),
       await clientKey(request),
     );
     if (!check.ok) {
-      const error = check.retryAfterMs
-        ? `Too many wrong tries. Try again in ${Math.ceil(check.retryAfterMs / 60_000)} minutes.`
-        : "That password isn't right.";
-      return render(id, tx, error);
+      const shown = ownPasswordError(check.retryAfterMs);
+      if (tx.stage === "passphrase" || (await onlyOwner(request, env))) {
+        return render(id, tx, shown);
+      }
+      // Someone has an invitation, perhaps since this page was opened: it may be them
+      tx.stage = "who";
+      return show(shown);
     }
     tx.role = "owner";
     // Already signed in to Garmin (e.g. connecting a second app): done
@@ -196,20 +253,17 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   }
 
   if (tx.stage === "invite") {
-    if (form.get("as") === "owner") {
-      tx.stage = "passphrase";
-      delete tx.role;
-      return show();
-    }
-    const code = normalizeInviteCode(String(form.get("invite") ?? ""));
+    // An earlier step's form sent again doesn't say "I joined before"
+    if (!form.has("invite")) return render(id, tx);
+    const typed = String(form.get("invite") ?? "").trim();
     // No code: someone who already joined, recognized by their Garmin account
-    if (code) {
+    if (typed) {
+      // People paste the whole invitation too
+      const code = normalizeInviteCode(/[?&]code=([\w-]+)/.exec(typed)?.[1] ?? typed);
       const check = await vault.checkInvite(code, await clientKey(request));
       if (!check.ok) {
-        const error = check.retryAfterMs
-          ? `Too many wrong tries. Try again in ${Math.ceil(check.retryAfterMs / 60_000)} minutes.`
-          : "That invite code isn't valid. It may have expired or been used: ask for a new one.";
-        return render(id, tx, error);
+        const error = inviteError(check.retryAfterMs);
+        return render(id, tx, { error, wrong: !check.retryAfterMs, typed });
       }
       tx.invite = code;
     }
@@ -223,13 +277,13 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // asked about another account: ask again
     if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
-      await vault.setOwner(tx.switchTo.garminId);
+      await vault.setOwner(tx.switchTo.garminId, tx.switchTo.name);
       await vault.saveTokens(tx.switchTo.tokens);
       return finish(env, "owner", id, tx);
     }
     tx.stage = "garmin";
     delete tx.switchTo;
-    return show();
+    return show({ hint: "With the Garmin account you used before." });
   }
 
   // Another tab finished with this link meanwhile
@@ -239,23 +293,20 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   }
   // An earlier step's form sent again: show this step, don't spend a login on it
   const needed = tx.stage === "garmin" ? ["email", "password"] : ["code"];
-  if (needed.some((field) => !String(form.get(field) ?? "").trim())) return render(id, tx);
+  const typed = tx.stage === "garmin" ? String(form.get("email") ?? "").trim() : undefined;
+  if (needed.some((name) => !String(form.get(name) ?? "").trim())) return render(id, tx, { typed });
   // Without an invite, a returning member looks like anyone else until Garmin answers
   const from = tx.role === "member" && !tx.invite ? "open" : "known";
   const turn = await vault.reserveGarminLogin(id, from, tx.linkNonce);
   if (!turn.ok) {
     // Refused, not ended: a login already made may still finish this sign-in.
     // The count outlasts the sign-in and the link, so there's no sixth try.
-    const again = tx.linkNonce ? NEW_LINK : "go back to your chat app and connect again";
-    return tooManyLoginsPage(turn, again);
+    return tooManyLoginsPage(turn, again(tx));
   }
   let signedIn: SignedIn;
   try {
     if (tx.stage === "garmin") {
-      const result = await garminLogin(
-        String(form.get("email") ?? "").trim(),
-        String(form.get("password") ?? ""),
-      );
+      const result = await garminLogin(typed!, String(form.get("password") ?? ""));
       if (result.status === "needs_mfa") {
         tx.stage = "mfa";
         tx.mfaState = result.mfaState;
@@ -271,8 +322,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     const current = await vault.getSignIn(id);
     if (!current) return expiredPage();
     if (current.rev !== tx.rev) return render(id, current);
-    const step = tx.stage === "mfa" ? "verification code" : "sign-in";
-    return render(id, tx, refusedMessage(step, err));
+    return render(id, tx, { ...garminError(err, tx.stage === "mfa"), typed });
   }
 
   // One sign-in per link: the first to get here holds it until it finishes or fails
@@ -287,10 +337,10 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id).catch(() => undefined);
     throw err;
   }
-  if ("error" in placed) {
+  if ("refused" in placed) {
     // Release first: if the cleanup below fails, the link still isn't left claimed
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);
-    if (await vault.deleteSignIn(id, tx)) return errorPage(placed.error, 403);
+    if (await vault.deleteSignIn(id, tx)) return stopPage(...placed.refused, 403);
     // A later login already got further: go on with that one
     const current = await vault.getSignIn(id);
     return current ? render(id, current) : expiredPage();
@@ -307,7 +357,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
 
 type Placement =
   | { person: Person }
-  | { error: string }
+  | { refused: [title: string, next: string] }
   | { switchTo: NonNullable<SignInTransaction["switchTo"]> };
 
 /**
@@ -323,25 +373,43 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       await keep(personVault(env, person), signedIn);
       return { person };
     } catch (err) {
-      if (err instanceof MemberRemovedError) return { error: err.message };
+      if (err instanceof MemberRemovedError) {
+        return {
+          refused: ["You were removed", "Ask the person who invited you for a new invitation."],
+        };
+      }
       if (!(err instanceof WrongAccountError)) throw err;
       if (tx.kind === "authorize" && person === "owner") {
-        return { switchTo: { garminId: err.garminId, tokens: err.tokens } };
+        const { name } = signedIn;
+        return {
+          switchTo: { garminId: err.garminId, tokens: err.tokens, ...(name && { name }) },
+        };
       }
-      return { error: err.message };
+      return {
+        refused: [
+          "That's another Garmin account",
+          "Open the link in your chat again, and log in with the account you used before.",
+        ],
+      };
     }
   };
+  /** A member's Garmin account can't become the owner's */
+  const membersAccount = (name: string | undefined): Placement => ({
+    refused: [
+      name ? `That Garmin belongs to ${shortName(name)}` : "That Garmin belongs to someone else",
+      `Log in with your own. ${tx.kind === "signin" ? "Open the link in your chat again." : again(tx)}`,
+    ],
+  });
   const member = await site.findMemberByGarmin(signedIn.garminId);
 
   if (tx.kind === "signin") {
     const person = tx.person ?? "owner";
-    if (person === "owner" && member) return { error: memberAccountError(member.name) };
+    if (person === "owner" && member) return membersAccount(member.name);
     return keepIn(person);
   }
 
   if (tx.role === "owner") {
-    // A member's Garmin account can't become the owner's
-    if (member) return { error: memberAccountError(member.name) };
+    if (member) return membersAccount(member.name);
     return keepIn("owner");
   }
 
@@ -350,26 +418,34 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
   if (member) return keepIn(member.id);
   if (!tx.invite) {
     return {
-      error:
-        "This Garmin account hasn't joined this garmin-mcp-app yet. Ask the person who runs it for an invite code, then connect again and enter it.",
+      refused: [
+        "You need an invitation",
+        `This Garmin account isn't connected here. Ask for an invitation, then ${lowerFirst(again(tx))}`,
+      ],
     };
   }
   const joined = await site.joinWithInvite(tx.invite, signedIn.garminId, signedIn.name);
   if (joined === "invite") {
-    return { error: "The invite code expired or was used meanwhile. Ask for a new one." };
+    return {
+      refused: [
+        "Your invitation doesn't work any more",
+        "It was used, or is over a week old. Ask for a new one.",
+      ],
+    };
   }
   if (joined === "full") {
-    return { error: `This garmin-mcp-app already has ${LIMITS.maxMembers} household members.` };
+    return {
+      refused: [
+        "There's no room left",
+        `${LIMITS.maxMembers} people have joined already. Ask the person who invited you to make room.`,
+      ],
+    };
   }
   return keepIn(joined.id);
 }
 
-function memberAccountError(name: string | undefined): string {
-  return `This Garmin account belongs to ${name ? shortName(name) : "a household member"} on this garmin-mcp-app. Sign in with the owner's Garmin account.`;
-}
-
 /** Names go into plain-text messages that pages escape; keep them short. */
-function shortName(name: string): string {
+export function shortName(name: string): string {
   return name.slice(0, 60);
 }
 
@@ -384,8 +460,13 @@ async function finish(
   if (tx.linkNonce) await vault.consumeLinkNonce(tx.linkNonce);
   // The person's own browser: "today" for the tools is their day, not UTC's
   if (tx.timeZone) await personVault(env, person).setTimeZone(tx.timeZone);
-  const clear = `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
+  const headers = new Headers();
+  headers.append(
+    "Set-Cookie",
+    `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
+  );
   if (tx.kind === "authorize") {
+    if (tx.invite) headers.append("Set-Cookie", inviteCookie(""));
     const request = tx.authRequest!;
     // Grants belong to the person (removing a member revokes theirs); each
     // app (Claude, ChatGPT) gets its own. Grants from before households have
@@ -398,85 +479,172 @@ async function finish(
       props: { person },
     });
     return page({
-      title: "Connected",
-      body: `<h1>Connected</h1><p>Going back to ${escapeHtml(tx.client?.host ?? "your chat app")}…</p><p><a href="${escapeHtml(redirectTo)}">Continue</a> if nothing happens.</p>`,
+      title: "Done",
+      above: TICK,
+      body: `<p>Now you can ask:</p><p class="say">How did I sleep last night?</p>
+<div class="end"><a class="go" href="${escapeHtml(redirectTo)}">Go back to ${escapeHtml(appName(tx))}</a></div>`,
       refresh: redirectTo,
-      headers: { "Set-Cookie": clear },
+      headers,
     });
   }
-  return signedInPage({ headers: { "Set-Cookie": clear } });
+  return loggedInPage(headers);
 }
 
-function render(id: string, tx: SignInTransaction, error?: string): Response {
-  const c = tx.kind === "authorize" ? tx.client : undefined;
-  const who = c
-    ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to use garmin-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
-        c.known
-          ? ""
-          : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it gets access to your Garmin data.</p>`
-      }`
-    : "";
-  const action = tx.kind === "authorize" ? "/authorize" : "/signin";
-  return formPage({
-    step: formStep(tx, action, hiddenFields({ tx: id })),
-    action,
-    hidden: { tx: id },
-    before: who,
-    error,
-  });
+/** `/no`: "No" on the pages that connect an app. Changes nothing. */
+export function noPage(): Response {
+  return page({ title: "OK, nothing was connected.", body: "<p>You can close this page.</p>" });
 }
 
-function formStep(tx: SignInTransaction, action: string, hidden: string): FormStep {
-  if (tx.stage === "passphrase") {
-    return {
-      title: "Connect to garmin-mcp-app",
-      fields: `<label for="passphrase">garmin-mcp-app password</label>
-<input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
-<p class="muted">The password chosen when this garmin-mcp-app was set up.</p>
-<button type="submit">Continue</button>
-</form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="member">
-<button type="submit" class="secondary">I'm a household member</button>`,
-    };
-  }
-  if (tx.stage === "invite") {
-    return {
-      title: "Join as a household member",
-      fields: `<label for="invite">Invite code</label>
-<input id="invite" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" autofocus>
-<p class="muted">First time? Enter the code you were sent. Already joined? Leave it empty and continue: your Garmin sign-in is enough.</p>
-<button type="submit">Continue</button>
-</form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="owner">
-<button type="submit" class="secondary">I run this garmin-mcp-app</button>`,
-    };
-  }
-  if (tx.stage === "garmin") {
-    const joining = tx.invite
-      ? `<p class="muted">Invite ${escapeHtml(formatInviteCode(tx.invite))} accepted. Sign in with your own Garmin account.</p>`
-      : "";
-    return passwordStep(", encrypted", joining);
-  }
-  if (tx.stage === "switch") {
-    return {
-      title: "Another Garmin account",
-      fields: `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
-<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
-<button type="submit" name="switch" value="yes">Switch to this account</button>
-<button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`,
-    };
-  }
-  return codeStep;
+// ── The steps ─────────────────────────────────────────
+
+function render(id: string, tx: SignInTransaction, shown: Shown = {}): Response {
+  const form = formTo(tx.kind === "authorize" ? "/authorize" : "/signin", { tx: id });
+  const { client } = tx;
+  // An app we don't know gets access too: its address stays in sight
+  const inTitle = tx.stage === "who" || tx.stage === "only-owner";
+  const stranger = client && !client.app && !client.local && !inTitle;
+  return stepPage(
+    STEPS[tx.stage](tx, form, shown),
+    shown,
+    stranger ? `<p class="note">For ${escapeHtml(client.host)}</p>` : undefined,
+  );
+}
+
+type ShowStep = (tx: SignInTransaction, form: Form, shown: Shown) => Step;
+
+const NO = `<a class="quiet" href="/no">No</a>`;
+
+/** The page that asks for access: which app it's for, and when to say no. */
+function accessStep({ client }: SignInTransaction, more: string, rest: string): Step {
+  const { app, local, name = "", host } = client!;
+  const care = app
+    ? `<p>Only if you just asked for this in ${app}. ${more}</p>`
+    : local
+      ? `<p>It calls itself ${escapeHtml(name)}. Only if you just asked for this. ${more}</p>`
+      : `<p class="warn">We don't know this app. Go on only if you're setting it up yourself.</p>${more && `<p>${more}</p>`}`;
+  return {
+    title: `Let ${app ?? (local ? "an app on this computer" : host)} see your Garmin?`,
+    body: care + rest,
+  };
+}
+
+/** Its tools create, change and delete workouts */
+const MORE = "It can change your workouts too.";
+
+const STEPS: Record<SignInTransaction["stage"], ShowStep> = {
+  who: (tx, form) =>
+    accessStep(
+      tx,
+      MORE,
+      form(
+        pick("Yes, I set this up", undefined, { name: "as", value: "owner" }) +
+          pick("Yes, I was invited", undefined, { name: "as", value: "member" }),
+        `<div class="end">${NO}</div>`,
+      ),
+    ),
+  // After an error, only what helps with it: they've read the rest
+  "only-owner": (tx, form, { error, wrong }) =>
+    accessStep(
+      tx,
+      error ? "" : MORE,
+      `${error && !wrong ? "" : OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
+    ),
+  passphrase: (_tx, form, { wrong }) => ({
+    title: "Enter your own password",
+    body: `${OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
+  }),
+  invite: (_tx, form, { wrong, typed }) => ({
+    title: "Enter your invitation code",
+    body: `<p>It's in the invitation you got.</p>${form(
+      field({
+        name: "invite",
+        label: "Code",
+        autocomplete: "off",
+        value: typed,
+        wrong,
+        attributes: `autocapitalize="characters" spellcheck="false"`,
+      }),
+      end("Next"),
+    )}${form("", `<input type="hidden" name="invite" value=""><button class="quiet">I joined before</button>`)}`,
+  }),
+  garmin: (tx, form, shown) =>
+    garminStep(
+      form,
+      shown,
+      tx.role === "member" || isMember(tx.person)
+        ? {
+            hint: "With your own Garmin account.",
+            kept: "is locked away on the server of the person who invited you",
+          }
+        : { kept: "is locked away on your own server" },
+    ),
+  mfa: (_tx, form, shown) => codeStep(form, shown),
+  switch: (tx, form) => ({
+    title: "Use this Garmin account instead?",
+    body: `<p>You used another one before. All your assistants will see this one.</p>${form(
+      "",
+      `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
+<div class="end"><button class="go" name="switch" value="yes">Use this one</button><button class="quiet" name="switch" value="no">Keep the other one</button></div>`,
+    )}`,
+  }),
+};
+
+/** Before the password, the invite or Garmin: still free to answer "who" differently. */
+function isWho(stage: SignInTransaction["stage"]): boolean {
+  return stage === "who" || stage === "passphrase" || stage === "invite";
+}
+
+function isMember(person: Person | undefined): boolean {
+  return person !== undefined && person !== "owner";
+}
+
+/** Who gets access, in a sentence: "Go back to Claude". */
+function appName({ client }: SignInTransaction): string {
+  return client?.app ?? (client?.local ? "the app" : (client?.host ?? "your assistant"));
+}
+
+/** How to start over, as a sentence. */
+function again(tx: SignInTransaction): string {
+  return tx.kind === "signin" ? NEW_LINK : `Go back to ${appName(tx)} and connect again.`;
+}
+
+// ── What went wrong ───────────────────────────────────
+
+const lockedOut = (ms: number) => `Too many wrong tries. ${waitTitle(ms)}.`;
+
+export function ownPasswordError(retryAfterMs?: number): { error: string; wrong: boolean } {
+  return {
+    error: retryAfterMs ? lockedOut(retryAfterMs) : "That password isn't right. Try again.",
+    wrong: !retryAfterMs,
+  };
+}
+
+function inviteError(retryAfterMs?: number): string {
+  return retryAfterMs
+    ? lockedOut(retryAfterMs)
+    : "That code doesn't work. If it was used, or is over a week old, ask for a new one.";
 }
 
 function expiredPage(): Response {
-  return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
+  return stopPage(
+    "Please start again",
+    "This page was open too long, or in another browser. Go back to your chat and start again.",
+    400,
+  );
 }
 
 function tooManyPage(retryAfterMs: number): Response {
-  return errorPage(
-    `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
+  return stopPage(
+    waitTitle(retryAfterMs),
+    "There were too many tries from your network.",
     429,
-    { retryAfterMs },
+    retryAfterMs,
   );
+}
+
+/** Keeps the code of an invitation in the browser that opened it; "" forgets it. */
+export function inviteCookie(code: string): string {
+  return `${INVITE_COOKIE}=${code}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${code ? 86_400 : 0}`;
 }
 
 /**

@@ -12,6 +12,14 @@ export class GarminAuthError extends GarminError {
   }
 }
 
+/** Garmin refused the email and password, or the code. Its other answers to a login are GarminAuthErrors. */
+export class GarminRefusedError extends GarminAuthError {
+  constructor(message: string) {
+    super(message);
+    this.name = "GarminRefusedError";
+  }
+}
+
 export class GarminMfaRequiredError extends GarminError {
   constructor(message: string = "MFA code required") {
     super(message);

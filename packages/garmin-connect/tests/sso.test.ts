@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { login, submitMfa } from "../src/sso.ts";
 import { CookieJar } from "tough-cookie";
-import { GarminNetworkError } from "../src/errors.ts";
+import { GarminAuthError, GarminNetworkError, GarminRefusedError } from "../src/errors.ts";
 
 const config = { domain: "garmin.com", userAgent: "test-agent" };
 const SSO = "https://sso.garmin.com/sso";
@@ -93,6 +93,35 @@ describe("sso.login", () => {
     const err = await login("a@b.com", "pw", config).catch((e) => e);
     expect(err).toBeInstanceOf(GarminNetworkError);
     expect(err.message).toContain("ENOTFOUND");
+  });
+});
+
+// Garmin's form again is its no; any other page says nothing about what was typed
+describe.each([
+  ["a wrong password or code", csrfPage("GARMIN Authentication Application"), true],
+  ["an error page", "<html><head><title>Service Unavailable</title></head></html>", false],
+])("Garmin answers with %s", (_, answer, refused) => {
+  it.each([
+    [
+      "login",
+      () => {
+        mockFetch((_url, init) => html(init.method === "POST" ? answer : csrfPage("Sign In")));
+        return login("a@b.com", "pw", config);
+      },
+    ],
+    [
+      "submitMfa",
+      () => {
+        mockFetch(() => html(answer));
+        const cookies = JSON.stringify(new CookieJar().toJSON());
+        return submitMfa("123456", { signinParams: {}, cookies, csrfToken: "c" }, config);
+      },
+    ],
+  ])("%s", async (_name, attempt) => {
+    const err = await attempt().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GarminAuthError);
+    expect(err instanceof GarminRefusedError).toBe(refused);
+    expect((err as Error).message).toMatch(/failed: "(GARMIN|Service)/);
   });
 });
 

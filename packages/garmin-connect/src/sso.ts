@@ -1,6 +1,11 @@
 import { CookieJar } from "tough-cookie";
 import type { MfaState } from "./types.ts";
-import { GarminAuthError, GarminNetworkError, GarminRateLimitError } from "./errors.ts";
+import {
+  GarminAuthError,
+  GarminNetworkError,
+  GarminRateLimitError,
+  GarminRefusedError,
+} from "./errors.ts";
 
 const CSRF_RE = /name="_csrf"\s+value="(.+?)"/;
 const TITLE_RE = /<title>(.+?)<\/title>/;
@@ -94,10 +99,11 @@ export async function login(
   }
 
   if (title !== "Success") {
-    throw new GarminAuthError(
+    throw notSuccess(
       title
         ? `Login failed: "${title}"`
         : `Login failed: unexpected response (${loginResp.status})`,
+      loginHtml,
     );
   }
 
@@ -141,7 +147,7 @@ export async function submitMfa(
   const title = extractTitle(html);
 
   if (title !== "Success") {
-    throw new GarminAuthError(`MFA verification failed: "${title}"`);
+    throw notSuccess(`MFA verification failed: "${title}"`, html);
   }
 
   const ticket = extractTicket(html);
@@ -149,6 +155,11 @@ export async function submitMfa(
 }
 
 // ── Helpers ─────────────────────────────────────────────
+
+/** Garmin says no by showing its form again; an error page has none. */
+function notSuccess(message: string, html: string): GarminAuthError {
+  return /name="_csrf"/.test(html) ? new GarminRefusedError(message) : new GarminAuthError(message);
+}
 
 async function fetchWithCookies(
   url: string,

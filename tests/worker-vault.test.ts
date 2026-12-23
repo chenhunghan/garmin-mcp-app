@@ -341,7 +341,9 @@ describe("Vault", () => {
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("456")).toBe(false);
-    await vault.setOwner("456");
+    await vault.setName("First");
+    await vault.setOwner("456", "Second");
+    expect(await vault.getName()).toBe("Second");
     expect(await vault.bindOwner("456")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(false);
   });
@@ -489,6 +491,28 @@ describe("household", () => {
     advance(LIMITS.inviteMs + 1);
     expect(await vault.findInvite(later.code)).toBeNull();
     expect(await vault.listInvites()).toEqual([]);
+  });
+
+  it("only the owner can connect until someone is invited or has joined", async () => {
+    const { vault, advance } = setup();
+    expect(await vault.onlyOwner()).toBe(true);
+    const invite = (await vault.createInvite())!;
+    expect(await vault.onlyOwner()).toBe(false);
+    await vault.cancelInvite(invite.id);
+    expect(await vault.onlyOwner()).toBe(true);
+
+    // One that expired doesn't count, though nothing cleaned it up yet
+    await vault.createInvite();
+    advance(LIMITS.inviteMs - 1);
+    expect(await vault.onlyOwner()).toBe(false);
+    advance(1);
+    expect(await vault.onlyOwner()).toBe(true);
+
+    const used = (await vault.createInvite())!;
+    const member = await vault.joinWithInvite(used.code, "g1", "Alex");
+    expect(await vault.onlyOwner()).toBe(false);
+    await vault.removeMember((member as { id: string }).id);
+    expect(await vault.onlyOwner()).toBe(true);
   });
 
   it("caps open invites, and the owner can cancel one", async () => {

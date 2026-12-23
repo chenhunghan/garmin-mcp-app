@@ -7,6 +7,7 @@ import { GarminClient } from "garmin-connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignInPage } from "../src/signin-page.ts";
 import { FakeGarmin } from "./support/garmin.ts";
+import { seePage } from "./support/pages.ts";
 
 const realFetch = globalThis.fetch;
 let garmin: FakeGarmin;
@@ -60,6 +61,10 @@ function send(
   });
 }
 
+/** Checks the page as each of the Worker's is, and saves it to look at with those. */
+const see = ({ html, status }: Answer, step: string) =>
+  seePage(new Response(html, { status }), "On your own computer", step);
+
 const hidden = (html: string) =>
   Object.fromEntries(
     [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]),
@@ -93,10 +98,14 @@ describe("signing in", () => {
     expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/signin\?t=[\w-]{22}$/);
     const form = await send(link);
     expect(form.status).toBe(200);
-    expect(form.html).toContain("Your password goes to Garmin only, once.");
-    expect(form.html).toContain("on this computer.");
+    await see(form, "1 Log in");
+    expect(form.html).toContain("It goes only to Garmin, and isn't kept.");
+    // Not "locked away", as on a server
+    expect(form.html).toContain(
+      "is saved on this computer, where other programs you run could read it.",
+    );
     const done = await submit(link, form.html, RUNNER);
-    expect(done.html).toContain("Signed in to Garmin");
+    expect(await see(done, "3 Done")).toContain("Done. Go back to your chat.");
     expect(garmin.logins).toEqual([RUNNER]);
     expect(savedAccount()).toBe("tok-runner@example.com");
     expect(await reachable(link)).toBe(false);
@@ -106,12 +115,12 @@ describe("signing in", () => {
     const link = await page.link();
     const form = await send(link);
     const code = await submit(link, form.html, { ...RUNNER, email: "mfa@example.com" });
-    expect(code.html).toContain("Garmin sent you a verification code.");
+    expect(await see(code, "2 Code")).toContain("Enter the code from Garmin");
     const wrong = await submit(link, code.html, { code: "000000" });
     expect(wrong.status).toBe(400);
-    expect(wrong.html).toContain("Garmin didn&#39;t accept the verification code");
+    expect(await see(wrong, "2 Wrong code")).toContain("That code isn&#39;t right.");
     const done = await submit(link, wrong.html, { code: "123456" });
-    expect(done.html).toContain("Signed in to Garmin");
+    expect(done.html).toContain("Done. Go back to your chat.");
     expect(savedAccount()).toBe("tok-mfa@example.com");
   });
 
@@ -125,7 +134,7 @@ describe("signing in", () => {
     expect(late.html).toContain('type="password"');
     expect(garmin.calls.filter((c) => c.includes("verifyMFA"))).toEqual([]);
     const done = await submit(link, newer.html, { code: "123456" });
-    expect(done.html).toContain("Signed in to Garmin");
+    expect(done.html).toContain("Done. Go back to your chat.");
   });
 
   it("an empty field isn't sent to Garmin and costs no try", async () => {
@@ -133,23 +142,24 @@ describe("signing in", () => {
     let { html } = await send(link);
     for (let i = 0; i < 6; i++) ({ html } = await submit(link, html, { ...RUNNER, password: " " }));
     expect(garmin.calls).toEqual([]);
-    expect((await submit(link, html, RUNNER)).html).toContain("Signed in to Garmin");
+    expect((await submit(link, html, RUNNER)).html).toContain("Done. Go back to your chat.");
   });
 
   it("a wrong password can be tried again", async () => {
     const link = await page.link();
     const wrong = await submit(link, (await send(link)).html, { ...RUNNER, password: "wrong" });
     expect(wrong.status).toBe(400);
-    expect(wrong.html).toContain("Garmin didn&#39;t accept the sign-in");
+    expect(await see(wrong, "1 Wrong password")).toContain("Garmin didn&#39;t accept that.");
+    expect(wrong.html).toContain(`value="${RUNNER.email}"`);
     expect(wrong.html).not.toContain('value="wrong"');
-    expect((await submit(link, wrong.html, RUNNER)).html).toContain("Signed in to Garmin");
+    expect((await submit(link, wrong.html, RUNNER)).html).toContain("Done. Go back to your chat.");
   });
 
   it("a form sent twice at once is one login, and both see that it worked", async () => {
     const link = await page.link();
     const { html } = await send(link);
     const answers = await Promise.all([submit(link, html, RUNNER), submit(link, html, RUNNER)]);
-    expect(answers.map((a) => a.html.includes("Signed in to Garmin"))).toEqual([true, true]);
+    expect(answers.map((a) => a.html.includes("Done. Go back to your chat."))).toEqual([true, true]);
     expect(garmin.logins).toHaveLength(1);
   });
 
@@ -157,8 +167,11 @@ describe("signing in", () => {
     dir = join(dir, "file");
     writeFileSync(dir, "");
     const link = await page.link();
-    const { status, html } = await submit(link, (await send(link)).html, RUNNER);
-    expect(status).toBe(400);
+    const answer = await submit(link, (await send(link)).html, RUNNER);
+    expect(answer.status).toBe(400);
+    const html = await see(answer, "1 Couldn't be saved");
+    expect(html).toContain("Your login couldn&#39;t be saved on this computer.");
+    // For whoever has to find out why
     expect(html).toContain("Couldn&#39;t change the saved Garmin sign-in");
     expect(html).not.toContain("didn&#39;t accept");
   });
@@ -169,9 +182,9 @@ describe("only the person at this computer, with the link", () => {
     const link = await page.link();
     const { port } = new URL(link);
     for (const Host of [`evil.example:${port}`, `localhost:${port}`, "127.0.0.1"]) {
-      const { status, html } = await send(link, { headers: { Host } });
-      expect(status, Host).toBe(403);
-      expect(html).not.toContain("<form");
+      const answer = await send(link, { headers: { Host } });
+      expect(answer.status, Host).toBe(403);
+      expect(await see(answer, "Another address")).not.toContain("<form");
     }
   });
 
@@ -223,6 +236,7 @@ describe("only the person at this computer, with the link", () => {
       expect((await submit(link, html, { ...RUNNER, t })).status).toBe(410);
     }
     expect((await send(link, { target: "/signin" })).status).toBe(410);
+    await see(await send(link, { target: "/" }), "No such page");
     expect(garmin.calls).toEqual([]);
   });
 
@@ -247,6 +261,7 @@ describe("only the person at this computer, with the link", () => {
     const { html } = await send(link);
     const large = await submit(link, html, { ...RUNNER, password: "x".repeat(20_000) });
     expect(large.status).toBe(413);
+    await see(large, "Too long");
     expect(garmin.calls).toEqual([]);
   });
 });
@@ -261,7 +276,9 @@ describe("limits", () => {
     expect(answers.map((a) => a.status).toSorted()).toEqual([
       400, 400, 400, 400, 400, 429, 429, 429, 429,
     ]);
-    expect(answers.at(-1)!.html).toContain("ask in your chat for a new sign-in link");
+    expect(await see(answers.at(-1)!, "Too many tries")).toContain(
+      "Ask in your chat for a new link.",
+    );
     // The next link is a new one
     expect(await page.link()).not.toBe(link);
     expect((await send(link)).status).toBe(410);
@@ -278,7 +295,7 @@ describe("limits", () => {
     for (let i = 0; i < 4; i++) await sendGuesses(5);
     const [refused] = await sendGuesses(1);
     expect(refused!.status).toBe(429);
-    expect(refused!.html).toContain("Wait 15 minutes");
+    expect(await see(refused!, "Too many tries with new links")).toContain("Try again in 15 minutes");
     expect(garmin.logins).toHaveLength(20);
     vi.setSystemTime(Date.now() + 15 * 60_000 + 1);
     await sendGuesses(1);
@@ -296,7 +313,7 @@ describe("limits", () => {
     vi.setSystemTime(Date.now() + 60_000);
     const old = await send(link);
     expect(old.status).toBe(410);
-    expect(old.html).toContain("Ask again in your chat for a new one.");
+    expect(await see(old, "Link used or too old")).toContain("Ask in your chat for a new one.");
     expect(await page.link()).not.toBe(link);
   });
 
@@ -314,7 +331,7 @@ describe("limits", () => {
       ...RUNNER,
       email: "other@example.com",
     });
-    expect(done.html).toContain("Signed in to Garmin");
+    expect(done.html).toContain("Done. Go back to your chat.");
     expect(savedAccount()).toBe("tok-other@example.com");
   });
 });

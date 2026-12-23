@@ -9,22 +9,26 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { GarminStorageError, type GarminClient, type MfaState } from "garmin-connect";
+import type { GarminClient, MfaState } from "garmin-connect";
 import {
   NEW_LINK,
   SIGN_IN_LIMITS,
   codeStep,
-  errorPage,
-  formPage,
+  formTo,
+  garminError,
+  garminStep,
   linkUsedPage,
-  passwordStep,
-  refusedMessage,
-  signedInPage,
+  loggedInPage,
+  stepPage,
+  stopPage,
   tooManyLoginsPage,
+  type Shown,
 } from "./signin-forms.js";
 
-const place = "on your computer";
 const PATH = "/signin";
+/** Nothing locks it away here, as a server does: the files are only this user's */
+const KEPT = "is saved on this computer, where other programs you run could read it";
+const OPEN_AGAIN = "Open the link in your chat again.";
 /** An email, a password and a code are far smaller */
 const MAX_BODY = 16 * 1024;
 
@@ -97,7 +101,7 @@ export class SignInPage {
     const host = `127.0.0.1:${(http.address() as AddressInfo).port}`;
     http.on("request", async (req, res) => {
       const answer = await this.answer(req, host).catch(() =>
-        errorPage("Something went wrong. Try again.", 500, { place }),
+        stopPage("Something went wrong", OPEN_AGAIN, 500),
       );
       const headers = Object.fromEntries(answer.headers);
       // Browsers hide the Origin of a form from a page that sends no referrer at all
@@ -119,21 +123,21 @@ export class SignInPage {
       headers.host !== host ||
       (headers.origin ?? (posted ? "" : `http://${host}`)) !== `http://${host}`
     ) {
-      return errorPage(`Open this page at its own address, http://${host}.`, 403, { place });
+      return stopPage("This isn't the page's own address", OPEN_AGAIN, 403);
     }
     const [path, query] = (req.url ?? "").split("?", 2);
-    if (path !== PATH) return errorPage("There's no such page.", 404, { place });
+    if (path !== PATH) return noSuchPage(404);
     if (posted) {
       const form = await readForm(req);
-      if (!form) return errorPage("That request isn't a form from this page.", 413, { place });
+      if (!form) return stopPage("That was too long", OPEN_AGAIN, 413);
       const turn = this.queue.then(() => this.submit(form));
       this.queue = turn.catch(() => undefined);
       return turn;
     }
-    if (method !== "GET") return errorPage("There's no such page.", 405, { place });
+    if (method !== "GET") return noSuchPage(405);
     // Opening the link doesn't use it up (previews, reloads): signing in does
     const link = this.find(new URLSearchParams(query).get("t"));
-    return link && !link.done ? this.form(link) : linkUsedPage(place);
+    return link && !link.done ? this.form(link) : linkUsedPage();
   }
 
   private find(token: string | null): Link | null {
@@ -143,30 +147,26 @@ export class SignInPage {
     return link.expiresAt > Date.now() ? link : null;
   }
 
-  private form(link: Link, error?: string, mfa?: Link["mfa"]): Response {
-    return formPage({
-      step: mfa ? codeStep : passwordStep(" on this computer"),
-      action: PATH,
-      hidden: { t: link.token, ...(mfa && { mfa: mfa.id }) },
-      error,
-      place,
-    });
+  private form(link: Link, shown: Shown = {}, mfa?: Link["mfa"]): Response {
+    const form = formTo(PATH, { t: link.token, ...(mfa && { mfa: mfa.id }) });
+    return stepPage(mfa ? codeStep(form, shown) : garminStep(form, shown, { kept: KEPT }), shown);
   }
 
   private async submit(form: URLSearchParams): Promise<Response> {
     const link = this.find(form.get("t"));
-    if (!link) return linkUsedPage(place);
+    if (!link) return linkUsedPage();
     // The same form sent twice: it did sign in
-    if (link.done) return signedInPage({ place });
+    if (link.done) return loggedInPage();
     const field = (name: string) => form.get(name)?.trim() ?? "";
     const mfa = form.has("mfa") ? link.mfa : undefined;
     // A code for a login that another tab replaced
     if (form.has("mfa") && mfa?.id !== form.get("mfa")) return this.form(link);
     const needed = mfa ? ["code"] : ["email", "password"];
-    if (needed.some((name) => !field(name))) return this.form(link, undefined, mfa);
+    const typed = mfa ? undefined : field("email");
+    if (needed.some((name) => !field(name))) return this.form(link, { typed }, mfa);
 
     const refused = this.reserveLogin(link);
-    if (refused) return tooManyLoginsPage(refused, NEW_LINK, place);
+    if (refused) return tooManyLoginsPage(refused, NEW_LINK);
     try {
       const client = this.newClient();
       if (mfa) {
@@ -175,19 +175,15 @@ export class SignInPage {
         const result = await client.login(field("email"), form.get("password")!);
         if (result.status === "needs_mfa") {
           link.mfa = { id: randomUUID(), state: result.mfaState };
-          return this.form(link, undefined, link.mfa);
+          return this.form(link, {}, link.mfa);
         }
       }
     } catch (err) {
-      const message =
-        err instanceof GarminStorageError
-          ? err.message
-          : refusedMessage(mfa ? "verification code" : "sign-in", err);
-      return this.form(link, message, mfa);
+      return this.form(link, { ...garminError(err, mfa !== undefined), typed }, mfa);
     }
     link.done = true;
     this.close();
-    return signedInPage({ place });
+    return loggedInPage();
   }
 
   /** Counts a Garmin login before it's made, so that no guess is free. */
@@ -206,6 +202,8 @@ export class SignInPage {
     return null;
   }
 }
+
+const noSuchPage = (status: number) => stopPage("There's no such page", OPEN_AGAIN, status);
 
 /** Null when it's too large. */
 async function readForm(req: IncomingMessage): Promise<URLSearchParams | null> {

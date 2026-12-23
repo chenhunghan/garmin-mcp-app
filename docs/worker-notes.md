@@ -15,10 +15,10 @@ the stdio bundle contains nothing from `src/worker/`.
 | `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/garmin-mcp-app`, in-memory login key, sign-in page on 127.0.0.1 (`src/signin-page.ts`). |
 | `src/worker/index.ts` | `OAuthProvider` (per request origin) → `/mcp` (`createMcpHandler`, stateless, for the token's person), `/authorize`, `/signin`, `/owner`, `/join`, `/`. |
 | `src/worker/vault.ts`, `vault-do.ts` | SQLite Durable Objects of one class, sealed with AES-GCM: `owner` (the owner's Garmin data, plus what the server shares: sign-ins, links, invites, members, sessions, rate limits), `member:<id>` (a member's Garmin data), `keyring` (the generated key). Plain class + thin DO wrapper, so it's unit-tested in Node. |
-| `src/worker/authorize.ts` | Owner: password → Garmin → MFA. Member: invite code (first time) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
-| `src/html.ts`, `src/signin-forms.ts` | The page shell, and the Garmin steps with their words and limits. The stdio build's own sign-in page uses them too. |
+| `src/worker/authorize.ts` | Who (owner or invited)? Not asked while only the owner can connect. Owner: password → Garmin → MFA. Member: invite code (first time, from a cookie when the invitation was opened in this browser) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
+| `src/html.ts`, `src/signin-forms.ts` | The pages' design and parts, one question per page, and the Garmin steps with their words and limits. The stdio build's own sign-in page uses them too. |
 | `src/worker/signin.ts` | Signs in with in-memory tokens and reads the Garmin `profileId`; `keep()` saves to a vault only if that vault is unclaimed or the same account. |
-| `src/worker/owner.ts`, `join.ts`, `landing.ts` | Owner page (password, 30-min session, CSRF token: household, invites, removal, update check), invite page, setup page. |
+| `src/worker/owner.ts`, `join.ts`, `landing.ts` | Settings (password, 30-min session, CSRF token: household, invites, removal, update check), invitation page, steps to add it to an assistant. |
 | `src/worker/deps.ts` | `remoteDeps()`: vault token storage, Cache API caches, app from `ASSETS`, request budget 40, time zone. |
 
 ## Decisions taken while implementing
@@ -33,13 +33,32 @@ the stdio bundle contains nothing from `src/worker/`.
 - **The Garmin step is skipped** at `/authorize` when the vault already has
   tokens: connecting a second client (ChatGPT after Claude) needs only the passphrase.
 - **Browser binding:** each sign-in is a vault record keyed by a random id in
-  the form, plus a `__Host-` cookie whose SHA-256 is stored with it. The pages
-  show the client's name and redirect host (from `describeConsent`); a
-  registered client's name is marked "not verified" (only a CIMD domain is),
-  and a redirect address other than a known chat app's callback gets a warning.
+  the form, plus a `__Host-` cookie whose SHA-256 is stored with it. The first
+  page names who gets access by the redirect address (from `describeConsent`):
+  "Claude" for its callback, "an app on this computer" for a loopback address
+  (with the name it gives itself), and anything else by its host with a warning,
+  which then stays on every step. A name an app gives itself is never shown as who it is.
   The whole address is compared: a host alone would also cover callbacks there
   that anyone can set up. OAuth errors are redirected only to those callbacks and
   to the user's own computer, so the server isn't an open redirect.
+- **Owner or invited is asked first,** together with the consent, so nobody who was
+  invited sees a password field and types their Garmin password into it. Opening an
+  invitation keeps its code in a cookie for a day (`__Host-rc-invite`, HttpOnly, Strict),
+  so in the same browser nobody types it. The cookie is only read when someone says they
+  were invited, counts toward the lockout like a typed code, and is dropped once it's
+  used or wrong. Opening the invitation, or a link preview, never uses it up. A step's
+  form sent again (a double click, an old page) isn't taken for a wrong password or
+  for "I joined before".
+- **Not asked while there's one answer:** with no member and no open invitation
+  (`onlyOwner`), the page that asks for access takes the owner's password itself. When
+  someone is invited while that page is open, or an invitation this browser opened was
+  cancelled since, a wrong password there leads to the question. (The Strict cookie comes
+  along with the form, not when the assistant's site leads here.) So a stranger with a
+  connect link can tell whether anyone else is on the server or invited, but not who.
+- **Password managers:** Garmin's login and the owner's password are two logins on one
+  site, and every Worker of the account counts as the same site (`workers.dev` is a
+  public suffix). So the owner's password carries a user name nobody types, "My Garmin
+  server", and a form with a password has exactly one button.
 - **Nothing written for strangers:** before the passphrase is right (or, for a
   one-time link, the owner's Garmin sign-in succeeded) a visit only creates its
   10-minute sign-in record. The browser's time zone rides in that record and
@@ -74,7 +93,7 @@ the stdio bundle contains nothing from `src/worker/`.
   account offers to switch to it; a one-time link refuses it.
 - **A changed TOKEN_ENCRYPTION_KEY** makes the sealed records unreadable: they're
   dropped (sign in to Garmin again), while a short key fails loudly and the
-  landing page says so.
+  `/` says so.
 - **Generated key:** without `TOKEN_ENCRYPTION_KEY` (or with an empty one, as the
   Deploy button may set), the `keyring` Durable Object creates 32 random bytes on
   first use and every vault asks it for them. Deploying asks only for the
@@ -123,7 +142,7 @@ the stdio bundle contains nothing from `src/worker/`.
   (`scripts/update-bootstrap.mjs`) for a one-time commit.
 - **The last step is a page, not a redirect:** browsers check `form-action` at every
   redirect after a form post, and a chat app's return page may redirect again. So
-  "Connected" goes on by itself (meta refresh) and `form-action` stays `'self'`.
+  "Done" goes on by itself (meta refresh) and `form-action` stays `'self'`.
 - **Sign-in through the AuthAdapter.** `garmin-login`/`garmin-submit-mfa` call
   `deps.auth.login/submitMfa`; remotely the tokens must not reach the vault before
   the owner check, so the login can't go through the shared client.
@@ -179,7 +198,7 @@ the stdio bundle contains nothing from `src/worker/`.
 - [ ] S4: Deploy button from the repo root on a free account without a card (npm workspaces, `npm run build`).
 - [ ] S5: UI rendering on Claude web, Claude desktop (remote connector), Claude iOS/Android, ChatGPT web; text fallback everywhere.
 - [ ] Wrong passphrase rejected, lockout, second Garmin account rejected (also covered by `test:worker`).
-- [ ] Household on real devices: invite from the owner page on a phone, a second person joins from Claude iOS/Android, sees only their data; removal disconnects them.
+- [ ] Household on real devices: invite from the settings on a phone, a second person joins from Claude iOS/Android, sees only their data; removal disconnects them.
 - [ ] The updater in a real copy: daily run, manual run, Workers Builds redeploys after its push.
 - [ ] Garmin token revoked → sign-in form where the UI renders, working one-time link elsewhere, no reconnect.
 - [ ] No tool exceeds the free plan's CPU limit (replay data, briefing), nor

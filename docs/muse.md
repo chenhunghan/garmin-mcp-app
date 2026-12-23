@@ -33,6 +33,22 @@ Set an explicit `User-Agent` header on MCP requests (for example
 workers.dev with error 1010, including Python-urllib's, which shows up
 as HTTP 403 on the first tool call even with a valid credential.
 
+## What the user sees when connecting
+
+The Worker's page asks one thing at a time:
+
+1. "Let Muse see your Garmin?" The person who deployed the Worker
+   enters their own password. That's the one they made up as
+   `OWNER_PASSPHRASE` when deploying, not their Garmin password.
+2. Only once they've invited someone, the first page asks who it is
+   instead. The one who deployed it chooses *Yes, I set this up* and
+   enters the password next. Someone they invited chooses *Yes, I was
+   invited*.
+3. "Log in to Garmin", with their own Garmin account, and the code
+   Garmin sends if they use two-step login. The one who deployed it
+   skips this if the Worker already has their Garmin login.
+4. "Done", and back to Muse by itself.
+
 ## Tools
 
 List tools first. From their descriptions and annotations, not
@@ -70,7 +86,11 @@ Claude Desktop or VS Code.
 
 ## Household
 
-If the user says they are a household member, they use the owner's
-Worker URL, choose *I'm a household member* on the Worker page, enter
-the invite code, and sign in with their own Garmin account. They deploy
-nothing themselves.
+If someone invited the user, they use that person's Worker URL and
+deploy nothing themselves. They open the invitation, then connect as
+above, choose *Yes, I was invited* and log in with their own Garmin
+account. If the page asks for a code, it's in the invitation. Someone
+who joined earlier chooses *I joined before* there instead.
+
+To invite someone, the person who deployed the Worker opens its address,
+then *Settings*, *Family* and *Invite someone*.

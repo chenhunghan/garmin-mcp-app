@@ -39,8 +39,8 @@ export interface Tokens {
 export interface SignInTransaction {
   kind: "authorize" | "signin";
   /**
-   * authorize: who is connecting. "owner" asks for the passphrase; "member"
-   * signs in to Garmin (with an invite code the first time).
+   * authorize: who is connecting. "owner" gave the passphrase; "member" signs
+   * in to Garmin (with an invite code the first time).
    */
   role?: "owner" | "member";
   /** member: a checked invite code, used up when the Garmin sign-in succeeds */
@@ -50,22 +50,28 @@ export interface SignInTransaction {
   /** authorize: the parsed OAuth request to complete */
   authRequest?: AuthRequest;
   /**
-   * authorize: who's asking, shown on every step. `verified`: the name is a
-   * CIMD domain; `known`: the redirect is a known chat app's callback.
+   * authorize: who's asking, which is whoever owns the return address, not the
+   * name an app gives itself. `app`: the chat app whose callback it is, when we
+   * know it; `local`: an app on the person's own computer, called `name`.
    */
-  client?: { name: string; verified: boolean; host: string; known: boolean };
+  client?: { host: string; app?: string; local?: boolean; name?: string };
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
   /** Steps saved so far (updateSignIn) */
   rev?: number;
-  stage: "passphrase" | "invite" | "garmin" | "mfa" | "switch";
+  /**
+   * authorize starts at "who" (the owner or a member), or at "only-owner" (the
+   * passphrase, on the page that asks for access) while nobody else can
+   * connect; signin at "garmin"
+   */
+  stage: "who" | "only-owner" | "passphrase" | "invite" | "garmin" | "mfa" | "switch";
   mfaState?: MfaState;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds */
   linkNonce?: string;
   /** authorize: the time zone of the browser, kept once the passphrase is right */
   timeZone?: string;
   /** authorize, stage "switch": another Garmin account signed in, waiting for confirmation */
-  switchTo?: { garminId: string; tokens: Tokens };
+  switchTo?: { garminId: string; tokens: Tokens; name?: string };
 }
 
 export const LIMITS = {
@@ -403,9 +409,14 @@ export class Vault {
     return this.storage.get<string>("owner");
   }
 
-  /** Links this server to another Garmin account (the owner confirmed it with the passphrase). */
-  async setOwner(garminId: string): Promise<void> {
+  /**
+   * Links this server to another Garmin account (the owner confirmed it with the
+   * passphrase), under its own name: the old account's is forgotten.
+   */
+  async setOwner(garminId: string, name?: string): Promise<void> {
     await this.storage.put("owner", garminId);
+    if (name) await this.storage.put("name", name);
+    else await this.storage.delete("name");
   }
 
   // ── Settings ──────────────────────────────────────
@@ -538,6 +549,16 @@ export class Vault {
     if (!invite) return false;
     await this.storage.delete(`invite:${invite.id}`);
     return true;
+  }
+
+  /** Nobody has joined and no invite is open: whoever connects is the owner. */
+  async onlyOwner(): Promise<boolean> {
+    // Both at once: someone joining in between would be in neither
+    const [members, invites] = await Promise.all([
+      this.storage.list({ prefix: "member:" }),
+      this.storage.list<{ exp: number }>({ prefix: "invite:" }),
+    ]);
+    return members.size === 0 && [...invites.values()].every((i) => i.exp <= this.now());
   }
 
   async listMembers(): Promise<Member[]> {

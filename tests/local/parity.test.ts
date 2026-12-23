@@ -269,15 +269,13 @@ describe("the same sign-in", () => {
     expect(steps!).toContain("totalSteps");
   });
 
-  /** A page's words, without what says where it runs. */
+  /** A page's words, without what says where the sign-in is kept. */
   const words = (html: string) =>
     html
       .replace(/<style>[^]*?<\/style>/, "")
       .replace(/<input type="hidden"[^>]*>/g, "")
-      .replace("self-hosted", "<place>")
-      .replace("on your computer", "<place>")
-      .replace("returns, encrypted.", "returns <kept>.")
-      .replace("returns on this computer.", "returns <kept>.");
+      .replace("is locked away on your own server.", "<kept>.")
+      .replace("is saved on this computer, where other programs you run could read it.", "<kept>.");
 
   it("on the linked page, with the same words", async () => {
     await expectSame({ "garmin-logout": {} });
@@ -285,10 +283,10 @@ describe("the same sign-in", () => {
     const local = await link(here);
     const page = await (await fetch(local)).text();
     const steps: [Record<string, string>, string][] = [
-      [{ email: "mfa@example.com", password: "wrong" }, "Garmin didn&#39;t accept the sign-in"],
-      [{ email: "mfa@example.com", password: "pw" }, "Garmin sent you a verification code."],
-      [{ code: "000000" }, "Garmin didn&#39;t accept the verification code"],
-      [{ code: "123456" }, "Signed in to Garmin"],
+      [{ email: "mfa@example.com", password: "wrong" }, "Garmin didn&#39;t accept that."],
+      [{ email: "mfa@example.com", password: "pw" }, "Enter the code from Garmin"],
+      [{ code: "000000" }, "That code isn&#39;t right."],
+      [{ code: "123456" }, "Done. Go back to your chat."],
     ];
     const browser = new Browser();
     await browser.send((await link(there)).slice(ORIGIN.length));

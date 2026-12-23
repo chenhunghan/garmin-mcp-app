@@ -162,9 +162,10 @@ export function carryOver(release, yours) {
     if (existing) edits.push({ start: existing.start, end: existing.end, text: literal });
     else {
       // Right after the object's last value, before any trailing comma or
-      // comment: { "binding": "X", "id": "…" }
-      const insertAt = values.findLast((v) => v.path.length === path.length && v.path.slice(0, -1).every((p, k) => p === path[k])).end;
-      edits.push({ start: insertAt, end: insertAt, text: `, ${JSON.stringify(path.at(-1))}: ${literal}` });
+      // comment: { "binding": "X", "id": "…" }. An empty object: after its "{".
+      const last = values.findLast((v) => v.path.length === path.length && v.path.slice(0, -1).every((p, k) => p === path[k]));
+      const insertAt = last ? last.end : at(path.slice(0, -1)).start + 1;
+      edits.push({ start: insertAt, end: insertAt, text: `${last ? "," : ""} ${JSON.stringify(path.at(-1))}: ${literal}` });
     }
   }
   let out = release;

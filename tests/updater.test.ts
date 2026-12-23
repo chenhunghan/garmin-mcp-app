@@ -275,6 +275,13 @@ describe("mergeWrangler", () => {
       expect(parse(text).env.dev).toEqual({ name: "my-dev", kv_namespaces: [{ binding: "OAUTH_KV", id: DEV_ID }] });
     });
 
+    it("writes the name into an environment the release left empty", () => {
+      const next = released.replace(/"dev": {[^]*? {4}},/, '"dev": { /* nothing */ },');
+      expect(parse(next).env).toEqual({ dev: {} });
+      const { text } = mergeWrangler(copy, null, next);
+      expect(parse(text).env).toEqual({ dev: { name: "my-dev" } });
+    });
+
     it("lets a release drop the environment", () => {
       const next = released.replace(/ {2}"env": [^]*? {2}},\n(?=})/, "");
       expect(parse(next)).not.toHaveProperty("env");

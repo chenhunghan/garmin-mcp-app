@@ -4,7 +4,7 @@
  * words, usable with a screen reader and a password manager. With
  * PAGES_OUT=file.jsonl they're also saved, to look at together.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import {
   Browser,
@@ -55,6 +55,13 @@ async function connectOwner(email = "owner@example.com"): Promise<string> {
   if (browser.html.includes('name="password"')) await browser.post(at, { email, password: "x" });
   return exchangeCode(claude, goesTo(browser.html), verifier, CLAUDE);
 }
+
+/** GitHub's answer comes after the page that asked: opens the list until it's there. */
+const until = (owner: Owner, update: string) =>
+  vi.waitFor(async () => {
+    await owner.send("/owner");
+    expect(owner.html).toContain(update);
+  }, 10_000);
 
 /** A new invitation's code. */
 async function invite(owner?: Owner): Promise<string> {
@@ -598,6 +605,7 @@ describe("settings", () => {
     expect(await see("", "2 List, new server")).toContain("Only you");
     await see("?see=garmin", "3 Garmin, not connected");
     await see("?see=family", "3 Family, nobody yet");
+    await until(owner, "Up to date");
     expect(await see("?see=updates", "3 Updates")).toContain("You&#39;re up to date");
 
     await connectOwner();
@@ -649,15 +657,24 @@ describe("settings", () => {
     await seePage(late, "Invited", "No room left");
   });
 
-  it("tells about a newer version, or that it couldn't look", async () => {
+  it("tells about a newer version without waiting for GitHub", async () => {
     fake.latestVersion = "99.0.0";
+    let answer!: () => void;
+    fake.github = new Promise((resolve) => (answer = resolve));
     await freshWorker();
+    // Nothing is known yet, and the pages don't pretend it is
     const owner = await ownerPage();
-    expect(owner.html).toContain("Version 99.0.0 is coming");
+    expect(owner.html).toContain(`Version ${pkg.version}`);
+    const unknown = await seePage(
+      await owner.send("/owner?see=updates"),
+      flow,
+      "3 Updates, new server",
+    );
+    expect(unknown).toContain(`You have version ${pkg.version}`);
+    expect(unknown).not.toContain("up to date");
+    answer();
+    fake.github = undefined;
+    await until(owner, "Version 99.0.0 is out");
     await seePage(await owner.send("/owner?see=updates"), flow, "3 Updates, newer version");
-    fake.latestVersion = undefined;
-    await freshWorker();
-    const offline = await ownerPage();
-    await seePage(await offline.send("/owner?see=updates"), flow, "3 Updates, can't tell");
   });
 });

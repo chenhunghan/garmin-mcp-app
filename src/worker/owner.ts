@@ -16,7 +16,7 @@ import {
   page,
   pick,
 } from "../html.js";
-import { LIMITS, formatInviteCode, type Invite, type Member } from "./vault.js";
+import { LIMITS, formatInviteCode, type Invite, type Latest, type Member } from "./vault.js";
 
 const COOKIE = "__Host-rc-owner";
 const PACKAGE_URL =
@@ -28,7 +28,15 @@ const FAMILY = "/owner?see=family";
 /** Nothing to do here: back to the list. `quiet`: another choice under it */
 const ok = (quiet = "") => `<div class="end"><a class="go" href="/owner">OK</a>${quiet}</div>`;
 
-export async function handleOwner(request: Request, env: Env, version: string): Promise<Response> {
+/** Keeps the Worker running for this after its answer: ctx.waitUntil */
+type After = (work: Promise<unknown>) => void;
+
+export async function handleOwner(
+  request: Request,
+  env: Env,
+  version: string,
+  after: After,
+): Promise<Response> {
   const vault = vaultOf(env);
   const session = cookie(request, COOKIE) ?? "";
   const signedIn = await vault.checkSession(session);
@@ -85,9 +93,9 @@ export async function handleOwner(request: Request, env: Env, version: string): 
     case "family":
       return familyPage(env, searchParams.has("full"), button);
     case "updates":
-      return updatesPage(version, await latestVersion());
+      return updatesPage(version, await latestVersion(env, after));
   }
-  return settings(env, version, button);
+  return settings(env, version, button, after);
 }
 
 type Button = (action: string, label: string, cls: "go" | "quiet", id?: string) => string;
@@ -116,20 +124,25 @@ function loginPage({ error, wrong }: { error?: string; wrong?: boolean } = {}): 
   });
 }
 
-async function settings(env: Env, version: string, button: Button): Promise<Response> {
+async function settings(
+  env: Env,
+  version: string,
+  button: Button,
+  after: After,
+): Promise<Response> {
   const vault = vaultOf(env);
   const [tokens, members, latest] = await Promise.all([
     vault.loadTokens(),
     vault.listMembers(),
-    latestVersion(),
+    latestVersion(env, after),
   ]);
   const others = members.length;
   const update =
-    latest === null
-      ? `Version ${version}`
-      : newer(latest, version)
-        ? `Version ${latest} is coming`
-        : "Up to date";
+    latest && newer(latest.version, version)
+      ? `Version ${latest.version} is out`
+      : latest?.recent
+        ? "Up to date"
+        : `Version ${version}`;
   return page({
     title: "Settings",
     body: `<div class="fields">${
@@ -205,11 +218,12 @@ function removePage(member: Member, button: Button): Response {
   });
 }
 
-function updatesPage(version: string, latest: string | null): Response {
-  if (latest !== null && newer(latest, version)) {
+/** A newer version stays true however old the answer is; "up to date" doesn't. */
+function updatesPage(version: string, latest: Latest | null): Response {
+  if (latest && newer(latest.version, version)) {
     return page({
-      title: `Version ${latest} is coming`,
-      body: `<p>It comes by itself within a day. You have ${escapeHtml(version)}.</p>${ok(
+      title: `Version ${latest.version} is out`,
+      body: `<p>You have ${escapeHtml(version)}. New ones come by themselves within a day.</p>${ok(
         ask(
           "It didn't come",
           `Updates may not be turned on: <a href="${UPDATES_GUIDE}">see how</a>. To update now, open your copy on GitHub, then <b>Actions</b>, <b>Update garmin-mcp-app</b> and <b>Run workflow</b>.`,
@@ -218,8 +232,8 @@ function updatesPage(version: string, latest: string | null): Response {
     });
   }
   return page({
-    title: latest === null ? "Couldn't check for updates" : "You're up to date",
-    body: `<p>You have version ${escapeHtml(version)}. New ones come by themselves.</p>${ok()}`,
+    title: latest?.recent ? "You're up to date" : `You have version ${version}`,
+    body: `<p>${latest?.recent ? `You have version ${escapeHtml(version)}. ` : ""}New ones come by themselves.</p>${ok()}`,
   });
 }
 
@@ -249,26 +263,31 @@ export async function removeMember(env: Env, id: string): Promise<void> {
   } while (cursor);
 }
 
-let latestCache: { at: number; version: string | null } | undefined;
+/**
+ * The latest release this server knows of. No page waits for GitHub: when the
+ * answer isn't recent, a new one is fetched meanwhile, for the next page.
+ */
+async function latestVersion(env: Env, after: After): Promise<Latest | null> {
+  const latest = await vaultOf(env).getLatest();
+  if (!latest?.recent) after(askGitHub(env));
+  return latest;
+}
 
-/** The latest released version (main's package.json), checked at most every 6 hours. */
-async function latestVersion(): Promise<string | null> {
-  if (latestCache && Date.now() - latestCache.at < 6 * 3_600_000) return latestCache.version;
-  let version: string | null = null;
+/** Keeps main's version (package.json) in the owner's vault. */
+async function askGitHub(env: Env): Promise<void> {
   try {
     const res = await fetch(PACKAGE_URL, {
       headers: { "User-Agent": "garmin-mcp-app-self-hosted" },
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(10_000),
     });
-    if (res.ok) {
-      const v = ((await res.json()) as { version?: unknown }).version;
-      if (typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v)) version = v;
+    if (!res.ok) return;
+    const { version } = (await res.json()) as { version?: unknown };
+    if (typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version)) {
+      await vaultOf(env).setLatest(version);
     }
   } catch {
-    // Offline or GitHub is down: say so on the page
+    // Offline or GitHub is down: what's known stays, and the next page asks again
   }
-  latestCache = { at: Date.now(), version };
-  return version;
 }
 
 /** Whether version `a` is newer than `b` (x.y.z). */

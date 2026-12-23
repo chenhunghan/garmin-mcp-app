@@ -59,8 +59,10 @@ the stdio bundle contains nothing from `src/worker/`.
 - **A step is saved only if no other was since its request loaded the sign-in**
   (`updateSignIn` counts them), so a slow request can't undo a newer step or bring an
   ended sign-in back. Two that both
-  finish (a double click) both get a code: the browser follows the second, and the
-  first's grant expires unused after 10 minutes.
+  finish (a double click) both get a code, and the browser follows the second. The
+  OAuth library lets a new grant replace the app's older ones, so in the rare case
+  that the first request finishes last, that code no longer works and the person
+  connects again.
 - **Plain HTTP is moved to HTTPS** in the Worker: `workers.dev` answers both.
 - **One-time links are used up by signing in, not by opening them:** link
   previews, scanners and reloads would otherwise spend them. A sign-in claims

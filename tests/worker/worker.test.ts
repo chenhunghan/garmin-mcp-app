@@ -279,6 +279,11 @@ class Browser {
   }
 }
 
+/** The Garmin account a switch page asks about. */
+function accountAsked(html: string): string {
+  return /name="account" value="([^"]+)"/.exec(html)![1]!;
+}
+
 async function startAuthorize(clientId: string, opts: { ip?: string } = {}) {
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
@@ -796,7 +801,10 @@ describe("self-hosted Worker", () => {
     // The password form sent again isn't an answer to this question
     await browser.post("/authorize", { email: "other@example.com", password: "pw-3" });
     expect(browser.html).toContain('name="switch"');
-    const res = await browser.post("/authorize", { switch: "yes" });
+    const res = await browser.post("/authorize", {
+      switch: "yes",
+      account: accountAsked(browser.html),
+    });
     expect(res.status).toBe(200);
     const token = await exchangeCode(clientId, goesTo(browser.html), verifier);
     const client2 = await mcpClient(token);
@@ -998,6 +1006,44 @@ describe("sign-in limits", () => {
     expect(garminCalls.length).toBe(before);
     // The code gets past Garmin; without an invite this account can't join
     expect((await tab.post("/authorize", { code: "123456" })).status).toBe(403);
+  });
+
+  it("an account refused late doesn't end a sign-in that got further meanwhile", async () => {
+    const tab = await stranger(await registerClient(), "203.0.113.108");
+    const hold = holdProfile("stranger@example.com");
+    const late = tab.post("/authorize", { email: "stranger@example.com", password: "x" });
+    await hold.waiting(1);
+    await tab.post("/authorize", { email: "mfa@example.com", password: "x" });
+    expect(tab.html).toContain('name="code"');
+    hold.release();
+    await late;
+    expect(tab.html).toContain('name="code"');
+    // Still there: the code gets past Garmin, and this account can't join either
+    expect((await tab.post("/authorize", { code: "123456" })).status).toBe(403);
+    expect(tab.html).toContain("hasn&#39;t joined");
+  });
+
+  it("an old copy of the switch page can't approve the account signed in with since", async () => {
+    await freshWorker();
+    const id = await registerClient();
+    const first = await startAuthorize(id);
+    await first.browser.post("/authorize", { passphrase: PASSPHRASE });
+    await first.browser.post("/authorize", { email: "owner@example.com", password: "x" });
+    const token = await exchangeCode(id, goesTo(first.browser.html), first.verifier);
+    const client = await mcpClient(token);
+    await client.callTool({ name: "garmin-logout" });
+    await client.close();
+
+    const { browser } = await startAuthorize(id);
+    await browser.post("/authorize", { passphrase: PASSPHRASE });
+    await browser.post("/authorize", { email: "other@example.com", password: "x" });
+    const old = accountAsked(browser.html);
+    await browser.post("/authorize", { switch: "no", account: old });
+    await browser.post("/authorize", { email: "stranger@example.com", password: "x" });
+    await browser.post("/authorize", { switch: "yes", account: old });
+    expect(accountAsked(browser.html)).not.toBe(old);
+    await browser.post("/authorize", { switch: "yes", account: accountAsked(browser.html) });
+    goesTo(browser.html);
   });
 
   it("makes 5 Garmin logins per one-time link, however many tabs open it", async () => {

@@ -632,8 +632,16 @@ export class Vault {
     });
   }
 
-  async deleteSignIn(id: string): Promise<void> {
-    await this.serial(() => this.storage.delete(`tx:${id}`));
+  /** Ends a sign-in; with `loaded`, only if no step was saved since that was read. */
+  deleteSignIn(id: string, loaded?: SignInTransaction): Promise<boolean> {
+    return this.serial(async () => {
+      if (loaded) {
+        const current = await this.getSignIn(id);
+        if (current && current.rev !== loaded.rev) return false;
+      }
+      await this.storage.delete(`tx:${id}`);
+      return true;
+    });
   }
 
   /** The in-app sign-in's MFA state (one at a time), until a code is accepted. */

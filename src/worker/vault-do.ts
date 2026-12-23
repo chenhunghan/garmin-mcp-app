@@ -138,8 +138,8 @@ export class GarminVault extends DurableObject<Env> {
   getSignIn(id: string) {
     return this.vault.getSignIn(id);
   }
-  deleteSignIn(id: string) {
-    return this.vault.deleteSignIn(id);
+  deleteSignIn(id: string, loaded?: SignInTransaction) {
+    return this.vault.deleteSignIn(id, loaded);
   }
   putAppMfa(state: MfaState) {
     return this.vault.putAppMfa(state);

@@ -206,8 +206,9 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
 
   if (tx.stage === "switch") {
     // The owner (passphrase checked) signed in with another Garmin account.
-    // An earlier step's form sent again answers nothing: ask again
-    if (!form.has("switch")) return render(id, tx);
+    // An earlier step's form sent again answers nothing, nor does a page that
+    // asked about another account: ask again
+    if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
       await vault.setOwner(tx.switchTo.garminId);
       await vault.saveTokens(tx.switchTo.tokens);
@@ -285,8 +286,10 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   if ("error" in placed) {
     // Release first: if the cleanup below fails, the link still isn't left claimed
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);
-    await vault.deleteSignIn(id);
-    return errorPage(placed.error, 403);
+    if (await vault.deleteSignIn(id, tx)) return errorPage(placed.error, 403);
+    // A later login already got further: go on with that one
+    const current = await vault.getSignIn(id);
+    return current ? render(id, current) : expiredPage();
   }
   if ("switchTo" in placed) {
     // Only the passphrase holder may move this server to another account
@@ -447,7 +450,8 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <button type="submit">Sign in</button>`;
   } else if (tx.stage === "switch") {
     title = "Another Garmin account";
-    fields = `<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
+    fields = `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
+<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
 <button type="submit" name="switch" value="yes">Switch to this account</button>
 <button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`;
   } else {

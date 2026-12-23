@@ -66,6 +66,19 @@ describe("another assistant's process with the same saved sign-in", () => {
     await elsewhere.save(tokens.oauth1, tokens.oauth2!);
   };
 
+  it("leaves files this one can't read: that's said, instead of going on with the old sign-in", async () => {
+    await signIn();
+    expect((await call("get-devices")).isError).toBe(false);
+    writeFileSync(join(dir, "oauth1_token.json"), "{");
+    expect((await call("get-devices")).text).toContain("oauth1_token.json is damaged");
+    expect(JSON.parse((await call("garmin-check-auth")).text)).toEqual({
+      authenticated: false,
+      error: expect.stringContaining("is damaged"),
+    });
+    await signIn();
+    expect((await call("get-devices")).isError).toBe(false);
+  });
+
   it("signs this one in and out too", async () => {
     await signIn();
     expect((await call("get-devices")).isError).toBe(false);

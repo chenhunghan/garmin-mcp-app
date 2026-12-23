@@ -78,14 +78,7 @@ export class GarminClient {
    */
   async resume(): Promise<void> {
     const epoch = this.tokenEpoch;
-    let saved: SavedTokens | null;
-    try {
-      saved = await this.serialized(() => this.storage.load());
-    } catch (err) {
-      // Unreadable just now: what this client has still works
-      if (!(err instanceof GarminStorageError) || !this.isAuthenticated) throw err;
-      saved = { oauth1: this.oauth1Token!, oauth2: this.oauth2Token };
-    }
+    const saved = await this.serialized(() => this.storage.load());
     if (epoch !== this.tokenEpoch) {
       // Logged out or signed in while loading: that wins over what was loaded
       if (!this.isAuthenticated) throw new GarminAuthError("Signed out while loading tokens");

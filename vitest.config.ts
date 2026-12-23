@@ -4,8 +4,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
-    // npm run test:worker
-    exclude: ["tests/worker/**"],
+    // npm run test:worker, npm run test:local
+    exclude: ["tests/worker/**", "tests/local/**"],
     environment: "node",
   },
 });

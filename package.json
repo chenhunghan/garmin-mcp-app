@@ -53,6 +53,7 @@
     "test:lib": "npm test --workspace=packages/garmin-connect",
     "test:live": "npm run test:live --workspace=packages/garmin-connect",
     "test": "vitest run",
+    "test:local": "vitest run --config vitest.local.config.ts",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "typecheck:lib": "tsc --noEmit --project packages/garmin-connect/tsconfig.json",
     "prepare": "prek install || true"

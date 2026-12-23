@@ -23,7 +23,8 @@ The same server also runs as a Cloudflare Worker each user deploys to their own 
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs only in users' copies; upstream CI/release jobs are guarded with `github.repository == 'chenhunghan/garmin-mcp-app'`. Cloudflare's Deploy-button copy drops `.github/`, so the workflow is duplicated at `docs/update-garmin-mcp-app.yml` (a test keeps them identical) and `scripts/build.mjs` prints a prefilled GitHub editor link in the build log when the workflow is missing (`scripts/update-bootstrap.mjs`).
 - **Compatibility invariants** (stdio channels must not change): `dist/index.js` + `dist/app.html` only in `dist/` (`build/worker-assets/` holds the Worker's copy); tool names, schemas and app-only visibility; `~/.garminconnect` / `GARMIN_TOKEN_PATH`, `GARMIN_MCP_APP_CACHE`, `garmin-mcp-app-settings.json`; the in-memory RSA login key; demo mode; `openai/*` `_meta`; empty resource CSP; `pack`, `pack:validate`, `pack:chatgpt` in CI.
 - **wrangler.jsonc:** keep changes rare (deployed copies get resource IDs written into it), migrations append-only, never rename bindings or `GarminVault`; production logs off, `env.dev` on.
-- Commands: `npm run dev:worker` (build + `wrangler dev`, secrets in `.dev.vars`, see `.dev.vars.example`), `npm run test:worker` (Miniflare, fake Garmin), `npm run deploy` / `deploy:dev`.
+- Commands: `npm run dev:worker` (build + `wrangler dev`, secrets in `.dev.vars`, see `.dev.vars.example`), `npm run test:worker` (Miniflare, fake Garmin), `npm run test:local`, `npm run deploy` / `deploy:dev`.
+- **Same behavior in both:** `npm run test:local` (after `npm run build`) starts `dist/index.js` over stdio against an imitation of Garmin (`tests/support/garmin.ts`), and calls every tool on it and on the Worker (`tests/local/parity.test.ts`): the same tools, descriptions, schemas, answers and sign-in pages. A difference made on purpose goes in `ON_PURPOSE` there, with its reason. `TEST_NODE=/path/to/node` runs the command with another Node.js.
 
 ## Monorepo
 
@@ -104,7 +105,7 @@ When a live schema check fails, decide whether Garmin changed (update the client
 
 1. Add the method to `packages/garmin-connect/src/client.ts`
 2. Add a case to `packages/garmin-connect/tests/live/endpoints.ts`
-3. Add a tool (data-only tools go in `src/tools/insights.ts`) and its args in `tests/tools.test.ts` — a test fails if a tool has neither args nor an exclusion reason
+3. Add a tool (data-only tools go in `src/tools/insights.ts`) and its args in `tests/support/tool-args.ts` — a test fails if a tool has neither args nor an exclusion reason
 4. `npm run test:live`, then `schemas:generate` and `fixtures:update`, and review the fixture diff
 
 ## View routing (tool → chart)

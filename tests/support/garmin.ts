@@ -6,6 +6,7 @@
  * Any email signs in with any password but "wrong". mfa@… needs the code
  * 123456 first.
  */
+import { STATUS_CODES } from "node:http";
 import { fixtureAnswer } from "../../packages/garmin-connect/tests/helpers/msw.ts";
 
 const html = (body: string) =>
@@ -23,8 +24,15 @@ export class FakeGarmin {
   logins: { email: string; password: string }[] = [];
   /** Accounts Garmin signed out: their tokens and their OAuth1 sign-ins don't work */
   revoked = new Set<string>();
+  /** The status every request for data gets instead of its answer */
+  outage?: number;
 
   answer = async (request: Request): Promise<Response> => {
+    const { status, headers, body } = await this.respond(request);
+    return new Response(body, { status, statusText: STATUS_CODES[status], headers });
+  };
+
+  private async respond(request: Request): Promise<Response> {
     const url = new URL(request.url);
     this.calls.push(`${request.method} ${url.host}${url.pathname}`);
     if (url.host === "sso.garmin.com") return this.signIn(request, url);
@@ -48,8 +56,9 @@ export class FakeGarmin {
     }
     const email = auth.replace(/^Bearer acc-/, "");
     if (!email || this.revoked.has(email)) return new Response("", { status: 401 });
+    if (this.outage) return new Response("", { status: this.outage });
     return fixtureAnswer(request.method, request.url);
-  };
+  }
 
   private async signIn(request: Request, url: URL): Promise<Response> {
     if (url.pathname === "/sso/embed") return html("<title>GAuth Embedded</title>");

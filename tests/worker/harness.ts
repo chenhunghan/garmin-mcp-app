@@ -27,7 +27,7 @@ export const APP_HTML = "<!doctype html><title>stub app</title>";
 
 /**
  * Garmin account per email: other@ is a second account, member@ a household
- * member, stranger@ someone without an invite; mfa@ (account 1) needs a code;
+ * member, stranger@ someone without an invite; nameless@ an account without a name; mfa@ (account 1) needs a code;
  * guest1@ to guest9@ are more people to invite.
  */
 const profileId = (email: string) =>
@@ -37,9 +37,11 @@ const profileId = (email: string) =>
       ? 3
       : email.startsWith("stranger")
         ? 4
-        : email.startsWith("guest")
-          ? 10 + Number(email[5])
-          : 1;
+        : email.startsWith("nameless")
+          ? 5
+          : email.startsWith("guest")
+            ? 10 + Number(email[5])
+            : 1;
 const NAMES: Record<number, string> = {
   1: "Owner Runner",
   3: "Member Runner",
@@ -165,7 +167,8 @@ async function garmin(request: Request): Promise<Response> {
       await heldAt(email);
       const id = profileId(email);
       const fullName = fake.oversizedProfileName ? "x".repeat(40_000_000) : (NAMES[id] ?? null);
-      return Response.json({ profileId: id, displayName: "runner", fullName });
+      const displayName = id === 5 ? null : "runner";
+      return Response.json({ profileId: id, displayName, fullName });
     }
     if (url.pathname.startsWith("/usersummary-service/stats/steps/daily/")) {
       const totalSteps = STEPS[profileId(email)] ?? 1;

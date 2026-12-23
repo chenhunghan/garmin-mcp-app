@@ -67,7 +67,7 @@ export interface SignInTransaction {
   /** authorize: the time zone of the browser, kept once the passphrase is right */
   timeZone?: string;
   /** authorize, stage "switch": another Garmin account signed in, waiting for confirmation */
-  switchTo?: { garminId: string; tokens: Tokens };
+  switchTo?: { garminId: string; tokens: Tokens; name?: string };
 }
 
 export const LIMITS = {
@@ -405,9 +405,14 @@ export class Vault {
     return this.storage.get<string>("owner");
   }
 
-  /** Links this server to another Garmin account (the owner confirmed it with the passphrase). */
-  async setOwner(garminId: string): Promise<void> {
+  /**
+   * Links this server to another Garmin account (the owner confirmed it with the
+   * passphrase), under its own name: the old account's is forgotten.
+   */
+  async setOwner(garminId: string, name?: string): Promise<void> {
     await this.storage.put("owner", garminId);
+    if (name) await this.storage.put("name", name);
+    else await this.storage.delete("name");
   }
 
   // ── Settings ──────────────────────────────────────

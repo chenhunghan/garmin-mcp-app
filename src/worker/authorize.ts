@@ -256,7 +256,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // asked about another account: ask again
     if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
-      await vault.setOwner(tx.switchTo.garminId);
+      await vault.setOwner(tx.switchTo.garminId, tx.switchTo.name);
       await vault.saveTokens(tx.switchTo.tokens);
       return finish(env, "owner", id, tx);
     }
@@ -359,7 +359,10 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       }
       if (!(err instanceof WrongAccountError)) throw err;
       if (tx.kind === "authorize" && person === "owner") {
-        return { switchTo: { garminId: err.garminId, tokens: err.tokens } };
+        const { name } = signedIn;
+        return {
+          switchTo: { garminId: err.garminId, tokens: err.tokens, ...(name && { name }) },
+        };
       }
       return {
         refused: [

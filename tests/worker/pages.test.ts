@@ -216,6 +216,38 @@ describe("connect, the owner", () => {
   });
 });
 
+describe("another Garmin account for the owner", () => {
+  beforeAll(() => fresh());
+
+  it("shows the new account's name in the settings and on invitations", async () => {
+    /** What the settings and an invitation call the owner */
+    const names = async () => {
+      const owner = await ownerPage();
+      const guest = new Browser(ip());
+      await guest.send(`/join?code=${await invite(owner)}`);
+      await owner.send("/owner?see=garmin");
+      expect(owner.html).toContain("Your Garmin is connected");
+      return [/<p>As ([^<]+)\./.exec(owner.html)?.[1], /<h1>([^<]+)</.exec(guest.html)?.[1]];
+    };
+    /** Logs out of Garmin, then connects with another account */
+    const moveTo = async (email: string) => {
+      await signInLink(await connectOwner());
+      const { browser } = await visit("owner");
+      await browser.post(at, { passphrase: PASSPHRASE });
+      await browser.post(at, { email, password: "x" });
+      await browser.post(at, { switch: "yes", account: accountAsked(browser.html) });
+      goesTo(browser.html);
+    };
+    await connectOwner();
+    expect(await names()).toEqual(["Owner Runner", "Owner Runner invited you"]);
+    await moveTo("guest1@example.com");
+    expect(await names()).toEqual(["Guest One", "Guest One invited you"]);
+    // Garmin has no name for this one: better none than somebody else's
+    await moveTo("nameless@example.com");
+    expect(await names()).toEqual([undefined, "You&#39;re invited"]);
+  });
+});
+
 describe("connect, limits", () => {
   const flow = "Limits";
   beforeAll(() => fresh());

@@ -341,7 +341,9 @@ describe("Vault", () => {
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("456")).toBe(false);
-    await vault.setOwner("456");
+    await vault.setName("First");
+    await vault.setOwner("456", "Second");
+    expect(await vault.getName()).toBe("Second");
     expect(await vault.bindOwner("456")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(false);
   });

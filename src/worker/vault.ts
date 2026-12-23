@@ -50,7 +50,7 @@ export interface SignInTransaction {
   authRequest?: AuthRequest;
   /**
    * authorize: who's asking, shown on every step. `verified`: the name is a
-   * CIMD domain; `known`: the redirect goes to Claude or ChatGPT.
+   * CIMD domain; `known`: the redirect is a known chat app's callback.
    */
   client?: { name: string; verified: boolean; host: string; known: boolean };
   /** SHA-256 of the cookie that binds the sign-in to one browser */
@@ -63,8 +63,6 @@ export interface SignInTransaction {
   timeZone?: string;
   /** authorize, stage "switch": another Garmin account signed in, waiting for confirmation */
   switchTo?: { garminId: string; tokens: Tokens };
-  /** Garmin password attempts so far */
-  attempts: number;
 }
 
 export const LIMITS = {
@@ -74,8 +72,11 @@ export const LIMITS = {
   /** Sign-ins in progress, MFA states and one-time links */
   signInMs: 10 * 60_000,
   loginKeyMs: 5 * 60_000,
-  /** Garmin password attempts per sign-in */
+  /** Garmin logins (password or code) per sign-in, and per one-time link */
   maxAttempts: 5,
+  /** Garmin logins from the sign-in pages: the household's together, and strangers' together */
+  maxLoginsPerWindow: 20,
+  loginWindowMs: 15 * 60_000,
   /** Invites are good for a week, and used once */
   inviteMs: 7 * 86_400_000,
   /** Household members besides the owner (each a Durable Object and Garmin's requests) */
@@ -133,13 +134,17 @@ export type PassphraseResult = { ok: true } | { ok: false; retryAfterMs?: number
 
 export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 
+export type LoginTurn =
+  | { ok: true }
+  | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
+
 export class Vault {
   private sealer: Sealer;
   private refreshing: Promise<Tokens | null> | undefined;
   /** Bumped when tokens are stored or cleared, so a slow refresh can't overwrite that */
   private tokenGeneration = 0;
-  /** Passphrase checks run one at a time: parallel wrong guesses must each count */
-  private passphraseQueue: Promise<unknown> = Promise.resolve();
+  /** Counters change one at a time: parallel guesses must each count */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private storage: VaultStorage,
@@ -180,9 +185,13 @@ export class Vault {
   private guarded(client: string, test: () => Promise<boolean>): Promise<PassphraseResult> {
     // The comparison awaits WebCrypto, which lets other requests in between
     // reading the failure count and writing it back.
-    const run = this.passphraseQueue.then(() => this.guardedNow(client, test));
-    this.passphraseQueue = run.catch(() => undefined);
-    return run;
+    return this.serial(() => this.guardedNow(client, test));
+  }
+
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run);
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   private async guardedNow(
@@ -217,15 +226,62 @@ export class Vault {
   // ── Rate limits ───────────────────────────────────
 
   /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
-  async rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
-    const key = `rate:${bucket}`;
+  rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
+    return this.serial(async () => {
+      const current = await this.bucket(bucket, windowMs);
+      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      await this.sweep("rate:");
+      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      return { ok: true };
+    });
+  }
+
+  /**
+   * Reserves one Garmin login from a sign-in page before it's made, so guesses
+   * sent together can't pass the limits: 5 per sign-in, 5 per one-time link
+   * (across the sign-ins it opens), 20 per 15 minutes in all. `from`: "known"
+   * gave the password, an invite or a link; "open" is anyone, counted apart so
+   * a stranger can't use up the household's logins.
+   */
+  reserveGarminLogin(
+    signIn: string,
+    from: "known" | "open",
+    linkNonce?: string,
+  ): Promise<LoginTurn> {
+    return this.serial(async () => {
+      const own = {
+        limit: LIMITS.maxAttempts,
+        windowMs: LIMITS.signInMs,
+        scope: "signin" as const,
+      };
+      const buckets = [
+        { name: `login:tx:${signIn}`, ...own },
+        ...(linkNonce ? [{ name: `login:link:${linkNonce}`, ...own }] : []),
+        {
+          name: `login:${from}`,
+          limit: LIMITS.maxLoginsPerWindow,
+          windowMs: LIMITS.loginWindowMs,
+          scope: "server" as const,
+        },
+      ];
+      const reserved: { name: string; count: number; exp: number }[] = [];
+      for (const { name, limit, windowMs, scope } of buckets) {
+        const { count, exp } = await this.bucket(name, windowMs);
+        if (count >= limit) return { ok: false, scope, retryAfterMs: exp - this.now() };
+        reserved.push({ name, count: count + 1, exp });
+      }
+      await this.sweep("rate:");
+      for (const { name, count, exp } of reserved) {
+        await this.storage.put(`rate:${name}`, { count, exp });
+      }
+      return { ok: true };
+    });
+  }
+
+  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(key);
-    const current = rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
-    if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - now };
-    await this.sweep("rate:");
-    await this.storage.put(key, { count: current.count + 1, exp: current.exp });
-    return { ok: true };
+    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
+    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
   }
 
   // ── Garmin tokens and owner ───────────────────────
@@ -543,6 +599,7 @@ export class Vault {
 
   // ── Sign-ins in progress ──────────────────────────
 
+  /** A new sign-in; its later steps go through updateSignIn. */
   async putSignIn(id: string, tx: SignInTransaction): Promise<void> {
     await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
   }
@@ -551,8 +608,20 @@ export class Vault {
     return this.getExpiring<SignInTransaction>(`tx:${id}`);
   }
 
+  /**
+   * A later step of a sign-in, saved only while it still exists: a request
+   * that loaded it before another ended it must not bring it back.
+   */
+  updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
+    return this.serial(async () => {
+      if (!(await this.storage.get(`tx:${id}`))) return false;
+      await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
+      return true;
+    });
+  }
+
   async deleteSignIn(id: string): Promise<void> {
-    await this.storage.delete(`tx:${id}`);
+    await this.serial(() => this.storage.delete(`tx:${id}`));
   }
 
   /** The in-app sign-in's MFA state (one at a time), until a code is accepted. */

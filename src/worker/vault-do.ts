@@ -93,6 +93,9 @@ export class GarminVault extends DurableObject<Env> {
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
   }
+  reserveGarminLogin(signIn: string, from: "known" | "open", linkNonce?: string) {
+    return this.vault.reserveGarminLogin(signIn, from, linkNonce);
+  }
   loadTokens() {
     return this.vault.loadTokens();
   }
@@ -128,6 +131,9 @@ export class GarminVault extends DurableObject<Env> {
   }
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
+  }
+  updateSignIn(id: string, tx: SignInTransaction) {
+    return this.vault.updateSignIn(id, tx);
   }
   getSignIn(id: string) {
     return this.vault.getSignIn(id);

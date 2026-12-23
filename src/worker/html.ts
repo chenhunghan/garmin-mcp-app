@@ -73,8 +73,12 @@ export interface PageOptions {
   /** Trusted HTML: escape every value interpolated into it */
   body: string;
   status?: number;
-  /** Extra origins the page's forms may end up at (the OAuth client's redirect) */
-  formAction?: string[];
+  /**
+   * Go on to this address by itself (meta refresh). Used to send people back to
+   * their chat app: a redirect from a form post would be checked against
+   * form-action at every hop, and chat apps' return pages redirect again.
+   */
+  refresh?: string;
   /** Inline script, allowed by its hash */
   script?: { source: string; sha256: string };
   headers?: HeadersInit;
@@ -84,7 +88,7 @@ export function page(o: PageOptions): Response {
   const csp = [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
-    `form-action 'self'${o.formAction?.length ? " " + o.formAction.join(" ") : ""}`,
+    "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
     ...(o.script ? [`script-src 'sha256-${o.script.sha256}'`] : []),
@@ -99,7 +103,9 @@ export function page(o: PageOptions): Response {
   headers.set("Referrer-Policy", "no-referrer");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex">${
+    o.refresh ? `\n<meta http-equiv="refresh" content="0;url=${escapeHtml(o.refresh)}">` : ""
+  }
 <title>${escapeHtml(o.title)} · garmin-mcp-app</title><style>${STYLE}</style></head>
 <body><main><p class="brand">garmin-mcp-app · self-hosted</p>${o.body}</main>${
     o.script ? `<script>${o.script.source}</script>` : ""

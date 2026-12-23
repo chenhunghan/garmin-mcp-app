@@ -22,7 +22,8 @@ export async function handleOwner(request: Request, env: Env, version: string): 
   const signedIn = await vault.checkSession(session);
 
   if (request.method === "POST") {
-    const form = await request.formData();
+    const form = await request.formData().catch(() => null);
+    if (!form) return new Response("Not a form from this page", { status: 400 });
     const action = String(form.get("action") ?? "");
     if (action === "login") return login(request, env, String(form.get("passphrase") ?? ""));
     if (!signedIn || String(form.get("csrf") ?? "") !== (await csrfToken(session))) {

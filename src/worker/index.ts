@@ -27,18 +27,22 @@ const GRANT_IDLE_TTL = 60 * 86_400;
 /**
  * Client registrations each write to KV (free plan: 1,000 writes a day, which
  * token refreshes need too). A person connects a few apps; a script could
- * use up the day's writes.
+ * use up the day's writes. The shared limit is hourly, so filling it keeps
+ * people from adding an app for an hour at most.
  */
 const REGISTRATIONS = {
   perIp: { limit: 10, windowMs: 3_600_000 },
-  all: { limit: 50, windowMs: 86_400_000 },
+  all: { limit: 15, windowMs: 3_600_000 },
 };
+
+/** `wrangler dev`: the only place without HTTPS */
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
   const vault = vaultOf(env);
   const { perIp, all } = REGISTRATIONS;
   const clientKeyOf = await clientKey(request);
-  // This address first: a refused request must not count toward everyone's daily total
+  // This address first: a refused request must not count toward everyone's total
   const checks = [
     () => vault.rateLimit(`register:${clientKeyOf}`, perIp.limit, perIp.windowMs),
     () => vault.rateLimit("register", all.limit, all.windowMs),
@@ -119,6 +123,11 @@ function providerFor(origin: string): OAuthProvider<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // workers.dev answers plain HTTP too, which would carry both passwords readable
+    if (url.protocol === "http:" && !LOCAL.has(url.hostname)) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (url.pathname === "/register" && request.method === "POST") {
       const refused = await limitRegistration(request, env);
       if (refused) return refused;

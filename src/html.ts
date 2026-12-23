@@ -65,12 +65,11 @@ details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
 `;
 
 /**
- * Links with `data-copy` copy that text (which is also in the page's `.say`),
- * then go to their address. One script for every page, allowed by its hash.
- * Chat apps' own browsers may refuse the clipboard: then the text is selected
- * and copied the old way, or else by hand, and the next press goes on.
+ * Links with `data-copy` copy that text, then go on. One script for every page,
+ * allowed by its hash. Where a browser refuses to copy, or can't (some apps'
+ * own), it selects the text to copy by hand, and the next press goes on.
  */
-const COPY_SCRIPT = `document.querySelectorAll("[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");var byHand=false;b.addEventListener("click",function(e){if(byHand)return;e.preventDefault();var done=function(){b.textContent="Copied";setTimeout(function(){location.href=b.href},500)};var refused=function(){getSelection().selectAllChildren(document.querySelector(".say"));if(document.execCommand("copy"))return done();byHand=true;b.textContent="Copy it yourself, then press here"};if(navigator.clipboard)navigator.clipboard.writeText(b.getAttribute("data-copy")).then(done,refused);else refused()})})`;
+const COPY_SCRIPT = `document.querySelectorAll("a[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");b.addEventListener("click",function(e){if(b.dataset.byHand)return;e.preventDefault();new Promise(function(done){done(navigator.clipboard.writeText(b.dataset.copy))}).then(function(){b.textContent="Copied";setTimeout(function(){location.href=b.href},500)},function(){b.dataset.byHand="1";b.textContent="I copied it";getSelection().selectAllChildren(document.querySelector(".say"))})})})`;
 let copyHash: Promise<string> | undefined;
 
 /** The `script` option for pages with copy buttons. */

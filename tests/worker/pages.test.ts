@@ -615,6 +615,14 @@ describe("settings", () => {
     }
   });
 
+  it("closes, and asks for the password again", async () => {
+    const owner = await ownerPage();
+    expect(owner.html).toMatch(/value="logout".*Close settings/s);
+    await ownerAction(owner, { action: "logout" });
+    await owner.send("/owner");
+    expect(owner.html).toContain('name="passphrase"');
+  });
+
   it("says when there's no room for another invitation or person", async () => {
     const owner = await ownerPage();
     await owner.send("/owner");

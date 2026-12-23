@@ -136,7 +136,7 @@ async function settings(env: Env, version: string, button: Button): Promise<Resp
       pick("Your Garmin", tokens ? "Connected" : "Not connected", { href: "/owner?see=garmin" }) +
       pick("Family", others ? `You and ${others} more` : "Only you", { href: FAMILY }) +
       pick("Updates", update, { href: "/owner?see=updates" })
-    }</div><div class="end">${button("logout", "Log out", "quiet")}</div>`,
+    }</div><div class="end">${button("logout", "Close settings", "quiet")}</div>`,
   });
 }
 

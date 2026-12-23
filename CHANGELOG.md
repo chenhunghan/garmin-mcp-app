@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.0...garmin-mcp-app-v0.15.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update the MCP SDK, OAuth provider, wrangler, zod and vitest ([#82](https://github.com/chenhunghan/garmin-mcp-app/issues/82)) ([e8ffa49](https://github.com/chenhunghan/garmin-mcp-app/commit/e8ffa4996fdd01814adfede272de9ad1bf14e3cc))
+* **updater:** never drop a release's wrangler.jsonc change when a copy updates ([#80](https://github.com/chenhunghan/garmin-mcp-app/issues/80)) ([3296463](https://github.com/chenhunghan/garmin-mcp-app/commit/32964637931b818e3921af20882b0b38a62380ec))
+* **worker:** count Garmin logins before making them, and move HTTP to HTTPS ([#81](https://github.com/chenhunghan/garmin-mcp-app/issues/81)) ([3e918bc](https://github.com/chenhunghan/garmin-mcp-app/commit/3e918bc107f6dac1713cab057dd891d01ec515a3))
+
 ## [0.15.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.14.0...garmin-mcp-app-v0.15.0) (2026-12-21)
 
 

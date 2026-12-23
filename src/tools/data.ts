@@ -59,6 +59,8 @@ export function tryLater(err: unknown): Error | null {
  * SignInRequiredError when someone has to sign in, at the start or because
  * Garmin stopped accepting them. The tokens are read on every call: another
  * assistant's process may have signed out or switched accounts since the last.
+ * `fn` uses the client it gets, which stays with one account; the one from
+ * `deps` follows whatever the calls next to this one find.
  */
 export async function signedIn<T>(
   deps: ServerDeps,
@@ -72,7 +74,7 @@ export async function signedIn<T>(
     throw needsSignIn(err) ? await deps.auth.signInRequired() : (tryLater(err) ?? err);
   }
   try {
-    return await fn(client);
+    return await fn(client.pinned());
   } catch (err) {
     throw needsSignIn(err) ? await deps.auth.signInRequired() : err;
   }
@@ -91,7 +93,7 @@ export async function signedIn<T>(
  */
 export function authed(server: McpServer, deps: ServerDeps) {
   return async function withAuth(
-    fn: () => Promise<unknown>,
+    fn: (client: GarminClient) => Promise<unknown>,
     view?: string,
     args?: Record<string, unknown>,
   ): Promise<ToolResult> {
@@ -215,7 +217,6 @@ const activityIdSchema = {
 
 export function registerDataTools(server: McpServer, resourceUri: string, deps: ServerDeps) {
   const withAuth = authed(server, deps);
-  const getClient = () => deps.getClient();
 
   registerAppTool(
     server,
@@ -231,7 +232,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(async () => prune(await getClient().getSteps(date, endDate)), "steps", {
+      withAuth(async (client) => prune(await client.getSteps(date, endDate)), "steps", {
         date,
         endDate,
       }),
@@ -249,8 +250,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () =>
-          perDay(async (d) => shapeHeartRates(await getClient().getHeartRates(d)), date, endDate),
+        (client) =>
+          perDay(async (d) => shapeHeartRates(await client.getHeartRates(d)), date, endDate),
         "heart-rate",
         {
           date,
@@ -271,7 +272,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () => perDay(async (d) => shapeSleep(await getClient().getSleepData(d)), date, endDate),
+        (client) => perDay(async (d) => shapeSleep(await client.getSleepData(d)), date, endDate),
         "sleep",
         {
           date,
@@ -292,7 +293,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () => perDay(async (d) => shapeStress(await getClient().getStressData(d)), date, endDate),
+        (client) => perDay(async (d) => shapeStress(await client.getStressData(d)), date, endDate),
         "stress",
         {
           date,
@@ -315,7 +316,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ start, limit }) =>
       withAuth(
-        async () => shapeActivities(await getClient().getActivities(start ?? 0, limit ?? 20)),
+        async (client) => shapeActivities(await client.getActivities(start ?? 0, limit ?? 20)),
         "activities",
         { limit },
       ),
@@ -334,7 +335,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(async () => prune(await getClient().getTrainingReadiness(date)), "training", {
+      withAuth(async (client) => prune(await client.getTrainingReadiness(date)), "training", {
         date,
       }),
   );
@@ -350,7 +351,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(async () => prune(await getClient().getTrainingStatus(date)), "training", { date }),
+      withAuth(async (client) => prune(await client.getTrainingStatus(date)), "training", { date }),
   );
 
   registerAppTool(
@@ -364,9 +365,13 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ startDate, endDate }) =>
-      withAuth(async () => shapeHrv(await getClient().getHrvData(startDate, endDate)), "training", {
-        date: endDate,
-      }),
+      withAuth(
+        async (client) => shapeHrv(await client.getHrvData(startDate, endDate)),
+        "training",
+        {
+          date: endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -380,7 +385,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ startDate, endDate }) =>
       withAuth(
-        async () => shapeBodyBattery(await getClient().getBodyBattery(startDate, endDate)),
+        async (client) => shapeBodyBattery(await client.getBodyBattery(startDate, endDate)),
         "heart-rate",
         {
           date: endDate,
@@ -401,7 +406,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ activityId }) =>
       withAuth(
-        async () => shapeActivityDetails(await getClient().getActivityDetails(activityId)),
+        async (client) => shapeActivityDetails(await client.getActivityDetails(activityId)),
         "splits",
         { activityId },
       ),
@@ -419,7 +424,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ activityId }) =>
       withAuth(
-        async () => shapeSplits(await splitsWithKmFallback(getClient(), activityId)),
+        async (client) => shapeSplits(await splitsWithKmFallback(client, activityId)),
         "splits",
         { activityId },
       ),
@@ -435,7 +440,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(async () => prune(await getClient().getActivityHrZones(activityId)), "hr-zones", {
+      withAuth(async (client) => prune(await client.getActivityHrZones(activityId)), "hr-zones", {
         activityId,
       }),
   );
@@ -453,7 +458,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ startDate, endDate }) =>
       withAuth(
-        async () => shapeVo2Max(await getClient().getVo2Max(startDate, endDate)),
+        async (client) => shapeVo2Max(await client.getVo2Max(startDate, endDate)),
         "race-predictions",
         {
           date: endDate,
@@ -471,7 +476,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async () =>
-      withAuth(async () => prune(await getClient().getRacePredictions()), "race-predictions"),
+      withAuth(async (client) => prune(await client.getRacePredictions()), "race-predictions"),
   );
 
   // ── Composite: Training Context ───────────────────────
@@ -490,9 +495,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date }) =>
       withAuth(
-        async () => {
-          const client = getClient();
-
+        async (client) => {
           // Compute relative dates in UTC: a local-midnight Date printed with
           // toISOString() lands on the previous day east of UTC
           const refDate = new Date(date + "T00:00:00Z");

@@ -15,12 +15,19 @@ import { createServer } from "../src/server.ts";
 const SAMPLES = 12;
 /** While set, Garmin's time series of an activity waits for it */
 let chartHeld: Promise<void> | undefined;
+/** While set, every answer to account 1 waits for it */
+let account1Held: Promise<void> | undefined;
+/** What each account was asked for */
+const asked: Record<1 | 2, string[]> = { 1: [], 2: [] };
 
 /** Garmin's answers name the account whose access token asked. */
 const garmin = setupServer(
   http.all("https://connectapi.garmin.com/*", async ({ request }) => {
     const id = request.headers.get("Authorization") === "Bearer access-1" ? 1 : 2;
     const { pathname } = new URL(request.url);
+    asked[id].push(pathname);
+    if (id === 1) await account1Held;
+    if (pathname === "/workout-service/workout") return HttpResponse.json({ workoutId: 5 });
     if (pathname.endsWith("/activities/search/activities")) {
       return HttpResponse.json([
         {
@@ -38,7 +45,10 @@ const garmin = setupServer(
     if (activity) {
       const [, activityId, part] = activity;
       if (part === "") {
-        return HttpResponse.json({ activityId, activityName: `Run ${activityId} of account ${id}` });
+        return HttpResponse.json({
+          activityId,
+          activityName: `Run ${activityId} of account ${id}`,
+        });
       }
       if (part === "/details") {
         await chartHeld;
@@ -141,5 +151,28 @@ describe("two accounts in one process", () => {
     chartHeld = undefined;
     expect(await first).toBe(21);
     expect(await map()).toBe(22);
+  });
+
+  it.each([
+    [
+      "create-structured-workout",
+      { name: "Easy", sport: "running", scheduleDate: "2026-10-05", steps: [{ type: "run" }] },
+    ],
+    // More days than are asked for at the same time
+    ["get-heart-rates", { date: "2026-10-01", endDate: "2026-10-08" }],
+  ])("another account signs in during %s: it doesn't go on with that one", async (name, args) => {
+    let id = 1;
+    const { mcp } = await connect(() => id);
+    let release!: () => void;
+    account1Held = new Promise((done) => (release = done));
+    asked[2] = [];
+    const running = mcp.callTool({ name, arguments: args });
+    await new Promise((started) => garmin.events.once("request:start", started));
+    id = 2;
+    await mcp.callTool({ name: "get-devices", arguments: {} });
+    release();
+    account1Held = undefined;
+    await running.catch(() => undefined);
+    expect(asked[2]).toEqual(["/device-service/deviceregistration/devices"]);
   });
 });

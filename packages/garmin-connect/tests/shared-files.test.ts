@@ -35,17 +35,22 @@ let files: FileTokenStorage;
 let rejected: Set<string>;
 /** Access tokens that data requests were made with */
 let used: string[];
+/** Their addresses, without the host */
+let paths: string[];
 let refreshes: number;
 /** Runs while Garmin prepares its answer to a refresh */
 let duringRefresh: () => Promise<unknown>;
+/** Runs while Garmin prepares its answer to who the user is */
+let duringProfile: () => Promise<unknown>;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "garmin-shared-"));
   files = new FileTokenStorage(dir);
   rejected = new Set();
   used = [];
+  paths = [];
   refreshes = 0;
-  duringRefresh = async () => undefined;
+  duringRefresh = duringProfile = async () => undefined;
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     const auth = new Headers(init.headers).get("Authorization") ?? "";
     if (url.includes("/oauth/exchange/user/2.0")) {
@@ -57,6 +62,11 @@ beforeEach(() => {
     if (!url.startsWith("https://connectapi.garmin.com/")) throw new Error(`unexpected ${url}`);
     const token = auth.replace("Bearer ", "");
     used.push(token);
+    paths.push(new URL(url).pathname);
+    if (url.endsWith("/socialProfile")) {
+      await duringProfile();
+      return Response.json({ displayName: `name-of-${token}`, profileId: 1 });
+    }
     return rejected.has(token) ? new Response("", { status: 401 }) : Response.json({ token });
   });
 });
@@ -143,6 +153,50 @@ describe("what another process did is picked up", () => {
     expect(used).toEqual(["A"]);
     // The next one does
     expect(await one.connectapi("/x")).toEqual({ token: "B" });
+  });
+});
+
+describe("a piece of work with several requests", () => {
+  it("is refused the rest when another account is picked up meanwhile", async () => {
+    await files.save(oauth1("A"), oauth2("A"));
+    const one = process();
+    await one.resume();
+    const work = one.pinned();
+    expect(await work.connectapi("/x")).toEqual({ token: "A" });
+    await files.save(oauth1("B"), oauth2("B"));
+    // Another piece of work of this process starts
+    await one.resume();
+    await expect(work.scheduleWorkout(1, "2026-10-05")).rejects.toThrow(GarminAuthError);
+    await expect(work.getPersonalRecords()).rejects.toThrow(GarminAuthError);
+    expect(paths).not.toContain("/workout-service/schedule/1");
+    expect(work.tokens.oauth1?.oauth_token).toBe("token-A");
+    expect(await one.pinned().connectapi("/x")).toEqual({ token: "B" });
+  });
+
+  it("goes on with a refreshed token, and asks who the user is only once", async () => {
+    await files.save(oauth1("A"), oauth2("A", now() - 60));
+    const one = process();
+    await one.resume();
+    await one.pinned().getPersonalRecords();
+    const work = one.pinned();
+    rejected.add("A");
+    expect(await work.connectapi("/x")).toEqual({ token: "A-refreshed-1" });
+    await work.getPersonalRecords();
+    expect(paths.filter((p) => p.endsWith("/socialProfile"))).toHaveLength(1);
+  });
+
+  it("another account isn't asked for with the name of the one before", async () => {
+    await files.save(oauth1("A"), oauth2("A"));
+    const one = process();
+    await one.resume();
+    duringProfile = async () => {
+      await files.save(oauth1("B"), oauth2("B"));
+      await one.resume();
+    };
+    await expect(one.pinned().getPersonalRecords()).rejects.toThrow(GarminAuthError);
+    duringProfile = async () => undefined;
+    await one.pinned().getPersonalRecords();
+    expect(paths.at(-1)).toBe("/personalrecord-service/personalrecord/prs/name-of-B");
   });
 });
 

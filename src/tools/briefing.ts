@@ -100,7 +100,7 @@ export function registerBriefingTools(server: McpServer, resourceUri: string, de
     },
     async ({ date }) => {
       const day = date || today(deps.timeZone);
-      return withAuth(() => cachedBriefing(deps.getClient(), day, deps.timeZone), "briefing", {
+      return withAuth((client) => cachedBriefing(client, day, deps.timeZone), "briefing", {
         date: day,
       });
     },

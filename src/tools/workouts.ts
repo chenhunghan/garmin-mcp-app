@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import { buildWorkout, type WorkoutSpec } from "garmin-connect";
+import { buildWorkout, type GarminClient, type WorkoutSpec } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
 import { notAuthenticated, signedIn } from "./data.js";
 import { rendersViews } from "./view.js";
@@ -19,7 +19,7 @@ type ToolResult = {
 async function workoutResult(
   server: McpServer,
   deps: ServerDeps,
-  fn: () => Promise<unknown>,
+  fn: (client: GarminClient) => Promise<unknown>,
   args: Record<string, unknown> = {},
   argsFrom?: (data: unknown) => Record<string, unknown>,
 ): Promise<ToolResult> {
@@ -148,11 +148,10 @@ const structuredWorkoutSchema = {
 
 export function registerWorkoutTools(server: McpServer, resourceUri: string, deps: ServerDeps) {
   const withAuth = (
-    fn: () => Promise<unknown>,
+    fn: (client: GarminClient) => Promise<unknown>,
     args?: Record<string, unknown>,
     argsFrom?: (data: unknown) => Record<string, unknown>,
   ) => workoutResult(server, deps, fn, args, argsFrom);
-  const getClient = () => deps.getClient();
 
   registerAppTool(
     server,
@@ -172,8 +171,8 @@ export function registerWorkoutTools(server: McpServer, resourceUri: string, dep
       _meta: { ui: { resourceUri } },
     },
     async ({ name, start, limit }) =>
-      withAuth(async () => {
-        const workouts = await getClient().getWorkouts(start ?? 0, limit ?? 20);
+      withAuth(async (client) => {
+        const workouts = await client.getWorkouts(start ?? 0, limit ?? 20);
         if (!name || !Array.isArray(workouts)) return workouts;
         const needle = name.toLowerCase();
         return workouts.filter((w: { workoutName?: string }) =>
@@ -192,7 +191,7 @@ export function registerWorkoutTools(server: McpServer, resourceUri: string, dep
       inputSchema: z.object(workoutIdSchema),
       _meta: { ui: { resourceUri } },
     },
-    async ({ workoutId }) => withAuth(() => getClient().getWorkout(workoutId), { workoutId }),
+    async ({ workoutId }) => withAuth((client) => client.getWorkout(workoutId), { workoutId }),
   );
 
   registerAppTool(
@@ -223,7 +222,7 @@ Example - 5x1000m intervals:
     },
     async ({ workout }) =>
       withAuth(
-        () => getClient().createWorkout(workout as Record<string, unknown>),
+        (client) => client.createWorkout(workout as Record<string, unknown>),
         { action: "created" },
         (data) => ({ workoutId: (data as { workoutId?: number } | null)?.workoutId }),
       ),
@@ -265,8 +264,7 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
         };
       }
       return withAuth(
-        async () => {
-          const client = getClient();
+        async (client) => {
           const created = (await client.createWorkout(
             workout as unknown as Record<string, unknown>,
           )) as {
@@ -313,7 +311,7 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId, workout }) =>
-      withAuth(() => getClient().updateWorkout(workoutId, workout as Record<string, unknown>), {
+      withAuth((client) => client.updateWorkout(workoutId, workout as Record<string, unknown>), {
         workoutId,
         action: "updated",
       }),
@@ -330,7 +328,7 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId }) =>
-      withAuth(() => getClient().deleteWorkout(workoutId), { action: "deleted" }),
+      withAuth((client) => client.deleteWorkout(workoutId), { action: "deleted" }),
   );
 
   registerAppTool(
@@ -346,7 +344,7 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId, date }) =>
-      withAuth(() => getClient().scheduleWorkout(workoutId, date), {
+      withAuth((client) => client.scheduleWorkout(workoutId, date), {
         workoutId,
         date,
         action: "scheduled",
@@ -368,6 +366,6 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ scheduleId }) =>
-      withAuth(() => getClient().unscheduleWorkout(scheduleId), { action: "unscheduled" }),
+      withAuth((client) => client.unscheduleWorkout(scheduleId), { action: "unscheduled" }),
   );
 }

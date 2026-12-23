@@ -21,6 +21,8 @@ import * as oauth from "./oauth.ts";
 const DEFAULT_DOMAIN = "garmin.com";
 const DEFAULT_USER_AGENT = "com.garmin.android.apps.connectmobile";
 
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
 export class GarminClient {
   private oauth1Token: OAuth1Token | null = null;
   private oauth2Token: OAuth2Token | null = null;
@@ -118,16 +120,36 @@ export class GarminClient {
     await this.serialized(() => this.storage.clear());
   }
 
+  /**
+   * This client for one piece of work with several requests: all are made for
+   * the account that's signed in now, and refused once that changed. An answer
+   * never mixes two accounts, nor does a change meant for one reach the other.
+   */
+  pinned(): GarminClient {
+    const epoch = this.tokenEpoch;
+    return Object.create(this, {
+      tokens: { value: this.tokens },
+      connectapi: {
+        value: (path: string, method?: Method, body?: unknown) =>
+          this.request(epoch, path, method, body),
+      },
+      getProfileIds: { value: () => this.getProfileIds(epoch) },
+    });
+  }
+
   // ── Garmin Connect API ────────────────────────────────
 
-  async connectapi<T = unknown>(
+  async connectapi<T = unknown>(path: string, method?: Method, body?: unknown): Promise<T> {
+    return this.request(this.tokenEpoch, path, method, body);
+  }
+
+  private async request<T>(
+    epoch: number,
     path: string,
-    method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+    method: Method = "GET",
     body?: unknown,
   ): Promise<T> {
-    const epoch = this.tokenEpoch;
     const send = (token: string) => {
-      // One answer never mixes two accounts, nor does a change meant for one reach the other
       if (epoch !== this.tokenEpoch) {
         throw new GarminAuthError("The sign-in changed while the request was running");
       }
@@ -535,18 +557,19 @@ export class GarminClient {
   private profileIds: { displayName: string; profileId: number } | null = null;
 
   /** displayName and numeric profile ID, needed in some endpoint paths. */
-  private async getProfileIds(): Promise<{ displayName: string; profileId: number }> {
-    if (!this.profileIds) {
-      const profile = (await this.connectapi("/userprofile-service/socialProfile")) as Record<
-        string,
-        unknown
-      >;
-      this.profileIds = {
-        displayName: profile.displayName as string,
-        profileId: profile.profileId as number,
-      };
-    }
-    return this.profileIds;
+  private async getProfileIds(
+    epoch = this.tokenEpoch,
+  ): Promise<{ displayName: string; profileId: number }> {
+    if (this.profileIds) return this.profileIds;
+    const path = "/userprofile-service/socialProfile";
+    const profile = await this.request<Record<string, unknown>>(epoch, path);
+    const ids = {
+      displayName: profile.displayName as string,
+      profileId: profile.profileId as number,
+    };
+    // Not for the account that signed in meanwhile
+    if (epoch === this.tokenEpoch) this.profileIds = ids;
+    return ids;
   }
 
   private async exchangeAndSave(

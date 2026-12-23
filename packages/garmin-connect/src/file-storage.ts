@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { OAuth1Token, OAuth2Token } from "./types.ts";
 import type { TokenStorage } from "./storage.ts";
@@ -6,9 +7,17 @@ import type { TokenStorage } from "./storage.ts";
 /** File-system storage compatible with Garth/python-garminconnect format */
 export class FileTokenStorage implements TokenStorage {
   private dirPath: string;
+  /**
+   * Versions up to 0.15 took "~" from HOME, which Windows normally doesn't
+   * set: the sign-in then landed at the root of the drive.
+   */
+  private driveRoot: FileTokenStorage | null = null;
 
   constructor(dirPath: string) {
-    this.dirPath = dirPath.replace(/^~/, process.env.HOME || "");
+    this.dirPath = dirPath.replace(/^~(?=$|[\\/])/, () => homedir());
+    if (!process.env.HOME && /^~[\\/]/.test(dirPath)) {
+      this.driveRoot = new FileTokenStorage(dirPath.slice(1));
+    }
   }
 
   async save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void> {
@@ -26,6 +35,17 @@ export class FileTokenStorage implements TokenStorage {
   }
 
   async load(): Promise<{ oauth1: OAuth1Token; oauth2: OAuth2Token } | null> {
+    const tokens = await this.read();
+    if (tokens || !this.driveRoot) return tokens;
+    const old = await this.driveRoot.load();
+    // Another process may just have moved it
+    if (!old) return this.read();
+    await this.save(old.oauth1, old.oauth2);
+    await this.driveRoot.clear();
+    return old;
+  }
+
+  private async read(): Promise<{ oauth1: OAuth1Token; oauth2: OAuth2Token } | null> {
     try {
       const [raw1, raw2] = await Promise.all([
         readFile(join(this.dirPath, "oauth1_token.json"), "utf-8"),
@@ -43,5 +63,6 @@ export class FileTokenStorage implements TokenStorage {
   async clear(): Promise<void> {
     const files = ["oauth1_token.json", "oauth2_token.json"];
     await Promise.all(files.map((f) => rm(join(this.dirPath, f), { force: true })));
+    await this.driveRoot?.clear();
   }
 }

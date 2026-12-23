@@ -55,6 +55,8 @@ export interface SignInTransaction {
   client?: { name: string; verified: boolean; host: string; known: boolean };
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
+  /** Steps saved so far (updateSignIn) */
+  rev?: number;
   stage: "passphrase" | "invite" | "garmin" | "mfa" | "switch";
   mfaState?: MfaState;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds */
@@ -614,20 +616,18 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it still is at the stage the
-   * request loaded: a slow request must not bring an ended sign-in back, nor
-   * undo a step made meanwhile. Its end stays the same.
+   * A later step of a sign-in, saved only if no other was since the request
+   * loaded it: a slow request must not bring an ended sign-in back, nor undo a
+   * step made meanwhile. Its end stays the same.
    */
-  updateSignIn(
-    id: string,
-    tx: SignInTransaction,
-    loaded: SignInTransaction["stage"],
-  ): Promise<boolean> {
+  updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
     const key = `tx:${id}`;
     return this.serial(async () => {
       const saved = await this.storage.get<Expiring>(key);
-      if (!saved || (await this.getSignIn(id))?.stage !== loaded) return false;
-      await this.storage.put(key, { exp: saved.exp, sealed: await this.sealer.seal(key, tx) });
+      const current = await this.getSignIn(id);
+      if (!saved || !current || current.rev !== tx.rev) return false;
+      const next = { ...tx, rev: (tx.rev ?? 0) + 1 };
+      await this.storage.put(key, { exp: saved.exp, sealed: await this.sealer.seal(key, next) });
       return true;
     });
   }

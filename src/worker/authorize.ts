@@ -151,10 +151,9 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) {
     return expiredPage();
   }
-  const loaded = tx.stage;
   /** Saves the step and shows it, or the step another request reached first */
   const show = async (): Promise<Response> => {
-    if (await vault.updateSignIn(id, tx, loaded)) return render(id, tx);
+    if (await vault.updateSignIn(id, tx)) return render(id, tx);
     const current = await vault.getSignIn(id);
     return current ? render(id, current) : expiredPage();
   };
@@ -263,7 +262,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   } catch (err) {
     // Another request may have moved this sign-in on meanwhile: show where it is now
     const current = await vault.getSignIn(id);
-    if (current && current.stage !== tx.stage) return render(id, current);
+    if (current && current.rev !== tx.rev) return render(id, current);
     const what = tx.stage === "mfa" ? "verification code" : "sign-in";
     return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
   }

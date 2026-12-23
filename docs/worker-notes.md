@@ -56,8 +56,9 @@ the stdio bundle contains nothing from `src/worker/`.
   reach the Garmin step there: those logins have their own 20, so strangers can't use
   up those of the owner, of people joining with an invite or of one-time links. They
   can use up a returning member's for 15 minutes; a new invite gets the member in.
-- **A step is saved only from the stage its request loaded** (`updateSignIn`), so a
-  slow request can't undo a newer step or bring an ended sign-in back. Two that both
+- **A step is saved only if no other was since its request loaded the sign-in**
+  (`updateSignIn` counts them), so a slow request can't undo a newer step or bring an
+  ended sign-in back. Two that both
   finish (a double click) both get a code: the browser follows the second, and the
   first's grant expires unused after 10 minutes.
 - **Plain HTTP is moved to HTTPS** in the Worker: `workers.dev` answers both.

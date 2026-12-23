@@ -215,10 +215,10 @@ describe("Vault", () => {
     const { vault } = setup();
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
     await vault.putSignIn("t", tx);
-    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "garmin")).toBe(true);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
     const [, kept] = await Promise.all([
       vault.deleteSignIn("t"),
-      vault.updateSignIn("t", tx, "mfa"),
+      vault.updateSignIn("t", tx),
     ]);
     expect(kept).toBe(false);
     expect(await vault.getSignIn("t")).toBeNull();
@@ -232,11 +232,22 @@ describe("Vault", () => {
     await vault.putSignIn("t", tx);
     expect(
       await Promise.all([
-        vault.updateSignIn("t", mfa("first"), "garmin"),
-        vault.updateSignIn("t", mfa("second"), "garmin"),
+        vault.updateSignIn("t", mfa("first")),
+        vault.updateSignIn("t", mfa("second")),
       ]),
     ).toEqual([true, false]);
     expect((await vault.getSignIn("t"))?.mfaState?.csrfToken).toBe("first");
+  });
+
+  it("a slow step doesn't save over a sign-in that moved on and back", async () => {
+    const { vault } = setup();
+    await vault.putSignIn("t", { kind: "authorize", browser: "h", stage: "garmin" });
+    const slow = (await vault.getSignIn("t"))!;
+    for (const stage of ["switch", "garmin"] as const) {
+      expect(await vault.updateSignIn("t", { ...(await vault.getSignIn("t"))!, stage })).toBe(true);
+    }
+    expect(await vault.updateSignIn("t", { ...slow, stage: "mfa" })).toBe(false);
+    expect((await vault.getSignIn("t"))?.stage).toBe("garmin");
   });
 
   it("a later step doesn't extend a sign-in, nor revive an expired one", async () => {
@@ -244,9 +255,9 @@ describe("Vault", () => {
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
     await vault.putSignIn("t", tx);
     advance(LIMITS.signInMs - 1);
-    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "garmin")).toBe(true);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
     advance(1);
-    expect(await vault.updateSignIn("t", tx, "garmin")).toBe(false);
+    expect(await vault.updateSignIn("t", tx)).toBe(false);
     expect(await vault.getSignIn("t")).toBeNull();
   });
 

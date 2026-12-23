@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { http, HttpResponse } from "msw";
+import { http } from "msw";
 import { setupServer } from "msw/node";
 import type { Exchange } from "../live/sanitize.ts";
 import type { LiveContext } from "../live/endpoints.ts";
@@ -29,24 +29,27 @@ export function loadContext(): LiveContext {
   return JSON.parse(readFileSync(join(FIXTURES, "_context.json"), "utf-8"));
 }
 
+let byKey: Map<string, Exchange> | undefined;
+
+/** The recorded answer to a request; 501 when there's none. */
+export function fixtureAnswer(method: string, url: string): Response {
+  byKey ??= new Map(
+    Object.values(loadFixtures())
+      .flat()
+      .map((e) => [key(e.method, e.url), e]),
+  );
+  const e = byKey.get(key(method, url));
+  if (!e) return Response.json({ error: `No fixture for ${method} ${url}` }, { status: 501 });
+  if (e.status === 204 || e.body === null) return new Response(null, { status: e.status });
+  return Response.json(e.body, { status: e.status });
+}
+
 /** MSW server answering every captured Garmin request with its fixture. */
 export function garminMockServer() {
-  const byKey = new Map<string, Exchange>();
-  for (const exchanges of Object.values(loadFixtures())) {
-    for (const e of exchanges) byKey.set(key(e.method, e.url), e);
-  }
   return setupServer(
-    http.all("https://connectapi.garmin.com/*", ({ request }) => {
-      const e = byKey.get(key(request.method, request.url));
-      if (!e) {
-        return HttpResponse.json(
-          { error: `No fixture for ${request.method} ${request.url}` },
-          { status: 501 },
-        );
-      }
-      if (e.status === 204 || e.body === null) return new HttpResponse(null, { status: e.status });
-      return HttpResponse.json(e.body as object, { status: e.status });
-    }),
+    http.all("https://connectapi.garmin.com/*", ({ request }) =>
+      fixtureAnswer(request.method, request.url),
+    ),
   );
 }
 

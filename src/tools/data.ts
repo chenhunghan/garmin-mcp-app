@@ -32,29 +32,39 @@ type ToolResult = {
 };
 
 /**
- * Signs in with the saved tokens; false when someone has to sign in to Garmin.
- * On every call: another assistant's process may have signed out or switched
- * accounts since the last one.
+ * Runs a Garmin call signed in with the saved tokens, or throws
+ * SignInRequiredError when someone has to sign in, at the start or because
+ * Garmin stopped accepting them. The tokens are read on every call: another
+ * assistant's process may have signed out or switched accounts since the last.
  */
-export async function resumed(client: GarminClient): Promise<boolean> {
+export async function signedIn<T>(
+  deps: ServerDeps,
+  fn: (client: GarminClient) => Promise<T>,
+): Promise<T> {
+  const client = deps.getClient();
   try {
     await client.resume();
-    return true;
   } catch (err) {
     // Saved but unreadable: the tool says so instead of asking for a sign-in
     if (err instanceof GarminStorageError) throw err;
-    return false;
+    throw await deps.auth.signInRequired();
+  }
+  try {
+    return await fn(client);
+  } catch (err) {
+    if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
+      throw await deps.auth.signInRequired();
+    }
+    throw err;
   }
 }
 
 /**
- * `withAuth(fn, view, args)`: run a Garmin call, waiting for sign-in through
- * the app UI if needed. `view` picks the chart; `args` are echoed so the chart
- * shows what was asked for (a specific date or activity) rather than
- * today/latest. Clients that can't render the app get the text only
- * (`viewRouting`).
- */
-/**
+ * `withAuth(fn, view, args)`: run a Garmin call. `view` picks the chart;
+ * `args` are echoed so the chart shows what was asked for (a specific date or
+ * activity) rather than today/latest. Clients that can't render the app get
+ * the text only (`viewRouting`).
+ *
  * Note: results are NOT pruned here. Curated results (briefing, week,
  * dashboard) use explicit nulls the app checks for, and app-only replay
  * results carry GPS channels that rounding would destroy. Raw Garmin
@@ -68,53 +78,21 @@ export function authed(server: McpServer, deps: ServerDeps) {
   ): Promise<ToolResult> {
     const structured = view ? viewRouting(server, view, args) : {};
     try {
-      // Wait for the user to log in through the MCP App UI.
-      // The tool stays "pending" while the iframe shows the login form.
-      if (!(await resumed(deps.getClient()))) await deps.auth.waitForSignIn();
-      try {
-        const data = await fn();
-        return {
-          content: [{ type: "text", text: JSON.stringify(data) }],
-          ...structured,
-        };
-      } catch (err) {
-        if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
-          // Token expired mid-session — wait for re-auth through the UI
-          await deps.auth.waitForSignIn();
-          const data = await fn();
-          return {
-            content: [{ type: "text", text: JSON.stringify(data) }],
-            ...structured,
-          };
-        }
-        throw err;
-      }
+      const data = await signedIn(deps, fn);
+      return { content: [{ type: "text", text: JSON.stringify(data) }], ...structured };
     } catch (err) {
-      // Remote: the view opens with the sign-in form, the text carries a sign-in link
-      if (err instanceof SignInRequiredError) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: notAuthenticated(err) }],
-          ...structured,
-        };
-      }
+      // The view opens with the sign-in form, the text carries a sign-in link
+      if (err instanceof SignInRequiredError) return { ...notAuthenticated(err), ...structured };
       throw err;
     }
   };
 }
 
 /** The `not_authenticated` error the app answers with its sign-in form. */
-export function notAuthenticated(err: SignInRequiredError): string {
-  return JSON.stringify({
-    code: "not_authenticated",
-    message: err.message,
-    signInUrl: err.signInUrl,
-  });
-}
-
-/** Sign-in advice for tools that can't wait: a one-time link where there is one. */
-export async function signInRequired(deps: ServerDeps): Promise<SignInRequiredError | null> {
-  return deps.auth.signInRequired ? deps.auth.signInRequired() : null;
+export function notAuthenticated(err: SignInRequiredError): ToolResult {
+  const { message, signInUrl } = err;
+  const text = JSON.stringify({ code: "not_authenticated", message, signInUrl });
+  return { isError: true, content: [{ type: "text", text }] };
 }
 
 /**

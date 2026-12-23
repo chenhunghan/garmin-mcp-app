@@ -1,14 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import {
-  buildWorkout,
-  GarminAuthError,
-  GarminTokenExpiredError,
-  type WorkoutSpec,
-} from "garmin-connect";
-import type { ServerDeps } from "../deps.js";
-import { notAuthenticated, resumed, signInRequired } from "./data.js";
+import { buildWorkout, type WorkoutSpec } from "garmin-connect";
+import { SignInRequiredError, type ServerDeps } from "../deps.js";
+import { notAuthenticated, signedIn } from "./data.js";
 import { rendersViews } from "./view.js";
 
 type ToolResult = {
@@ -31,25 +26,8 @@ async function workoutResult(
   // Decide routing now, synchronously within the request's identity scope;
   // after the awaits below another call may have replaced/cleared it.
   const showView = rendersViews(server);
-  if (!(await resumed(deps.getClient()))) {
-    const remote = await signInRequired(deps);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: remote
-            ? notAuthenticated(remote)
-            : JSON.stringify({
-                code: "not_authenticated",
-                message: "Not authenticated with Garmin Connect",
-              }),
-        },
-      ],
-    };
-  }
   try {
-    const data = await fn();
+    const data = await signedIn(deps, fn);
     return {
       content: [{ type: "text", text: JSON.stringify(data ?? null) }],
       ...(showView
@@ -57,20 +35,7 @@ async function workoutResult(
         : {}),
     };
   } catch (err) {
-    if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
-      const remote = await signInRequired(deps);
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: remote
-              ? notAuthenticated(remote)
-              : JSON.stringify({ code: "not_authenticated", message: err.message }),
-          },
-        ],
-      };
-    }
+    if (err instanceof SignInRequiredError) return notAuthenticated(err);
     throw err;
   }
 }

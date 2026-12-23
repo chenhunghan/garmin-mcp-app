@@ -25,7 +25,7 @@ export interface GeoFetchOptions {
 /** HTTP for public map services, cached so an area is fetched once. */
 export type GeoFetch = (url: string, opts?: GeoFetchOptions) => Promise<Uint8Array>;
 
-/** Garmin sign-in through the app's form. */
+/** Garmin sign-in: the app's form, or a page behind a one-time link. */
 export interface AuthAdapter {
   /** A single-use RSA-OAEP public key (base64 SPKI DER) the app encrypts the password with. */
   issueLoginKey(): Promise<string>;
@@ -33,21 +33,18 @@ export interface AuthAdapter {
   login(email: string, encryptedPassword: string): Promise<{ status: "success" | "needs_mfa" }>;
   /** Finish a sign-in that needed a verification code. */
   submitMfa(code: string): Promise<void>;
-  /**
-   * A Garmin call needs a sign-in. Local: resolves once the user signed in
-   * through the app. Remote: throws SignInRequiredError (requests can't wait).
-   */
-  waitForSignIn(): Promise<void>;
-  /** Remote: the error with a one-time sign-in page, for clients that can't show the app. */
-  signInRequired?(): Promise<SignInRequiredError>;
+  /** The answer to a Garmin call without a sign-in, with a new one-time link. */
+  signInRequired(): Promise<SignInRequiredError>;
 }
 
-/** Garmin isn't signed in and the request can't wait for it. */
+/** Garmin isn't signed in. Tools answer at once; they never wait for the user. */
 export class SignInRequiredError extends Error {
-  readonly signInUrl: string;
-  constructor(signInUrl: string, validMinutes: number) {
+  readonly signInUrl: string | undefined;
+  /** `signInUrl` for clients that can't show the app; without one where no page can be opened. */
+  constructor(signInUrl: string | undefined, validMinutes: number) {
+    const link = signInUrl ? `, or open ${signInUrl} (valid for ${validMinutes} minutes)` : "";
     super(
-      `Not signed in to Garmin Connect. Sign in with the form in the app, or open ${signInUrl} (valid for ${validMinutes} minutes), then try again.`,
+      `Not signed in to Garmin Connect. Sign in with the form in the app${link}, then try again.`,
     );
     this.name = "SignInRequiredError";
     this.signInUrl = signInUrl;

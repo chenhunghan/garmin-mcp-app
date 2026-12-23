@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const LOCAL_ONLY = [
   "garmin.js",
   "settings.js",
-  "auth-gate.js",
+  "signin-page.js",
   "login-key.js",
   "geo/fetch.js",
   "asset-store.js",

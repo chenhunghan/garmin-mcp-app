@@ -1,9 +1,10 @@
 /** The stdio build's own parts: saved tokens and signing in, in a temporary folder. */
+import { constants, createPublicKey, publicEncrypt } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTokenStorage } from "garmin-connect/node";
 import {
   fakeTokenStorage,
@@ -11,6 +12,7 @@ import {
 } from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { localDeps } from "../src/local-deps.ts";
 import { createServer } from "../src/server.ts";
+import { FakeGarmin } from "./support/garmin.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "garmin-local-"));
 process.env.GARMIN_TOKEN_PATH = dir;
@@ -74,5 +76,69 @@ describe("another assistant's process with the same saved sign-in", () => {
     await signIn();
     expect((await call("get-devices")).isError).toBe(false);
     await elsewhere.clear();
+  });
+});
+
+describe("nobody is signed in", () => {
+  // One tool of each kind: with a view, data only, workouts, a write
+  it.each([
+    ["get-steps", { date: "2026-10-01" }],
+    ["get-devices", {}],
+    ["list-workouts", {}],
+    ["delete-workout", { workoutId: 1 }],
+  ])("%s answers at once with a link to a page on this computer", async (name, args) => {
+    const { text, isError } = await call(name, args);
+    expect(isError).toBe(true);
+    const link = /open (\S+) \(valid/.exec(text)?.[1];
+    expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/signin\?t=[\w-]{22}$/);
+    expect(text).toContain(
+      `Not signed in to Garmin Connect. Sign in with the form in the app, or open ${link} (valid for 10 minutes), then try again.`,
+    );
+  });
+});
+
+describe("the app's form", () => {
+  const formLogin = async (email: string, password: string) => {
+    const { publicKey } = JSON.parse((await call("garmin-get-login-key")).text);
+    const key = createPublicKey({
+      key: Buffer.from(publicKey, "base64"),
+      format: "der",
+      type: "spki",
+    });
+    const encryptedPassword = publicEncrypt(
+      { key, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+      Buffer.from(password),
+    ).toString("base64");
+    return call("garmin-login", { email, encryptedPassword });
+  };
+  const garminSso = new FakeGarmin();
+  beforeEach(() =>
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      garminSso.answer(new Request(url, init)),
+    ),
+  );
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("signs in with Garmin's code, again after a mistyped one, and the tools then work", async () => {
+    expect((await formLogin("mfa@example.com", "pw")).text).toBe('{"status":"needs_mfa"}');
+    const mistyped = await call("garmin-submit-mfa", { code: "000000" });
+    expect(mistyped.isError).toBe(true);
+    expect((await call("get-devices")).text).toContain("Not signed in");
+    expect((await call("garmin-submit-mfa", { code: "123456" })).text).toBe('{"status":"success"}');
+    expect((await call("get-devices")).isError).toBe(false);
+    await call("garmin-logout");
+    expect((await call("get-devices")).text).toContain("Not signed in");
+  });
+
+  it("asks to start again when the login waited too long for its code", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await formLogin("mfa@example.com", "pw");
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const { text, isError } = await call("garmin-submit-mfa", { code: "123456" });
+    expect(isError).toBe(true);
+    expect(text).toContain("The sign-in expired, please start again");
   });
 });

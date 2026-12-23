@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.2...garmin-mcp-app-v0.16.0) (2026-12-23)
+
+
+### Features
+
+* sign in from any assistant on your own computer, and share one sign-in safely ([#87](https://github.com/chenhunghan/garmin-mcp-app/issues/87)) ([dfdf868](https://github.com/chenhunghan/garmin-mcp-app/commit/dfdf8685be3aff2bc0d16cd4fae97171546c96cb))
+* **worker:** ask one thing at a time on every page ([#88](https://github.com/chenhunghan/garmin-mcp-app/issues/88)) ([a734ef8](https://github.com/chenhunghan/garmin-mcp-app/commit/a734ef84c6ead868206859295285d678b0491027))
+
 ## [0.15.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.1...garmin-mcp-app-v0.15.2) (2026-12-23)
 
 

@@ -107,6 +107,15 @@ export async function signInRequired(deps: ServerDeps): Promise<SignInRequiredEr
   return deps.auth.signInRequired ? deps.auth.signInRequired() : null;
 }
 
+/**
+ * Prefix for anything kept in memory between calls: the sign-in it was read
+ * with. One process serves several accounts (a household on the Worker), and
+ * one account's data must never answer another's call.
+ */
+export function signInKey(client: GarminClient): string {
+  return client.tokens.oauth1?.oauth_token ?? crypto.randomUUID();
+}
+
 function readinessForContext(raw: unknown, date: string) {
   if (raw == null) return null;
   const m = readinessMetric(raw, date);

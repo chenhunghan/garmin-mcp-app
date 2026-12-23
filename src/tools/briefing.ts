@@ -3,7 +3,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { GarminAuthError, GarminTokenExpiredError, type GarminClient } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
-import { authed } from "./data.js";
+import { authed, signInKey } from "./data.js";
 import {
   buildBriefing,
   shiftDate,
@@ -56,16 +56,17 @@ const CACHE_MS = 2 * 60_000;
 const cache = new Map<string, { at: number; briefing: Promise<Briefing> }>();
 
 function cachedBriefing(client: GarminClient, date: string, timeZone?: string): Promise<Briefing> {
-  const hit = cache.get(date);
+  const key = `${signInKey(client)}:${date}`;
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.briefing;
   const briefing = fetchBriefing(client, date, timeZone);
-  cache.set(date, { at: Date.now(), briefing });
+  cache.set(key, { at: Date.now(), briefing });
   // Don't keep failures, or briefings where every source failed
   briefing.then(
     (b) => {
-      if (b.failed.length === 6) cache.delete(date);
+      if (b.failed.length === 6) cache.delete(key);
     },
-    () => cache.delete(date),
+    () => cache.delete(key),
   );
   return briefing;
 }

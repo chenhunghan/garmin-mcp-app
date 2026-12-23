@@ -793,6 +793,9 @@ describe("self-hosted Worker", () => {
     await browser.post("/authorize", { passphrase: PASSPHRASE });
     await browser.post("/authorize", { email: "other@example.com", password: "pw-3" });
     expect(browser.html).toContain('name="switch"');
+    // The password form sent again isn't an answer to this question
+    await browser.post("/authorize", { email: "other@example.com", password: "pw-3" });
+    expect(browser.html).toContain('name="switch"');
     const res = await browser.post("/authorize", { switch: "yes" });
     expect(res.status).toBe(200);
     const token = await exchangeCode(clientId, goesTo(browser.html), verifier);
@@ -1008,6 +1011,21 @@ describe("sign-in limits", () => {
     const another = new Browser("203.0.113.105");
     await another.send(link);
     expect((await guess(another, "/signin")).status).toBe(429);
+  });
+
+  it("a wrong password answered after the sign-in finished says it's over", async () => {
+    await freshWorker();
+    const { browser } = await startAuthorize(await registerClient());
+    await browser.post("/authorize", { passphrase: PASSPHRASE });
+    const hold = holdProfile("wrong:owner@example.com");
+    const late = browser.post("/authorize", { email: "owner@example.com", password: "wrong" });
+    await hold.waiting(1);
+    await browser.post("/authorize", { email: "owner@example.com", password: "x" });
+    goesTo(browser.html);
+    hold.release();
+    await late;
+    expect(browser.html).toContain("expired");
+    expect(browser.html).not.toContain('name="password"');
   });
 
   it("a click too many doesn't take the link from the login still running", async () => {

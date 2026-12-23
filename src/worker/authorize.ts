@@ -205,7 +205,9 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   }
 
   if (tx.stage === "switch") {
-    // The owner (passphrase checked) signed in with another Garmin account
+    // The owner (passphrase checked) signed in with another Garmin account.
+    // An earlier step's form sent again answers nothing: ask again
+    if (!form.has("switch")) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
       await vault.setOwner(tx.switchTo.garminId);
       await vault.saveTokens(tx.switchTo.tokens);
@@ -262,7 +264,8 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   } catch (err) {
     // Another request may have moved this sign-in on meanwhile: show where it is now
     const current = await vault.getSignIn(id);
-    if (current && current.rev !== tx.rev) return render(id, current);
+    if (!current) return expiredPage();
+    if (current.rev !== tx.rev) return render(id, current);
     const what = tx.stage === "mfa" ? "verification code" : "sign-in";
     return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
   }

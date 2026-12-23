@@ -90,6 +90,8 @@ export const LIMITS = {
   maxInvites: 5,
   /** Owner page: signed in for 30 minutes */
   sessionMs: 30 * 60_000,
+  /** GitHub is asked for the latest release at most this often */
+  latestMs: 6 * 3_600_000,
 } as const;
 
 /** A household member: one Garmin account with its own vault. */
@@ -99,6 +101,11 @@ export interface Member {
   /** From the Garmin profile, shown on the owner page */
   name?: string;
   joinedAt: number;
+}
+
+export interface Latest {
+  version: string;
+  recent: boolean;
 }
 
 export interface Invite {
@@ -439,6 +446,17 @@ export class Vault {
   async setTimeZone(timeZone: string): Promise<void> {
     if (await this.isRemoved()) return;
     await this.storage.put("time-zone", timeZone);
+  }
+
+  /** The latest release GitHub told about, and whether that's recent. Null before the first answer. */
+  async getLatest(): Promise<Latest | null> {
+    const latest = await this.storage.get<{ version: string; at: number }>("latest");
+    if (!latest) return null;
+    return { version: latest.version, recent: this.now() - latest.at < LIMITS.latestMs };
+  }
+
+  async setLatest(version: string): Promise<void> {
+    await this.storage.put("latest", { version, at: this.now() });
   }
 
   /** The account's name from its Garmin profile, for the owner page. */

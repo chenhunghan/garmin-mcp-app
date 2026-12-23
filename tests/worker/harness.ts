@@ -59,6 +59,8 @@ export const fake = {
   ssoPassword: "",
   /** The latest release, as GitHub has it */
   latestVersion: undefined as string | undefined,
+  /** GitHub answers only after this */
+  github: undefined as Promise<void> | undefined,
 };
 
 /**
@@ -117,6 +119,7 @@ async function garmin(request: Request): Promise<Response> {
   const url = new URL(request.url);
   garminCalls.push(`${request.method} ${url.host}${url.pathname}`);
   if (url.host === "thegarth.s3.amazonaws.com") return new Response("", { status: 404 });
+  if (url.host === "raw.githubusercontent.com") await fake.github;
   if (url.host === "raw.githubusercontent.com" && fake.latestVersion) {
     return Response.json({ version: fake.latestVersion });
   }

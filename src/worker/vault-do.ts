@@ -132,6 +132,12 @@ export class GarminVault extends DurableObject<Env> {
   setTimeZone(timeZone: string) {
     return this.vault.setTimeZone(timeZone);
   }
+  getLatest() {
+    return this.vault.getLatest();
+  }
+  setLatest(version: string) {
+    return this.vault.setLatest(version);
+  }
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
   }

@@ -14,7 +14,11 @@ import {
 } from "../src/worker/crypto.ts";
 import { remoteDeps } from "../src/worker/deps.ts";
 import type { Env } from "../src/worker/env.ts";
+import { handleOwner } from "../src/worker/owner.ts";
 import { LIMITS, Vault, type Tokens, type VaultStorage } from "../src/worker/vault.ts";
+
+// It loads only in workerd; the settings page needs none of it here
+vi.mock("@cloudflare/workers-oauth-provider", () => ({ AuthorizationError: Error }));
 
 const KEY = "a".repeat(64);
 
@@ -904,5 +908,72 @@ describe("token refreshes racing a logout or an account switch", () => {
     failRefresh();
 
     expect(await refreshing).toBeNull();
+  });
+});
+
+describe("the latest release in settings", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Settings on version 1.2.0, and GitHub's answer to whoever asks in the background */
+  async function settings(github: () => Promise<Response>) {
+    const { vault, advance } = setup();
+    const env = {
+      VAULT: { idFromName: (name: string) => name, get: () => vault },
+    } as unknown as Env;
+    const ask = vi.fn(github);
+    vi.stubGlobal("fetch", ask);
+    const work: Promise<unknown>[] = [];
+    const open = async (page = "") => {
+      const cookie = `__Host-rc-owner=${await vault.createSession()}`;
+      const request = new Request(`https://garmin.example/owner${page}`, { headers: { cookie } });
+      return (await handleOwner(request, env, "1.2.0", (w) => void work.push(w))).text();
+    };
+    return { vault, advance, ask, open, done: () => Promise.all(work) };
+  }
+  const answers = (version: string) => async () => Response.json({ version });
+
+  it("comes with the next page, and is asked for once in 6 hours", async () => {
+    const { advance, ask, open, done } = await settings(answers("1.2.0"));
+    expect(await open()).toContain("<small>Version 1.2.0</small>");
+    await done();
+    expect(await open()).toContain("<small>Up to date</small>");
+    advance(LIMITS.latestMs - 1);
+    expect(await open("?see=updates")).toContain("You&#39;re up to date");
+    expect(ask).toHaveBeenCalledTimes(1);
+    // An older answer can't say so any more
+    advance(1);
+    expect(await open()).toContain("<small>Version 1.2.0</small>");
+    await done();
+    expect(await open()).toContain("<small>Up to date</small>");
+    advance(LIMITS.latestMs);
+    expect(await open("?see=updates")).toContain("<h1>You have version 1.2.0</h1>");
+  });
+
+  it("still tells about a newer version when the answer is old and GitHub can't be reached", async () => {
+    const { vault, advance, ask, open, done } = await settings(async () => {
+      throw new Error("offline");
+    });
+    await vault.setLatest("1.3.0");
+    advance(90 * 86_400_000);
+    expect(await open()).toContain("Version 1.3.0 is out");
+    await done();
+    expect(await open("?see=updates")).toContain("Version 1.3.0 is out");
+    await done();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what it knew when GitHub answers with something else", async () => {
+    for (const answer of [
+      async () => new Response("busy", { status: 503 }),
+      async () => new Response("<html>"),
+      answers("<b>9</b>"),
+    ]) {
+      const { vault, advance, open, done } = await settings(answer);
+      await vault.setLatest("1.3.0");
+      advance(LIMITS.latestMs);
+      await open();
+      await done();
+      expect(await vault.getLatest()).toEqual({ version: "1.3.0", recent: false });
+    }
   });
 });

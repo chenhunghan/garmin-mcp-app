@@ -93,11 +93,13 @@ function personOf(ctx: ExecutionContext): string {
 }
 
 const site: ExportedHandler<Env> = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/signin") return handleSignInLink(request, env);
-    if (pathname === "/owner") return handleOwner(request, env, pkg.version);
+    if (pathname === "/owner") {
+      return handleOwner(request, env, pkg.version, (work) => ctx.waitUntil(work));
+    }
     if (pathname === "/no" && request.method === "GET") return noPage();
     if (pathname === "/join" && request.method === "GET") return joinPage(request, env);
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);

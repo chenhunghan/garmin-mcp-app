@@ -34,6 +34,14 @@ const REGISTRATIONS = {
   all: { limit: 50, windowMs: 86_400_000 },
 };
 
+/** The SDK's default logger writes warnings about requests to the console */
+const QUIET = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
+
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
   const vault = vaultOf(env);
   const { perIp, all } = REGISTRATIONS;
@@ -66,7 +74,9 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
       );
     }
     const deps = await remoteDeps(env, new URL(request.url).origin, person);
-    return createMcpHandler(() => createServer(pkg.version, deps)).fetch(request);
+    return createMcpHandler(() => createServer(pkg.version, deps), { logger: QUIET }).fetch(
+      request,
+    );
   },
 };
 
@@ -106,6 +116,8 @@ function providerFor(origin: string): OAuthProvider<Env> {
       // Clients register themselves (RFC 7591) or identify by a metadata document URL (CIMD)
       clientRegistrationEndpoint: "/register",
       clientIdMetadataDocumentEnabled: true,
+      // A kept copy is a KV write per document URL, which anyone can vary
+      clientIdMetadataDocumentFallback: false,
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
       refreshTokenTTL: GRANT_IDLE_TTL,
       refreshTokenIdleTTL: GRANT_IDLE_TTL,

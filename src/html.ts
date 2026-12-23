@@ -59,7 +59,7 @@ details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
 @media (forced-colors: active) { .tick { display: none; } }
 @media (min-width: 600px) and (min-height: 620px) {
   body { background: var(--around); min-height: 100vh; display: grid; place-items: center; }
-  main { width: 25rem; min-height: 35rem; margin: 24px; padding: 36px 30px 24px; border-radius: 28px; background: var(--bg); }
+  main { width: min(25rem, 100% - 48px); min-height: 35rem; margin: 24px; padding: 36px 30px 24px; border-radius: 28px; background: var(--bg); }
   .end { margin-top: auto; padding-top: 26px; }
 }
 `;

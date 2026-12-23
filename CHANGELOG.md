@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.16.0...garmin-mcp-app-v0.17.0) (2026-12-23)
+
+
+### Features
+
+* show at once that a pressed button's answer is on its way ([#91](https://github.com/chenhunghan/garmin-mcp-app/issues/91)) ([f7bcb4d](https://github.com/chenhunghan/garmin-mcp-app/commit/f7bcb4d2905b1178a62c88326665644eba9826db))
+
+
+### Bug Fixes
+
+* open settings without waiting for GitHub ([#94](https://github.com/chenhunghan/garmin-mcp-app/issues/94)) ([c18eaee](https://github.com/chenhunghan/garmin-mcp-app/commit/c18eaee1e056dbee944eb51926e31d34ffee5245))
+
 ## [0.16.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.2...garmin-mcp-app-v0.16.0) (2026-12-23)
 
 

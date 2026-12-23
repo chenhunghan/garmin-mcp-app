@@ -139,6 +139,10 @@ describe.each(CLIENTS)("%s", (_, name, options) => {
   it("gets the same answers", async () => {
     const local = await expectSame(everyTool, pair);
     for (const tool of Object.keys(toolArgs)) expect(local[tool]).not.toContain("isError");
+    // Else the call ends before the tool runs, and nothing is compared
+    for (const [tool, answer] of Object.entries(local)) {
+      expect(answer, tool).not.toContain("Invalid arguments");
+    }
   });
 });
 
@@ -148,6 +152,15 @@ it("both ask Garmin for the same data", () => {
     [...new Set(garmin.calls.filter((c) => !/oauth|socialProfile/.test(c)))].toSorted();
   expect(data(garminHere).length).toBeGreaterThan(50);
   expect(data(garminHere)).toEqual(data(garminThere));
+  const writes = data(garminHere).filter((c) => /^(?!GET).*workout-service/.test(c));
+  expect(writes.map((c) => c.replace("connectapi.garmin.com/workout-service/", ""))).toEqual([
+    "DELETE schedule/1",
+    "DELETE workout/1",
+    "POST schedule/1",
+    "POST schedule/2000000201",
+    "POST workout",
+    "PUT workout/1",
+  ]);
 });
 
 it("the most a dashboard can ask for fits in one call of the Worker too", async () => {

@@ -95,10 +95,16 @@ export const toolArgs: Record<string, Record<string, unknown>> = {
   },
 };
 
+const easyRun = {
+  workoutName: "Easy",
+  sportType: { sportTypeId: 1, sportTypeKey: "running" },
+  workoutSegments: [{ segmentOrder: 1, workoutSteps: [] }],
+};
+
 /** The other tools a chat or the app can call; there are no recordings for them. */
 export const unrecordedToolArgs: Record<string, Record<string, unknown>> = {
-  "create-workout": { workout: { workoutName: "Easy" } },
-  "update-workout": { workoutId: 1, workout: { workoutName: "Easy" } },
+  "create-workout": { workout: easyRun },
+  "update-workout": { workoutId: 1, workout: easyRun },
   "delete-workout": { workoutId: 1 },
   "schedule-workout": { workoutId: 1, date: "2026-10-05" },
   "unschedule-workout": { scheduleId: 1 },

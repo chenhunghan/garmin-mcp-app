@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GarminClient, GarminStorageError } from "../src/index.ts";
 import { FileTokenStorage } from "../src/file-storage.ts";
@@ -25,15 +26,40 @@ vi.mock("node:os", async (original) => ({
   homedir: () => home.dir,
 }));
 
-/** Runs before each rename; throwing there is a process that ends at that point. */
-const onRename = vi.hoisted(() => ({ run: (): void => undefined }));
+/** Run before each of these; throwing there is a process that ends at that point. */
+const before = vi.hoisted(() => ({
+  rename: (): unknown => undefined,
+  rm: (_path: string): unknown => undefined,
+}));
+/** Runs after each read */
+const afterRead = vi.hoisted(() => ({ run: (_path: string): unknown => undefined }));
+/** How long a new lock is empty before its ID is in it */
+const emptyFor = vi.hoisted(() => ({ ms: 0 }));
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   return {
     ...fs,
     rename: async (from: string, to: string) => {
-      onRename.run();
+      await before.rename();
       return fs.rename(from, to);
+    },
+    rm: async (path: string, options: object) => {
+      await before.rm(path);
+      return fs.rm(path, options);
+    },
+    readFile: async (path: string, encoding: "utf-8") => {
+      const content = await fs.readFile(path, encoding).catch((err: Error) => err);
+      await afterRead.run(path);
+      if (content instanceof Error) throw content;
+      return content;
+    },
+    writeFile: async (path: string, data: string, options: { flag?: string }) => {
+      if (emptyFor.ms && path.endsWith(".lock")) {
+        await fs.writeFile(path, "", options);
+        await sleep(emptyFor.ms);
+        return fs.writeFile(path, data);
+      }
+      return fs.writeFile(path, data, options);
     },
   };
 });
@@ -62,7 +88,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  onRename.run = () => undefined;
+  vi.restoreAllMocks();
+  before.rename = before.rm = afterRead.run = () => undefined;
+  emptyFor.ms = 0;
 });
 
 const file1 = () => join(dir, "oauth1_token.json");
@@ -96,6 +124,38 @@ describe("where the token files are", () => {
     expect(await storage.load()).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
   });
+
+  // The move reads the old files several times: something else happens at each of those moments
+  it.each([1, 2, 3, 4, 5, 6])(
+    "what another process does while they move stays (read %i)",
+    async (moment) => {
+      vi.stubEnv("HOME", undefined);
+      const old = new FileTokenStorage(dir);
+      const elsewhere = new FileTokenStorage(`~${dir}`);
+      for (const [does, account] of [
+        [() => elsewhere.save(oauth1("B"), oauth2("B")), "B"],
+        [() => elsewhere.clear(), undefined],
+      ] as const) {
+        rmSync(join(home.dir, dir), { recursive: true, force: true });
+        await old.save(oauth1("A"), oauth2("A"));
+        let reads = 0;
+        let done: Promise<void> | undefined;
+        afterRead.run = async (path) => {
+          if (!path.startsWith(join(dir, "oauth")) || ++reads !== moment) return;
+          done = does();
+          // It may have to wait for its turn
+          await Promise.race([done, sleep(100)]);
+        };
+        await new FileTokenStorage(`~${dir}`).load();
+        await done;
+        afterRead.run = () => undefined;
+        expect((await elsewhere.load())?.oauth1.oauth_token).toBe(account);
+        expect((await elsewhere.load())?.oauth2?.access_token).toBe(
+          account && oauth2(account).access_token,
+        );
+      }
+    },
+  );
 
   it("keeps the format other tools read (garth, python-garminconnect), for this user only", async () => {
     await new FileTokenStorage(dir).save(oauth1("A"), oauth2("A"));
@@ -188,7 +248,7 @@ describe("files that aren't all there", () => {
     const storage = new FileTokenStorage(dir);
     await storage.save(oauth1("A"), oauth2("A"));
     let steps = 0;
-    onRename.run = () => {
+    before.rename = () => {
       if (++steps === step) throw Object.assign(new Error("cut off"), { code: "ECUT" });
     };
     await expect(storage.save(oauth1("B"), oauth2("B"))).rejects.toThrow(/ECUT/);
@@ -201,5 +261,42 @@ describe("files that aren't all there", () => {
     writeFileSync(`${file2()}.0b1c.tmp`, JSON.stringify(oauth2("A")));
     await storage.clear();
     expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe("several waiting for a process that ended during its turn", () => {
+  const lock = () => join(dir, "garmin-mcp-app.lock");
+  beforeEach(() => {
+    // The five seconds they wait pass in one
+    const real = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => real() * 5);
+  });
+
+  // It may have ended before its ID was in the file, and the next one's isn't at once either
+  it.each(["its ID", ""])("take turns, also when one of them is slow (%j)", async (left) => {
+    writeFileSync(lock(), left);
+    emptyFor.ms = 150;
+    let slow = true;
+    before.rm = async (path) => {
+      if (path !== lock() || !slow) return;
+      slow = false;
+      await sleep(150);
+    };
+    let [now, most] = [0, 0];
+    const turn = async () => {
+      most = Math.max(most, ++now);
+      await sleep(200);
+      now--;
+    };
+    await Promise.all([1, 2, 3].map(() => new FileTokenStorage(dir)["changing"](turn)));
+    expect(most).toBe(1);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("go on when that happened to one of them too", async () => {
+    writeFileSync(lock(), "one");
+    writeFileSync(`${lock()}.old`, "two");
+    await new FileTokenStorage(dir).save(oauth1("A"), oauth2("A"));
+    expect(readdirSync(dir).toSorted()).toEqual(["oauth1_token.json", "oauth2_token.json"]);
   });
 });

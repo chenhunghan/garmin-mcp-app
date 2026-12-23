@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -36,7 +36,8 @@ export class FileTokenStorage implements TokenStorage {
   private shownPath: string;
   /**
    * Versions up to 0.15 took "~" from HOME, which Windows normally doesn't
-   * set: the sign-in then landed at the root of the drive.
+   * set: the sign-in then landed at the root of the drive. That folder is only
+   * changed during a turn in the new one.
    */
   private driveRoot: FileTokenStorage | null = null;
 
@@ -49,13 +50,7 @@ export class FileTokenStorage implements TokenStorage {
   }
 
   async save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void> {
-    await this.changing(async () => {
-      const first = await this.prepare(OAUTH1, oauth1);
-      const second = await this.prepare(OAUTH2, oauth2);
-      await rm(join(this.dirPath, OAUTH2), { force: true });
-      await first();
-      await second();
-    });
+    await this.changing(() => this.write(oauth1, oauth2));
   }
 
   async saveRefreshed(
@@ -77,26 +72,42 @@ export class FileTokenStorage implements TokenStorage {
 
   async load(): Promise<SavedTokens | null> {
     const tokens = await this.read();
-    if (tokens || !this.driveRoot) return tokens;
-    const old = await this.driveRoot.load();
-    // Another process may just have moved it
-    if (!old?.oauth2) return this.read();
-    await this.save(old.oauth1, old.oauth2);
-    await this.driveRoot.clear();
-    return old;
+    const { driveRoot } = this;
+    if (tokens || !driveRoot || !(await driveRoot.read())?.oauth2) return tokens;
+    return this.changing(async () => {
+      // Another process may have moved it just now, signed in or signed out
+      const now = await this.read();
+      const old = now ? null : await driveRoot.read();
+      if (!old?.oauth2) return now;
+      await this.write(old.oauth1, old.oauth2);
+      await driveRoot.remove();
+      return old;
+    });
   }
 
   async clear(): Promise<void> {
-    if (existsSync(this.dirPath)) {
-      await this.changing(async () => {
-        await rm(join(this.dirPath, OAUTH1), { force: true });
-        await rm(join(this.dirPath, OAUTH2), { force: true });
-        for (const f of await readdir(this.dirPath)) {
-          if (LEFTOVER.test(f)) await rm(join(this.dirPath, f), { force: true });
-        }
-      });
+    const old = this.driveRoot && existsSync(this.driveRoot.dirPath) ? this.driveRoot : null;
+    if (!old && !existsSync(this.dirPath)) return;
+    await this.changing(async () => {
+      await this.remove();
+      await old?.remove();
+    });
+  }
+
+  private async write(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void> {
+    const first = await this.prepare(OAUTH1, oauth1);
+    const second = await this.prepare(OAUTH2, oauth2);
+    await rm(join(this.dirPath, OAUTH2), { force: true });
+    await first();
+    await second();
+  }
+
+  private async remove(): Promise<void> {
+    await rm(join(this.dirPath, OAUTH1), { force: true });
+    await rm(join(this.dirPath, OAUTH2), { force: true });
+    for (const f of await readdir(this.dirPath)) {
+      if (LEFTOVER.test(f)) await rm(join(this.dirPath, f), { force: true });
     }
-    await this.driveRoot?.clear();
   }
 
   /**
@@ -173,10 +184,18 @@ export class FileTokenStorage implements TokenStorage {
     }
   }
 
-  private async lock(): Promise<() => Promise<void>> {
-    const file = join(this.dirPath, LOCK);
-    const read = () => readFile(file, "utf-8").catch(() => null);
+  private async lock(name = LOCK): Promise<() => Promise<void>> {
+    const file = join(this.dirPath, name);
     const mine = randomUUID();
+    /** Tells one lock from the next. The time too: a new lock is empty for a moment. */
+    const read = async () => {
+      try {
+        const { mtimeMs } = await stat(file);
+        return `${await readFile(file, "utf-8")} ${mtimeMs}`;
+      } catch {
+        return null;
+      }
+    };
     let holder: string | null = null;
     let since = performance.now();
     for (;;) {
@@ -193,13 +212,20 @@ export class FileTokenStorage implements TokenStorage {
           since = performance.now();
         } else if (performance.now() - since > LOCK_MS) {
           if (now === null) throw err;
-          await rm(file, { force: true });
+          // Others waiting do the same now: only during a turn for it is this
+          // sure to remove the old lock, not the one the next of them just got
+          const release = await this.lock(`${name}.old`);
+          try {
+            if ((await read()) === holder) await rm(file, { force: true });
+          } finally {
+            await release();
+          }
         }
       }
       await sleep(10 + Math.random() * 20);
     }
     return async () => {
-      if ((await read()) === mine) await rm(file, { force: true });
+      if ((await read())?.startsWith(mine)) await rm(file, { force: true });
     };
   }
 }

@@ -76,7 +76,7 @@ describe("crypto", () => {
     expect(await s.open("tokens", sealed)).toEqual({ a: 1 });
     await expect(s.open("other", sealed)).rejects.toThrow();
     const [iv, ct] = sealed.split(".");
-    const flipped = `${iv}.${ct!.slice(0, -2)}${ct!.endsWith("A") ? "B" : "A"}${ct!.slice(-1)}`;
+    const flipped = `${iv}.${ct!.startsWith("A") ? "B" : "A"}${ct!.slice(1)}`;
     await expect(s.open("tokens", flipped)).rejects.toThrow();
     // A fresh IV each time
     expect(await s.seal("tokens", { a: 1 })).not.toBe(sealed);

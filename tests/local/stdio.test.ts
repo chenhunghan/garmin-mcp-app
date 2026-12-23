@@ -34,7 +34,7 @@ describe(`npx garmin-mcp-app on Node.js ${node}`, () => {
       { ...RUNNER, email: "mfa@example.com" },
       { code: "123456" },
     );
-    expect(page).toContain("Signed in to Garmin");
+    expect(page).toContain("Done. Go back to your chat.");
     for (const assistant of [first, second]) {
       expect((await callTool(assistant, "get-devices")).isError).toBeFalsy();
     }

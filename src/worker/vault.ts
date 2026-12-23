@@ -39,8 +39,8 @@ export interface Tokens {
 export interface SignInTransaction {
   kind: "authorize" | "signin";
   /**
-   * authorize: who is connecting. "owner" asks for the passphrase; "member"
-   * signs in to Garmin (with an invite code the first time).
+   * authorize: who is connecting. "owner" gave the passphrase; "member" signs
+   * in to Garmin (with an invite code the first time).
    */
   role?: "owner" | "member";
   /** member: a checked invite code, used up when the Garmin sign-in succeeds */
@@ -50,15 +50,17 @@ export interface SignInTransaction {
   /** authorize: the parsed OAuth request to complete */
   authRequest?: AuthRequest;
   /**
-   * authorize: who's asking, shown on every step. `verified`: the name is a
-   * CIMD domain; `known`: the redirect is a known chat app's callback.
+   * authorize: who's asking, which is whoever owns the return address, not the
+   * name an app gives itself. `app`: the chat app whose callback it is, when we
+   * know it; `local`: an app on the person's own computer, called `name`.
    */
-  client?: { name: string; verified: boolean; host: string; known: boolean };
+  client?: { host: string; app?: string; local?: boolean; name?: string };
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
   /** Steps saved so far (updateSignIn) */
   rev?: number;
-  stage: "passphrase" | "invite" | "garmin" | "mfa" | "switch";
+  /** authorize starts at "who" (the owner or a member), signin at "garmin" */
+  stage: "who" | "passphrase" | "invite" | "garmin" | "mfa" | "switch";
   mfaState?: MfaState;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds */
   linkNonce?: string;

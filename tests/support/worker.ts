@@ -22,7 +22,7 @@ export const PASSPHRASE = "a long owner passphrase for tests";
 export const REDIRECT = "https://client.example/callback";
 
 let mf: Miniflare;
-let options: ConstructorParameters<typeof Miniflare>[0];
+let makeOptions: (bindings: Record<string, string>) => ConstructorParameters<typeof Miniflare>[0];
 
 /** Bundles and starts the Worker; `assets` is the folder with app.html. */
 export async function startWorker(
@@ -39,27 +39,28 @@ export async function startWorker(
     "",
   ).workerOptions;
   // wrangler still describes the Worker in Miniflare 4's options
-  options = convertV4MiniflareOptions({
-    ...workerOptions,
-    name: "garmin-mcp-app",
-    modules: true,
-    scriptPath: join(out, "index.js"),
-    modulesRoot: out,
-    bindings: { OWNER_PASSPHRASE: PASSPHRASE },
-    assets: { ...workerOptions.assets!, directory: assets },
-    outboundService: garmin,
-  } as Parameters<typeof convertV4MiniflareOptions>[0]);
+  makeOptions = (bindings) =>
+    convertV4MiniflareOptions({
+      ...workerOptions,
+      name: "garmin-mcp-app",
+      modules: true,
+      scriptPath: join(out, "index.js"),
+      modulesRoot: out,
+      bindings,
+      assets: { ...workerOptions.assets!, directory: assets },
+      outboundService: garmin,
+    } as Parameters<typeof convertV4MiniflareOptions>[0]);
   await freshWorker();
 }
 
 /** Starts the Worker with nothing stored: no owner, no clients, no counters. */
-export async function freshWorker(): Promise<void> {
-  await mf?.dispose();
-  mf = new Miniflare(options);
+export async function freshWorker(bindings?: Record<string, string>): Promise<void> {
+  await stopWorker();
+  mf = new Miniflare(makeOptions({ OWNER_PASSPHRASE: PASSPHRASE, ...bindings }));
   await mf.ready;
 }
 
-export const stopWorker = (): Promise<void> => mf?.dispose();
+export const stopWorker = async (): Promise<void> => mf?.dispose();
 
 export const fetchWorker = (input: string | URL, init?: RequestInit): Promise<Response> =>
   mf.dispatchFetch(new URL(input, ORIGIN), { redirect: "manual", ...init } as never) as never;
@@ -70,7 +71,7 @@ const b64url = (b: Buffer) => b.toString("base64url");
 
 let registrations = 0;
 
-export async function registerClient(): Promise<string> {
+export async function registerClient(redirect = REDIRECT, name = "Test Client"): Promise<string> {
   const res = await fetchWorker("/register", {
     method: "POST",
     // Each from its own address: registrations are limited per IP
@@ -79,8 +80,8 @@ export async function registerClient(): Promise<string> {
       "CF-Connecting-IP": `198.18.0.${++registrations}`,
     },
     body: JSON.stringify({
-      client_name: "Test Client",
-      redirect_uris: [REDIRECT],
+      client_name: name,
+      redirect_uris: [redirect],
       token_endpoint_auth_method: "none",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -136,14 +137,26 @@ export class Browser {
   }
 }
 
-export async function startAuthorize(clientId: string, opts: { ip?: string } = {}) {
+/** The Garmin account a switch page asks about. */
+export function accountAsked(html: string): string {
+  return /name="account" value="([^"]+)"/.exec(html)![1]!;
+}
+
+/**
+ * A visit to connect an app, with the first question (did you set this up, or
+ * were you invited?) answered; `as: null` stays on it.
+ */
+export async function startAuthorize(
+  clientId: string,
+  opts: { ip?: string; as?: "owner" | "member" | null; redirect?: string; browser?: Browser } = {},
+) {
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
-  const browser = new Browser(opts.ip);
+  const browser = opts.browser ?? new Browser(opts.ip);
   const params = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: REDIRECT,
+    redirect_uri: opts.redirect ?? REDIRECT,
     code_challenge: challenge,
     code_challenge_method: "S256",
     state: "state-1",
@@ -151,10 +164,17 @@ export async function startAuthorize(clientId: string, opts: { ip?: string } = {
   });
   const res = await browser.send(`/authorize?${params}`);
   expect(res.status).toBe(200);
-  return { browser, verifier };
+  const { as = "owner" } = opts;
+  if (as) await browser.post("/authorize", { as });
+  return { browser, verifier, res };
 }
 
-export async function exchangeCode(clientId: string, location: string, verifier: string) {
+export async function exchangeCode(
+  clientId: string,
+  location: string,
+  verifier: string,
+  redirect = REDIRECT,
+) {
   const code = new URL(location).searchParams.get("code")!;
   const res = await fetchWorker("/token", {
     method: "POST",
@@ -164,7 +184,7 @@ export async function exchangeCode(clientId: string, location: string, verifier:
       code,
       code_verifier: verifier,
       client_id: clientId,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirect,
       resource: `${ORIGIN}/mcp`,
     }),
   });

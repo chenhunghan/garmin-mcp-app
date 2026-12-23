@@ -3,8 +3,9 @@
  * endpoint `/mcp` sits behind OAuth (workers-oauth-provider: dynamic client
  * registration, PKCE, tokens); `/authorize` asks for the owner password or a
  * household member's invite, and the Garmin sign-in. Each access token belongs
- * to one person, whose vault serves the request. `/` is the setup page,
- * `/owner` the owner's page (household, updates), `/join` an invite's page.
+ * to one person, whose vault serves the request. `/` shows how to add it to an
+ * assistant, `/owner` is the owner's settings (household, updates), `/join` an
+ * invitation's page.
  * The same createServer() as the stdio build, with remoteDeps(). Never logs
  * requests, tool arguments or results.
  */
@@ -12,7 +13,7 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../../package.json" with { type: "json" };
 import { createServer } from "../server.js";
-import { clientKey, handleAuthorize, handleSignInLink } from "./authorize.js";
+import { clientKey, handleAuthorize, handleSignInLink, noPage } from "./authorize.js";
 import { remoteDeps } from "./deps.js";
 import { vaultOf, type Env } from "./env.js";
 import { joinPage } from "./join.js";
@@ -97,6 +98,7 @@ const site: ExportedHandler<Env> = {
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/signin") return handleSignInLink(request, env);
     if (pathname === "/owner") return handleOwner(request, env, pkg.version);
+    if (pathname === "/no" && request.method === "GET") return noPage();
     if (pathname === "/join" && request.method === "GET") return joinPage(request, env);
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
     return new Response("Not found", { status: 404 });

@@ -1,4 +1,4 @@
-/** Server-rendered pages: no scripts unless a page brings its own hash, nothing third-party. */
+/** Server-rendered pages, one question each: no scripts unless a page brings its own hash, nothing third-party. */
 
 export function escapeHtml(s: string): string {
   return s.replace(
@@ -8,59 +8,69 @@ export function escapeHtml(s: string): string {
 }
 
 const STYLE = `
-:root { color-scheme: light dark; --bg: #f7f7f5; --card: #fff; --fg: #1c1c1a; --muted: #6b6b66;
-  --border: #e2e2dc; --accent: #c2410c; --error: #b91c1c; --ok: #15803d; }
-@media (prefers-color-scheme: dark) { :root { --bg: #161615; --card: #1f1f1d; --fg: #ededea;
-  --muted: #a3a39c; --border: #34342f; --accent: #fb923c; --error: #f87171; --ok: #4ade80; } }
+:root { color-scheme: light dark; --main: #0b6b62; --on-main: #fff; --bg: #e9f6f3; --around: #e2e9e7; --field: #fff;
+  --fg: #16181d; --soft: #454b57; --line: #7a8291; --bad: #a4161a; --note: #ffe9a8; --on-note: #4a3800; }
+@media (prefers-color-scheme: dark) { :root { --main: #7fd8cb; --on-main: #05231f; --bg: #141d1b; --around: #0b1110;
+  --field: #1f2c29; --fg: #eef0f4; --soft: #bac1ce; --line: #8790a0; --bad: #ff9a94; --note: #4d3c00; --on-note: #ffedb8; } }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
-  background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { width: 100%; max-width: 480px; background: var(--card); border: 1px solid var(--border);
-  border-radius: 14px; padding: 28px 24px; }
-h1 { font-size: 20px; margin: 0 0 4px; }
-.brand { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
-p { margin: 0 0 14px; }
-.muted { color: var(--muted); font-size: 13px; }
-.who { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 18px; font-size: 14px; }
-.who strong { font-weight: 600; }
-label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg); color: var(--fg); font: inherit; }
-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-button { margin-top: 18px; width: 100%; padding: 10px 12px; border: 0; border-radius: 8px;
-  background: var(--fg); color: var(--card); font: inherit; font-weight: 600; cursor: pointer; }
-button.secondary { margin-top: 10px; background: transparent; color: var(--fg); border: 1px solid var(--border); }
-.error { color: var(--error); font-size: 14px; margin: 0 0 12px; }
-code, .url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-.url { display: block; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg); word-break: break-all; user-select: all; }
-ol { padding-left: 20px; margin: 0 0 14px; } li { margin: 4px 0; }
-a { color: var(--accent); }
-h2 { font-size: 16px; margin: 26px 0 10px; }
-.ok { color: var(--ok); }
-.steps { counter-reset: step; list-style: none; padding: 0; margin: 0 0 14px; }
-.steps > li { counter-increment: step; position: relative; padding-left: 36px; margin: 0 0 18px; }
-.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 24px;
-  height: 24px; border-radius: 50%; background: var(--fg); color: var(--card); font-size: 13px;
-  font-weight: 600; display: grid; place-items: center; }
-.steps button { margin-top: 8px; }
-.item { display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 0; border-top: 1px solid var(--border); }
-.item:last-of-type { border-bottom: 1px solid var(--border); }
-.item form { margin: 0; flex: none; }
-.item .grow { min-width: 0; overflow-wrap: anywhere; }
-button.small { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; }
-.row > * { flex: 1 1 140px; }
-.box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin: 0 0 14px; background: var(--bg); }
-details { margin: 0 0 14px; } summary { cursor: pointer; font-weight: 600; }
+/* Sizes in rem follow the text size people set in their browser, or on their iPhone */
+@media (hover: none) { @supports (font: -apple-system-body) { html { font: -apple-system-body; } } }
+body { margin: 0; background: var(--bg); color: var(--fg); font-size: 1.0625rem; line-height: 1.45;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { display: flex; flex-direction: column; max-width: 27.5rem; margin: 0 auto; padding: clamp(28px, 8vh, 64px) 24px 32px; }
+form { display: contents; }
+h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+p { margin: 12px 0 0; color: var(--soft); text-wrap: pretty; overflow-wrap: anywhere; }
+b { color: var(--fg); }
+a { color: inherit; }
+ol { margin: 14px 0 0; padding-left: 1.5em; color: var(--soft); } li { margin: 8px 0; padding-left: 4px; overflow-wrap: anywhere; }
+.fields { margin-top: 22px; display: grid; gap: 14px; }
+label { display: block; margin-bottom: 6px; font-weight: 600; }
+input { width: 100%; min-height: 3.4rem; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: 16px;
+  background: var(--field); color: var(--fg); font: inherit; font-size: 1.1875rem; }
+input[type="file"] { padding: 14px 16px; font-size: 1rem; }
+input[aria-invalid] { border: 2.5px solid var(--bad); }
+/* For password managers: which login this is. Not display: none, which some of them skip */
+input.whose { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 3.6rem;
+  padding: 10px 18px; border: 2px solid transparent; border-radius: 16px; background: var(--field); color: var(--fg); text-align: left;
+  text-decoration: none; font: inherit; font-size: 1.1875rem; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.pick::after { content: ""; flex: none; width: 9px; height: 9px; border: solid var(--line); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+.pick small { display: block; font-size: 1rem; font-weight: 400; color: var(--soft); }
+.end { margin-top: 26px; display: grid; gap: 6px; }
+.go { display: grid; place-items: center; width: 100%; min-height: 3.5rem; padding: 8px 20px; border: 2px solid transparent; border-radius: 99px;
+  background: var(--main); color: var(--on-main); text-align: center; text-decoration: none; font: inherit; font-size: 1.1875rem; font-weight: 700; cursor: pointer; }
+.quiet { display: grid; place-items: center; width: 100%; min-height: 2.75rem; margin: 0; padding: 0; border: 0; background: none; color: var(--soft);
+  text-align: center; text-decoration: underline; text-underline-offset: 3px; font: inherit; font-size: 1rem; cursor: pointer; }
+form + form .quiet { margin-top: 6px; }
+details.quiet { display: block; text-decoration: none; } details.quiet summary { min-height: 2.75rem; display: grid; place-items: center; list-style: none; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; }
+details.quiet summary::-webkit-details-marker { display: none; }
+details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
+.error { margin: 14px 0 0; color: var(--bad); font-weight: 600; }
+.note { align-self: flex-start; margin: 0 0 14px; padding: 4px 12px; border-radius: 99px; background: var(--note); color: var(--on-note); font-size: 0.9375rem; font-weight: 600; }
+.warn { margin-top: 16px; padding: 12px 16px; border-radius: 16px; background: var(--note); color: var(--on-note); }
+.big { margin: 16px 0 0; color: var(--fg); font-size: 2.125rem; line-height: 1.15; font-weight: 700; }
+.big + p { margin-top: 2px; }
+.say { margin-top: 14px; padding: 14px 16px; border-radius: 18px 18px 18px 5px; background: var(--field); color: var(--fg); font-size: 1.125rem; user-select: all; }
+.tick { width: 60px; height: 60px; margin: 8px 0 22px; border-radius: 50%; background: var(--main); display: grid; place-items: center; }
+.tick::after { content: ""; width: 13px; height: 25px; border: solid var(--on-main); border-width: 0 5px 5px 0; transform: translateY(-4px) rotate(45deg); }
+@media (forced-colors: active) { .tick { display: none; } }
+@media (min-width: 600px) and (min-height: 620px) {
+  body { background: var(--around); min-height: 100vh; display: grid; place-items: center; }
+  main { width: 25rem; min-height: 35rem; margin: 24px; padding: 36px 30px 24px; border-radius: 28px; background: var(--bg); }
+  .end { margin-top: auto; padding-top: 26px; }
+}
 `;
 
 /**
- * Buttons with `data-copy` copy that text. One script for every page, allowed
- * by its hash (pages carry no other script).
+ * Links with `data-copy` copy that text (which is also in the page's `.say`),
+ * then go to their address. One script for every page, allowed by its hash.
+ * Chat apps' own browsers may refuse the clipboard: then the text is selected
+ * and copied the old way, or else by hand, and the next press goes on.
  */
-export const COPY_SCRIPT = `document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function(){var t=b.textContent;b.textContent="Copied";setTimeout(function(){b.textContent=t},1500)})})})`;
+const COPY_SCRIPT = `document.querySelectorAll("[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");var byHand=false;b.addEventListener("click",function(e){if(byHand)return;e.preventDefault();var done=function(){b.textContent="Copied";setTimeout(function(){location.href=b.href},500)};var refused=function(){getSelection().selectAllChildren(document.querySelector(".say"));if(document.execCommand("copy"))return done();byHand=true;b.textContent="Copy it yourself, then press here"};if(navigator.clipboard)navigator.clipboard.writeText(b.getAttribute("data-copy")).then(done,refused);else refused()})})`;
 let copyHash: Promise<string> | undefined;
 
 /** The `script` option for pages with copy buttons. */
@@ -68,23 +78,101 @@ export async function copyScript(): Promise<{ source: string; sha256: string }> 
   return { source: COPY_SCRIPT, sha256: await (copyHash ??= sha256Base64(COPY_SCRIPT)) };
 }
 
+export interface Field {
+  name: string;
+  label: string;
+  type?: string;
+  value?: string;
+  /**
+   * What it is, for password managers and phones: "username",
+   * "current-password", "new-password", "one-time-code", … or "off" for what
+   * nobody saves. Never "off" for a PIN or password: remembering it, or typing
+   * it from paper, is what many people can't do (WCAG 2.2, 3.3.8).
+   */
+  autocomplete: string;
+  /** What was wrong with it, on the page as `error`: the field is marked, read out with the error, and gets the cursor */
+  wrong?: boolean;
+  /** Trusted HTML, such as `inputmode="numeric"` */
+  attributes?: string;
+  optional?: boolean;
+}
+
+export function field(o: Field): string {
+  return `<div><label for="${o.name}">${escapeHtml(o.label)}</label><input id="${o.name}" name="${o.name}" type="${o.type ?? "text"}"${
+    o.value ? ` value="${escapeHtml(o.value)}"` : ""
+  } autocomplete="${o.autocomplete}"${o.optional ? "" : " required"}${o.wrong ? ` aria-invalid="true" aria-describedby="error" autofocus` : ""}${
+    o.attributes ? ` ${o.attributes}` : ""
+  }></div>`;
+}
+
+/**
+ * Says which login a password on its own is, so a password manager saves and
+ * offers it under this name. All servers on one Cloudflare account count as
+ * one site to it (workers.dev is a public suffix), so the name says which.
+ */
+export function whose(name: string): string {
+  return `<input class="whose" name="username" value="${escapeHtml(name)}" autocomplete="username" readonly tabindex="-1" aria-hidden="true">`;
+}
+
+/**
+ * The owner's own password, and the line that tells it apart from Garmin's,
+ * which people type here otherwise. The same words wherever it's asked.
+ */
+export const OWN_PASSWORD_HINT = "<p>The password you made up for this, not Garmin's.</p>";
+
+export function ownPasswordField(wrong = false): string {
+  return (
+    whose("My Garmin server") +
+    field({
+      name: "passphrase",
+      label: "Your own password",
+      type: "password",
+      autocomplete: "current-password",
+      wrong,
+    })
+  );
+}
+
+/** One answer to choose: a link, or a button that sends `name=value`. */
+export function pick(
+  label: string,
+  small: string | undefined,
+  to: { href: string } | { name: string; value: string },
+): string {
+  const text = `<span>${escapeHtml(label)}${small ? `<small>${escapeHtml(small)}</small>` : ""}</span>`;
+  return "href" in to
+    ? `<a class="pick" href="${escapeHtml(to.href)}">${text}</a>`
+    : `<button class="pick" name="${to.name}" value="${escapeHtml(to.value)}">${text}</button>`;
+}
+
+/** Details on request: a quiet question under the button that opens a short answer. `answer` is trusted HTML. */
+export function ask(question: string, answer: string): string {
+  return `<details class="quiet"><summary>${escapeHtml(question)}</summary><p>${answer}</p></details>`;
+}
+
 export interface PageOptions {
+  /** The question or message, as the page's one heading. Plain text. */
   title: string;
-  /** Trusted HTML: escape every value interpolated into it */
-  body: string;
+  /** Trusted HTML under the heading: escape every value interpolated into it */
+  body?: string;
+  /** What went wrong, plain text: under the heading, and first in the tab's title */
+  error?: string;
+  /** Trusted HTML above the heading: a note such as "Practice", or `TICK` */
+  above?: string;
   status?: number;
   /**
-   * Go on to this address by itself (meta refresh). Used to send people back to
+   * Go on to this address by itself, at once (meta refresh): a wait that can't
+   * be stopped fails WCAG 2.2.1. Used to send people back to
    * their chat app: a redirect from a form post would be checked against
    * form-action at every hop, and chat apps' return pages redirect again.
    */
   refresh?: string;
   /** Inline script, allowed by its hash */
   script?: { source: string; sha256: string };
-  headers?: Record<string, string>;
-  /** Where garmin-mcp-app runs, next to its name */
-  place?: string;
+  headers?: ConstructorParameters<typeof Headers>[0];
 }
+
+export const TICK = `<div class="tick"></div>`;
 
 export function page(o: PageOptions): Response {
   const csp = [
@@ -103,13 +191,14 @@ export function page(o: PageOptions): Response {
   headers.set("X-Content-Type-Options", "nosniff");
   // Keep one-time sign-in tokens out of Referer headers
   headers.set("Referrer-Policy", "no-referrer");
+  const title = escapeHtml(o.title);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">${
     o.refresh ? `\n<meta http-equiv="refresh" content="0;url=${escapeHtml(o.refresh)}">` : ""
   }
-<title>${escapeHtml(o.title)} · garmin-mcp-app</title><style>${STYLE}</style></head>
-<body><main><p class="brand">garmin-mcp-app · ${o.place ?? "self-hosted"}</p>${o.body}</main>${
+<title>${o.error ? "Error: " : ""}${title}</title><style>${STYLE}</style></head>
+<body><main>${o.above ?? ""}<h1>${title}</h1>${o.error ? `<p class="error" id="error" role="alert">${escapeHtml(o.error)}</p>` : ""}${o.body ?? ""}</main>${
     o.script ? `<script>${o.script.source}</script>` : ""
   }</body></html>`;
   return new Response(html, { status: o.status ?? 200, headers });

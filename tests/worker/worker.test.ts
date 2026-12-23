@@ -2,248 +2,42 @@
  * The self-hosted Worker end to end in workerd (Miniflare): OAuth with the
  * owner passphrase, Garmin sign-in (and MFA, wrong account, one-time links)
  * against a fake Garmin that answers the Worker's outbound requests, the MCP
- * endpoint through a real MCP client, the owner page and household members.
+ * endpoint through a real MCP client, the settings and household members.
  * No TOKEN_ENCRYPTION_KEY: the Worker runs on the key it generates.
  *
  * Run with `npm run test:worker` (bundles the Worker with wrangler first).
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_HOST_CAPABILITIES } from "../../src/tools/view.ts";
 import {
+  APP_HTML,
   Browser,
   ORIGIN,
   PASSPHRASE,
   REDIRECT,
+  accountAsked,
   exchangeCode,
+  fake,
   fetchWorker,
   freshWorker,
+  garminCalls,
   goesTo,
+  holdProfile,
   mcpClient,
+  memberConnect,
+  ownerAction,
+  ownerPage,
   registerClient,
   startAuthorize,
   startWorker,
+  stepsOf,
   stopWorker,
-} from "../support/worker.ts";
+  type Owner,
+  type ToolResult,
+} from "./harness.ts";
 
-const APP_HTML = "<!doctype html><title>stub app</title>";
-
-// ── Fake Garmin ─────────────────────────────────────
-
-/**
- * Garmin account per email: other@ is a second account, member@ a household
- * member, stranger@ someone without an invite; mfa@ (account 1) needs a code;
- * guest1@ to guest3@ are more people to invite.
- */
-const profileId = (email: string) =>
-  email.startsWith("other")
-    ? 2
-    : email.startsWith("member")
-      ? 3
-      : email.startsWith("stranger")
-        ? 4
-        : email.startsWith("guest")
-          ? 10 + Number(email[5])
-          : 1;
-const NAMES: Record<number, string> = {
-  1: "Owner Runner",
-  3: "Member Runner",
-  11: "Guest One",
-  12: "Guest Two",
-  13: "Guest Three",
-};
-/** Each account's steps, so tests can tell whose data a token reads */
-const STEPS: Record<number, number> = { 1: 9000, 3: 5000 };
-const garminCalls: string[] = [];
-/** A profile name too large to send to the Durable Object: keeping the account then throws */
-let oversizedProfileName = false;
-
-/**
- * Sign-ins held at the profile request, the last Garmin call before the Worker
- * decides whose account it is: lets a test run another request in between.
- * `wrong:<email>` holds Garmin's answer to a wrong password instead.
- */
-const profileHolds = new Map<
-  string,
-  { waiting: number; arrive: () => void; released: Promise<void> }
->();
-
-function holdProfile(email: string) {
-  let release!: () => void;
-  const hold = {
-    waiting: 0,
-    arrive: () => {},
-    released: new Promise<void>((r) => (release = r)),
-  };
-  profileHolds.set(email, hold);
-  return {
-    /** Resolves once `count` sign-ins wait at the hold */
-    waiting: (count: number) =>
-      new Promise<void>((resolve) => {
-        hold.arrive = () => {
-          if (hold.waiting >= count) resolve();
-        };
-        hold.arrive();
-      }),
-    release: () => {
-      profileHolds.delete(email);
-      release();
-    },
-  };
-}
-async function heldAt(key: string): Promise<void> {
-  const hold = profileHolds.get(key);
-  if (!hold) return;
-  hold.waiting++;
-  hold.arrive();
-  await hold.released;
-}
-let ssoPassword = "";
-
-const html = (body: string, status = 200) =>
-  new Response(`<html><head>${body}</head></html>`, {
-    status,
-    headers: { "Content-Type": "text/html" },
-  });
-const csrf = `<input name="_csrf" value="csrf-1"/>`;
-const success = (email: string) =>
-  html(
-    `<title>Success</title><a href="https://sso.garmin.com/sso/embed?ticket=ST-${encodeURIComponent(email)}">x</a>`,
-  );
-
-async function garmin(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  garminCalls.push(`${request.method} ${url.host}${url.pathname}`);
-  if (url.host === "thegarth.s3.amazonaws.com") return new Response("", { status: 404 });
-  if (url.host === "sso.garmin.com") {
-    if (url.pathname === "/sso/embed") return html("<title>GAuth Embedded</title>");
-    if (url.pathname === "/sso/signin" && request.method === "GET") {
-      return html(`<title>Sign In</title>${csrf}`);
-    }
-    if (url.pathname === "/sso/signin") {
-      const form = new URLSearchParams(await request.text());
-      const email = form.get("username")!;
-      ssoPassword = form.get("password")!;
-      if (form.get("password") === "wrong") {
-        await heldAt(`wrong:${email}`);
-        return html(`<title>Sign In</title>${csrf}`);
-      }
-      if (email.startsWith("mfa")) return html(`<title>Enter MFA code</title>${csrf}`);
-      return success(email);
-    }
-    if (url.pathname === "/sso/verifyMFA/loginEnterMfaCode") {
-      const form = new URLSearchParams(await request.text());
-      return form.get("mfa-code") === "123456"
-        ? success("mfa@example.com")
-        : html(`<title>Enter MFA code</title>${csrf}`);
-    }
-  }
-  if (url.host === "connectapi.garmin.com") {
-    if (url.pathname === "/oauth-service/oauth/preauthorized") {
-      const email = url.searchParams.get("ticket")!.replace(/^ST-/, "");
-      return new Response(`oauth_token=tok-${email}&oauth_token_secret=secret`);
-    }
-    if (url.pathname === "/oauth-service/oauth/exchange/user/2.0") {
-      const token = /oauth_token="([^"]+)"/.exec(request.headers.get("Authorization") ?? "")?.[1];
-      const email = decodeURIComponent(token ?? "").replace(/^tok-/, "");
-      return Response.json({
-        access_token: `acc-${email}`,
-        token_type: "Bearer",
-        refresh_token: "refresh",
-        expires_in: 3600,
-        refresh_token_expires_in: 7200,
-      });
-    }
-    const email = (request.headers.get("Authorization") ?? "").replace(/^Bearer acc-/, "");
-    if (url.pathname === "/userprofile-service/socialProfile") {
-      await heldAt(email);
-      const id = profileId(email);
-      const fullName = oversizedProfileName ? "x".repeat(40_000_000) : (NAMES[id] ?? null);
-      return Response.json({ profileId: id, displayName: "runner", fullName });
-    }
-    if (url.pathname.startsWith("/usersummary-service/stats/steps/daily/")) {
-      const totalSteps = STEPS[profileId(email)] ?? 1;
-      return Response.json([{ calendarDate: "2026-10-01", totalSteps, stepGoal: 8000 }]);
-    }
-    if (url.pathname === "/activitylist-service/activities/search/activities") {
-      const activityName = `Run of account ${profileId(email)}`;
-      return Response.json([
-        { activityId: 1, activityName, startTimeLocal: "2026-10-01 08:00:00", distance: 5000 },
-      ]);
-    }
-  }
-  return new Response("not found", { status: 404 });
-}
-
-// ── Helpers ─────────────────────────────────────────
-
-beforeAll(async () => {
-  const assets = mkdtempSync(join(tmpdir(), "garmin-mcp-app-assets-"));
-  writeFileSync(join(assets, "app.html"), APP_HTML);
-  await startWorker(garmin, assets);
-}, 120_000);
+beforeAll(startWorker, 120_000);
 afterAll(stopWorker);
-
-/** The Garmin account a switch page asks about. */
-function accountAsked(html: string): string {
-  return /name="account" value="([^"]+)"/.exec(html)![1]!;
-}
-
-type ToolResult = {
-  isError?: boolean;
-  content: { type: string; text: string }[];
-  structuredContent?: { view?: string };
-};
-
-async function stepsOf(token: string): Promise<number> {
-  const client = await mcpClient(token);
-  const steps = (await client.callTool({
-    name: "get-steps",
-    arguments: { date: "2026-10-01" },
-  })) as ToolResult;
-  await client.close();
-  expect(steps.isError, steps.content[0]?.text).toBeFalsy();
-  return JSON.parse(steps.content[0]!.text)[0].totalSteps as number;
-}
-
-/** Signed in to the owner page. */
-async function ownerPage(): Promise<Browser & { csrf(): string }> {
-  const browser = new Browser("203.0.113.50");
-  const res = await browser.send("/owner", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ action: "login", passphrase: PASSPHRASE }),
-  });
-  expect(res.status).toBe(303);
-  await browser.send("/owner");
-  return Object.assign(browser, {
-    csrf: () => /name="csrf" value="([^"]+)"/.exec(browser.html)![1]!,
-  });
-}
-
-async function ownerAction(browser: Browser & { csrf(): string }, fields: Record<string, string>) {
-  const res = await browser.send("/owner", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ csrf: browser.csrf(), ...fields }),
-  });
-  return res;
-}
-
-/** A household member connects a new client: member path, optional invite, Garmin. */
-async function memberConnect(email: string, invite = "", ip = "203.0.113.77") {
-  const id = await registerClient();
-  const { browser, verifier } = await startAuthorize(id, { ip });
-  await browser.post("/authorize", { as: "member" });
-  expect(browser.html).toContain('name="invite"');
-  const step = await browser.post("/authorize", { invite });
-  if (step.status !== 200) return { res: step, browser };
-  const res = await browser.post("/authorize", { email, password: "pw-m" });
-  if (res.status !== 200) return { res, browser };
-  return { res, browser, token: await exchangeCode(id, goesTo(browser.html), verifier) };
-}
 
 // ── Tests (in order: they share the one vault) ──────
 
@@ -251,11 +45,12 @@ describe("self-hosted Worker", () => {
   let clientId: string;
   let accessToken: string;
 
-  it("serves the landing page with the connector URL", async () => {
+  it("shows the address to copy for the assistant", async () => {
     const res = await fetchWorker("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
-    expect(await res.text()).toContain(`${ORIGIN}/mcp`);
+    const copy = await fetchWorker("/?for=claude");
+    expect(await copy.text()).toContain(`data-copy="${ORIGIN}/mcp"`);
   });
 
   it("rejects MCP requests without a token, pointing at the resource metadata", async () => {
@@ -266,12 +61,14 @@ describe("self-hosted Worker", () => {
 
   it("refuses a wrong passphrase and doesn't ask for Garmin", async () => {
     clientId = await registerClient();
-    const { browser } = await startAuthorize(clientId);
-    expect(browser.html).toContain("Test Client");
-    expect(browser.html).toContain("(name not verified)");
-    expect(browser.html).toContain("client.example");
+    const { browser } = await startAuthorize(clientId, { as: null });
+    // Whoever owns the return address gets access: its host, not the name it gave
+    expect(browser.html).toContain("Let client.example see your Garmin?");
+    expect(browser.html).not.toContain("Test Client");
     // Not a chat app's own callback: the page says so
-    expect(browser.html).toContain("client.example isn't a chat app this server knows");
+    expect(browser.html).toContain("We don't know this app");
+    await browser.post("/authorize", { as: "owner" });
+    expect(browser.html).toContain("For client.example");
     const res = await browser.post("/authorize", { passphrase: "nope" });
     expect(res.status).toBe(400);
     expect(browser.html).toContain("password isn&#39;t right");
@@ -396,7 +193,7 @@ describe("self-hosted Worker", () => {
     await intruder.send(body.signInUrl);
     const rejected = await intruder.post("/signin", { email: "other@example.com", password: "x" });
     expect(rejected.status).toBe(403);
-    expect(intruder.html).toContain("another Garmin account");
+    expect(intruder.html).toContain("That&#39;s another Garmin account");
     expect(intruder.html).not.toContain('name="switch"');
 
     // Opening the link (a preview, a reload) doesn't use it up
@@ -409,7 +206,7 @@ describe("self-hosted Worker", () => {
     expect(owner.html).toContain("Garmin didn&#39;t accept");
     const ok = await owner.post("/signin", { email: "owner@example.com", password: "pw-2" });
     expect(ok.status).toBe(200);
-    expect(owner.html).toContain("Signed in to Garmin");
+    expect(owner.html).toContain("Go back to your chat");
 
     // Signing in used it up
     expect((await new Browser().send(link)).status).toBe(410);
@@ -446,7 +243,7 @@ describe("self-hosted Worker", () => {
       },
     })) as ToolResult;
     expect(JSON.parse(login.content[0]!.text)).toEqual({ status: "success" });
-    expect(ssoPassword).toBe("pw-app");
+    expect(fake.ssoPassword).toBe("pw-app");
     const auth = (await client.callTool({ name: "garmin-check-auth" })) as ToolResult;
     expect(JSON.parse(auth.content[0]!.text)).toEqual({ authenticated: true });
     await client.close();
@@ -498,11 +295,11 @@ describe("self-hosted Worker", () => {
     goesTo(owner.browser.html);
   });
 
-  it("the owner page needs the password", async () => {
+  it("the settings need the password", async () => {
     const anon = new Browser();
     await anon.send("/owner");
     expect(anon.html).toContain('name="passphrase"');
-    expect(anon.html).not.toContain("Household");
+    expect(anon.html).not.toContain("Family");
     const wrong = await anon.send("/owner", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -517,8 +314,10 @@ describe("self-hosted Worker", () => {
     });
     expect(forged.status).toBe(303);
     const owner = await ownerPage();
-    expect(owner.html).toContain("Connected as Owner Runner");
-    expect(owner.html).toContain("Invite someone");
+    expect(owner.html).toContain("<small>Connected</small>");
+    await owner.send("/owner?see=garmin");
+    expect(owner.html).toContain("As Owner Runner.");
+    await owner.send("/owner");
     // A wrong form token is ignored
     const bad = await owner.send("/owner", {
       method: "POST",
@@ -534,20 +333,19 @@ describe("self-hosted Worker", () => {
   it("a household member joins with an invite and their own Garmin, and sees only their data", async () => {
     const owner = await ownerPage();
     const res = await ownerAction(owner, { action: "invite" });
-    expect(res.headers.get("Location")).toMatch(/^\/owner\?new=/);
+    expect(res.headers.get("Location")).toMatch(/^\/owner\?invite=/);
     await owner.send(res.headers.get("Location")!);
     inviteCode = /\/join\?code=([A-Z0-9]{8})/.exec(owner.html)![1]!;
-    expect(owner.html).toContain("Copy message");
+    expect(owner.html).toContain("Copy the invitation");
 
     const join = new Browser();
     await join.send(`/join?code=${inviteCode}`);
     expect(join.html).toContain("Owner Runner invited you");
-    expect(join.html).toContain(`${inviteCode.slice(0, 4)}-${inviteCode.slice(4)}`);
 
     // A wrong code counts as a failed try
     const wrong = await memberConnect("member@example.com", "AAAA-BBBB");
     expect(wrong.res.status).toBe(400);
-    expect(wrong.browser.html).toContain("invite code isn&#39;t valid");
+    expect(wrong.browser.html).toContain("That code doesn&#39;t work");
 
     const joined = await memberConnect("member@example.com", inviteCode.toLowerCase());
     expect(joined.res.status).toBe(200);
@@ -582,7 +380,7 @@ describe("self-hosted Worker", () => {
 
     const stranger = await memberConnect("stranger@example.com");
     expect(stranger.res.status).toBe(403);
-    expect(stranger.browser.html).toContain("hasn&#39;t joined");
+    expect(stranger.browser.html).toContain("You need an invitation");
 
     // The owner's Garmin account on the member path is the owner
     const ownerViaGarmin = await memberConnect("owner@example.com");
@@ -627,7 +425,7 @@ describe("self-hosted Worker", () => {
     expect(
       (await taken.post("/signin", { email: "member@example.com", password: "x" })).status,
     ).toBe(403);
-    expect(taken.html).toContain("belongs to Member Runner");
+    expect(taken.html).toContain("That Garmin belongs to Member Runner");
     expect(await stepsOf(memberToken)).toBe(5000);
     const back = new Browser();
     await back.send(ownerLink);
@@ -639,16 +437,13 @@ describe("self-hosted Worker", () => {
 
   it("removing a member deletes their sign-in and disconnects their apps", async () => {
     const owner = await ownerPage();
-    expect(owner.html).toContain("Member Runner");
-    const id =
-      /name="action" value="remove-ask"><input type="hidden" name="id" value="([^"]+)"/.exec(
-        owner.html,
-      )![1]!;
-    const ask = await ownerAction(owner, { action: "remove-ask", id });
-    expect(ask.status).toBe(200);
+    const id = await memberId(owner, "Member Runner");
+    await owner.send(`/owner?person=${id}`);
     expect(owner.html).toContain("Remove Member Runner?");
+    // Asking changes nothing
+    expect(await stepsOf(memberToken)).toBe(5000);
     await ownerAction(owner, { action: "remove", id });
-    await owner.send("/owner");
+    await owner.send("/owner?see=family");
     expect(owner.html).not.toContain("Member Runner");
 
     const res = await fetchWorker("/mcp", {
@@ -689,12 +484,10 @@ describe("self-hosted Worker", () => {
     await client2.close();
   });
 
-  /** The owner page's id for the member shown with this name. */
-  function memberId(ownerHtml: string, name: string): string {
-    const row = ownerHtml.slice(ownerHtml.indexOf(`<strong>${name}</strong>`));
-    return /name="action" value="remove-ask"><input type="hidden" name="id" value="([^"]+)"/.exec(
-      row,
-    )![1]!;
+  /** The settings' id for the member shown with this name. */
+  async function memberId(owner: Owner, name: string): Promise<string> {
+    await owner.send("/owner?see=family");
+    return new RegExp(`person=([^"]+)"><span>${name}`).exec(owner.html)![1]!;
   }
 
   async function invite(): Promise<string> {
@@ -728,8 +521,8 @@ describe("self-hosted Worker", () => {
     await hold.waiting(1);
 
     const owner = await ownerPage();
-    await ownerAction(owner, { action: "remove", id: memberId(owner.html, "Guest Three") });
-    await owner.send("/owner");
+    await ownerAction(owner, { action: "remove", id: await memberId(owner, "Guest Three") });
+    await owner.send("/owner?see=family");
     expect(owner.html).not.toContain("Guest Three");
     hold.release();
 
@@ -778,12 +571,12 @@ describe("self-hosted Worker", () => {
     const link = await signInLink(await ownerToken());
     const failing = new Browser("203.0.113.87");
     await failing.send(link);
-    oversizedProfileName = true;
+    fake.oversizedProfileName = true;
     try {
       const res = await failing.post("/signin", { email: "other@example.com", password: "x" });
       expect(res.status).toBeGreaterThanOrEqual(500);
     } finally {
-      oversizedProfileName = false;
+      fake.oversizedProfileName = false;
     }
 
     const retry = new Browser("203.0.113.88");
@@ -808,12 +601,13 @@ describe("self-hosted Worker", () => {
     const statuses = (await Promise.all(joining)).map((j) => j.res.status).sort();
     expect(statuses).toEqual([200, 403]);
     const owner = await ownerPage();
+    await owner.send("/owner?see=family");
     expect(["Guest One", "Guest Two"].filter((name) => owner.html.includes(name))).toHaveLength(1);
   });
 });
 
 describe("sign-in limits", () => {
-  beforeAll(freshWorker, 60_000);
+  beforeAll(() => freshWorker(), 60_000);
 
   const logins = () => garminCalls.filter((c) => c === "POST sso.garmin.com/sso/signin").length;
   /** How many Garmin logins `run` made. */
@@ -826,8 +620,7 @@ describe("sign-in limits", () => {
     tab.post(path, { email: "victim@example.com", password: "wrong" });
   /** A sign-in at the Garmin step without a password or an invite, as anyone can open. */
   async function stranger(client: string, ip: string): Promise<Browser> {
-    const { browser } = await startAuthorize(client, { ip });
-    await browser.post("/authorize", { as: "member" });
+    const { browser } = await startAuthorize(client, { ip, as: "member" });
     await browser.post("/authorize", { invite: "" });
     expect(browser.html).toContain('name="password"');
     return browser;
@@ -896,7 +689,7 @@ describe("sign-in limits", () => {
     expect(tab.html).toContain('name="code"');
     // Still there: the code gets past Garmin, and this account can't join either
     expect((await tab.post("/authorize", { code: "123456" })).status).toBe(403);
-    expect(tab.html).toContain("hasn&#39;t joined");
+    expect(tab.html).toContain("You need an invitation");
   });
 
   it("an old copy of the switch page can't approve the account signed in with since", async () => {
@@ -946,7 +739,7 @@ describe("sign-in limits", () => {
     goesTo(browser.html);
     hold.release();
     await late;
-    expect(browser.html).toContain("expired");
+    expect(browser.html).toContain("Please start again");
     expect(browser.html).not.toContain('name="password"');
   });
 
@@ -974,7 +767,7 @@ describe("sign-in limits", () => {
         if (i < 4) continue;
         expect(last.status).toBe(429);
         expect(Number(last.headers.get("Retry-After"))).toBeGreaterThan(0);
-        expect(tab.html).toContain("Too many Garmin sign-ins");
+        expect(tab.html).toContain("There were too many logins here lately");
       }
     });
     expect(made).toBe(20);

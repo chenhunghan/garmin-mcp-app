@@ -1,5 +1,5 @@
-# Choose a password for your garmin-mcp-app (a long one only you know). You enter it
-# when you connect Claude and to open your owner page.
+# Make up a password for this, not your Garmin one (a long one only you know). You
+# enter it when you connect an assistant and to open the settings.
 OWNER_PASSPHRASE=
 # Optional: the key that encrypts Garmin sign-ins at rest (openssl rand -hex 32).
 # Without it, garmin-mcp-app generates one on first start and keeps it.

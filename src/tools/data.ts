@@ -31,9 +31,12 @@ type ToolResult = {
   isError?: boolean;
 };
 
-/** Signs in with the saved tokens; false when someone has to sign in to Garmin. */
+/**
+ * Signs in with the saved tokens; false when someone has to sign in to Garmin.
+ * On every call: another assistant's process may have signed out or switched
+ * accounts since the last one.
+ */
 export async function resumed(client: GarminClient): Promise<boolean> {
-  if (client.isAuthenticated) return true;
   try {
     await client.resume();
     return true;

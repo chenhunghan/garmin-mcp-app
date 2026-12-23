@@ -1,19 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { OAuth1Token, OAuth2Token } from "./types.ts";
-import type { SavedTokens, TokenStorage } from "./storage.ts";
+import { issuedAt, type SavedTokens, type TokenStorage } from "./storage.ts";
 import { GarminStorageError } from "./errors.ts";
 
 const OAUTH1 = "oauth1_token.json";
 const OAUTH2 = "oauth2_token.json";
+const LOCK = "garmin-mcp-app.lock";
 const LEFTOVER = /^oauth[12]_token\.json\..+\.tmp$/;
 
 /** Long enough for any program that writes the files in place to finish */
 const READ_TRIES = 10;
 const RETRY_MS = 50;
+/** Changing the files takes milliseconds: a lock this old was left by a process that ended */
+const LOCK_MS = 5000;
 
 /**
  * File-system storage compatible with Garth/python-garminconnect format.
@@ -22,6 +26,9 @@ const RETRY_MS = 50;
  * crash, in between: an OAuth2 file only ever lies next to the OAuth1 file it
  * came from. Without the OAuth1 file you're signed out; without the OAuth2
  * file the client gets a new one.
+ *
+ * Every assistant starts its own process with these files, so changes take
+ * turns (a lock file), and a refreshed token is kept only if nothing changed.
  */
 export class FileTokenStorage implements TokenStorage {
   private dirPath: string;
@@ -42,13 +49,29 @@ export class FileTokenStorage implements TokenStorage {
   }
 
   async save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void> {
-    await this.saving(async () => {
-      await mkdir(this.dirPath, { recursive: true, mode: 0o700 });
+    await this.changing(async () => {
       const first = await this.prepare(OAUTH1, oauth1);
       const second = await this.prepare(OAUTH2, oauth2);
       await rm(join(this.dirPath, OAUTH2), { force: true });
       await first();
       await second();
+    });
+  }
+
+  async saveRefreshed(
+    oauth1: OAuth1Token,
+    oauth2: OAuth2Token,
+    replaced: OAuth2Token | null,
+  ): Promise<SavedTokens | null> {
+    return this.changing(async () => {
+      const saved = await this.read();
+      if (saved?.oauth1.oauth_token !== oauth1.oauth_token) return saved;
+      const changed = saved.oauth2?.access_token !== replaced?.access_token;
+      if (saved.oauth2 && changed && issuedAt(saved.oauth2) >= issuedAt(oauth2)) return saved;
+      await (
+        await this.prepare(OAUTH2, oauth2)
+      )();
+      return { oauth1, oauth2 };
     });
   }
 
@@ -64,14 +87,15 @@ export class FileTokenStorage implements TokenStorage {
   }
 
   async clear(): Promise<void> {
-    await this.saving(async () => {
-      await rm(join(this.dirPath, OAUTH1), { force: true });
-      await rm(join(this.dirPath, OAUTH2), { force: true });
-      const files = await readdir(this.dirPath).catch(() => []);
-      for (const f of files) {
-        if (LEFTOVER.test(f)) await rm(join(this.dirPath, f), { force: true });
-      }
-    });
+    if (existsSync(this.dirPath)) {
+      await this.changing(async () => {
+        await rm(join(this.dirPath, OAUTH1), { force: true });
+        await rm(join(this.dirPath, OAUTH2), { force: true });
+        for (const f of await readdir(this.dirPath)) {
+          if (LEFTOVER.test(f)) await rm(join(this.dirPath, f), { force: true });
+        }
+      });
+    }
     await this.driveRoot?.clear();
   }
 
@@ -130,9 +154,16 @@ export class FileTokenStorage implements TokenStorage {
     return () => replace(temporary, file);
   }
 
-  private async saving<T>(task: () => Promise<T>): Promise<T> {
+  /** Runs `task` alone among the processes that use these files. */
+  private async changing<T>(task: () => Promise<T>): Promise<T> {
     try {
-      return await task();
+      await mkdir(this.dirPath, { recursive: true, mode: 0o700 });
+      const release = await this.lock();
+      try {
+        return await task();
+      } finally {
+        await release();
+      }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (!code) throw err;
@@ -140,6 +171,36 @@ export class FileTokenStorage implements TokenStorage {
         `Couldn't change the saved Garmin sign-in in ${this.shownPath} (${code}).`,
       );
     }
+  }
+
+  private async lock(): Promise<() => Promise<void>> {
+    const file = join(this.dirPath, LOCK);
+    const read = () => readFile(file, "utf-8").catch(() => null);
+    const mine = randomUUID();
+    let holder: string | null = null;
+    let since = performance.now();
+    for (;;) {
+      try {
+        await writeFile(file, mine, { flag: "wx", mode: 0o600 });
+        break;
+      } catch (err) {
+        // On Windows a lock that's just being deleted answers EPERM
+        const { code } = err as NodeJS.ErrnoException;
+        if (code !== "EEXIST" && process.platform !== "win32") throw err;
+        const now = await read();
+        if (now !== holder) {
+          holder = now;
+          since = performance.now();
+        } else if (performance.now() - since > LOCK_MS) {
+          if (now === null) throw err;
+          await rm(file, { force: true });
+        }
+      }
+      await sleep(10 + Math.random() * 20);
+    }
+    return async () => {
+      if ((await read()) === mine) await rm(file, { force: true });
+    };
   }
 }
 

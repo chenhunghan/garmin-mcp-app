@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { garminMockServer } from "../packages/garmin-connect/tests/helpers/msw.ts";
+import { FileTokenStorage } from "garmin-connect/node";
+import {
+  fakeTokenStorage,
+  garminMockServer,
+} from "../packages/garmin-connect/tests/helpers/msw.ts";
 import { localDeps } from "../src/local-deps.ts";
 import { createServer } from "../src/server.ts";
 
@@ -50,5 +54,25 @@ describe("a saved sign-in that can't be read", () => {
       authenticated: false,
       error: expect.stringContaining("is damaged"),
     });
+  });
+});
+
+describe("another assistant's process with the same saved sign-in", () => {
+  const elsewhere = new FileTokenStorage(dir);
+  const signIn = async () => {
+    const tokens = (await fakeTokenStorage().load())!;
+    await elsewhere.save(tokens.oauth1, tokens.oauth2!);
+  };
+
+  it("signs this one in and out too", async () => {
+    await signIn();
+    expect((await call("get-devices")).isError).toBe(false);
+    await elsewhere.clear();
+    const { text, isError } = await call("get-devices");
+    expect(isError).toBe(true);
+    expect(text).toContain("Not signed in to Garmin Connect.");
+    await signIn();
+    expect((await call("get-devices")).isError).toBe(false);
+    await elsewhere.clear();
   });
 });

@@ -169,11 +169,15 @@ describe("files that aren't all there", () => {
     });
     for (const broken of [() => rmSync(file2()), () => writeFileSync(file2(), '{"access')]) {
       const storage = new FileTokenStorage(dir);
-      await storage.save(oauth1("A"), oauth2("A"));
-      broken();
       const oauthConsumer = { consumer_key: "k", consumer_secret: "s" };
-      await new GarminClient({ storage, oauthConsumer }).resume();
-      expect((await storage.load())?.oauth2?.access_token).toBe("new");
+      const running = new GarminClient({ storage, oauthConsumer });
+      for (const client of [new GarminClient({ storage, oauthConsumer }), running]) {
+        await storage.save(oauth1("A"), oauth2("A"));
+        await running.resume();
+        broken();
+        await client.resume();
+        expect((await storage.load())?.oauth2?.access_token).toBe("new");
+      }
     }
   });
 

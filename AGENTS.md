@@ -106,6 +106,7 @@ When a live schema check fails, decide whether Garmin changed (update the client
 1. Add the method to `packages/garmin-connect/src/client.ts`
 2. Add a case to `packages/garmin-connect/tests/live/endpoints.ts`
 3. Add a tool (data-only tools go in `src/tools/insights.ts`) and its args in `tests/support/tool-args.ts` — a test fails if a tool has neither args nor an exclusion reason
+   Then `npx vitest run tests/manifest.test.ts -u` lists it in `manifest.json`
 4. `npm run test:live`, then `schemas:generate` and `fixtures:update`, and review the fixture diff
 
 ## View routing (tool → chart)

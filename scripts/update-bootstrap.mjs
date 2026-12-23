@@ -6,7 +6,7 @@
 // lives at docs/update-garmin-mcp-app.yml (kept identical to the real
 // workflow by tests/update-bootstrap.test.ts), and when the workflow is
 // missing we print a link to GitHub's editor prefilled with it: one click,
-// one commit, and weekly updates work from then on.
+// one commit, and daily updates work from then on.
 //
 // This must never fail the build and never print secrets: the git remote is
 // only parsed for owner/repo, never echoed.

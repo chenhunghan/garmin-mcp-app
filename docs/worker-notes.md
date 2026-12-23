@@ -87,11 +87,16 @@ the stdio bundle contains nothing from `src/worker/`.
   instead of carrying on with that account.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): daily, it copies the latest release tag over the
-  copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), three-way
-  merges `wrangler.jsonc` (yours / the release you had / the new one, `--ours` on
-  conflicts so a renamed project keeps its name/IDs) and pushes; Workers Builds
-  redeploys. Upstream CI and release jobs skip copies. Cloudflare's Deploy-button
-  copy drops `.github/` entirely (verified 2026-12-14; undocumented), so copies
+  copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), merges
+  `wrangler.jsonc` with the new release's `scripts/merge-wrangler.mjs` and pushes;
+  Workers Builds redeploys. The script tries a three-way merge (yours / the release
+  you had / the new one). If that clashes, can't be done or loses the copy's name or
+  resource IDs, it takes the release's file and writes those back in. So a release
+  change is never dropped, but the owner's own edits to `wrangler.jsonc` can be. The
+  workflow in a copy never updates, so anything that may need fixing later belongs in
+  a script that ships with the release. `tests/updater.test.ts` runs the workflow's
+  own steps against fake releases. Upstream CI and release jobs skip copies.
+  Cloudflare's Deploy-button copy drops `.github/` entirely (verified 2026-12-14; undocumented), so copies
   start with no updater: the workflow is duplicated at
   `docs/update-garmin-mcp-app.yml` (test-enforced identical) and the build prints
   a prefilled GitHub editor link when the workflow is missing
@@ -184,7 +189,10 @@ the stdio bundle contains nothing from `src/worker/`.
 ## Later
 
 - Keep `wrangler.jsonc` stable, migrations append-only, never rename bindings or
-  `GarminVault`: the updater merges it with your copy winning clashes, so a release change in the same hunk as a copy's name/IDs is silently dropped.
+  `GarminVault`: on a clash the updater takes the release's file, so an owner's own
+  edits to it are lost. Copies whose workflow predates `scripts/merge-wrangler.mjs`
+  still drop a release change in the same hunk as their name/IDs, until the owner
+  replaces the workflow with `docs/update-garmin-mcp-app.yml`.
 - Check with a real Deploy-button copy: Actions enabled, the updater's push
   triggers Workers Builds, scheduled runs keep running.
 - Real map in the browser; hardening the sign-in pages against look-alike sites.

@@ -151,7 +151,7 @@ async function dashboard(
       ? `<p class="muted">Version ${escapeHtml(version)}. Couldn't check for updates right now.</p>`
       : newer(latest, version)
         ? `<p><strong>Version ${escapeHtml(latest)} is out</strong> (you have ${escapeHtml(version)}).</p>
-<p class="muted">Your copy installs updates by itself every Monday. To update now: on GitHub, open your copy of the repository → Actions → Update garmin-mcp-app → Run workflow. Cloudflare then redeploys it in a few minutes.</p>`
+<p class="muted">Your copy checks for updates every day and installs them by itself. To update now: on GitHub, open your copy of the repository → Actions → Update garmin-mcp-app → Run workflow. Cloudflare then redeploys it in a few minutes.</p>`
         : `<p class="ok">● Up to date (version ${escapeHtml(version)})</p>`;
 
   return page({

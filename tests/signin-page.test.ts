@@ -91,6 +91,8 @@ const reachable = (link: string) =>
     () => false,
   );
 const RUNNER = { email: "runner@example.com", password: "pw " };
+/** What a button that waits for Garmin says meanwhile */
+const LOGS_IN = `data-busy="Logging in…"`;
 
 describe("signing in", () => {
   it("saves the sign-in where the tools read it, and closes", async () => {
@@ -98,7 +100,7 @@ describe("signing in", () => {
     expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/signin\?t=[\w-]{22}$/);
     const form = await send(link);
     expect(form.status).toBe(200);
-    await see(form, "1 Log in");
+    expect(await see(form, "1 Log in")).toContain(LOGS_IN);
     expect(form.html).toContain("It goes only to Garmin, and isn't kept.");
     // Not "locked away", as on a server
     expect(form.html).toContain(
@@ -116,6 +118,7 @@ describe("signing in", () => {
     const form = await send(link);
     const code = await submit(link, form.html, { ...RUNNER, email: "mfa@example.com" });
     expect(await see(code, "2 Code")).toContain("Enter the code from Garmin");
+    expect(code.html).toContain(LOGS_IN);
     const wrong = await submit(link, code.html, { code: "000000" });
     expect(wrong.status).toBe(400);
     expect(await see(wrong, "2 Wrong code")).toContain("That code isn&#39;t right.");
@@ -247,8 +250,9 @@ describe("only the person at this computer, with the link", () => {
 
   it("can't be framed, cached or read by scripts, and keeps its address to itself", async () => {
     const { headers } = await send(await page.link());
-    expect(headers["content-security-policy"]).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    // Which script it allows: ./html.test.ts
+    expect(headers["content-security-policy"]).toMatch(
+      /^default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-[\w+/]{43}='$/,
     );
     expect(headers["cache-control"]).toBe("no-store");
     expect(headers["x-frame-options"]).toBe("DENY");

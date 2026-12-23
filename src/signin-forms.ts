@@ -9,7 +9,7 @@ import {
   GarminRefusedError,
   GarminStorageError,
 } from "garmin-connect";
-import { TICK, ask, escapeHtml, field, page, type PageOptions } from "./html.js";
+import { TICK, ask, escapeHtml, field, page, takesLong, type PageOptions } from "./html.js";
 
 export const SIGN_IN_LIMITS = {
   /** Sign-ins in progress, MFA states and one-time links */
@@ -57,9 +57,12 @@ export function formTo(action: string, hidden: Record<string, string>): Form {
     }${end}</form>`;
 }
 
-/** The main button, and something quieter under it (trusted HTML). */
-export const end = (go: string, quiet = "") =>
-  `<div class="end"><button class="go">${go}</button>${quiet}</div>`;
+/** The main button, and something quieter under it (trusted HTML), as the button's own `attributes` are. */
+export const end = (go: string, quiet = "", attributes = "") =>
+  `<div class="end"><button class="go"${attributes}>${go}</button>${quiet}</div>`;
+
+/** On each button that logs in to Garmin */
+const LOGS_IN = takesLong("Logging in…", "Still logging in. It's taking longer than usual.");
 
 /**
  * `kept`: what happens to the sign-in Garmin returns, as the end of a sentence:
@@ -90,6 +93,7 @@ export function garminStep(form: Form, shown: Shown, o: { hint?: string; kept: s
             "Is my password safe?",
             `It goes only to Garmin, and isn't kept. What Garmin sends back, which keeps you logged in, ${o.kept}.`,
           ),
+        LOGS_IN,
       ),
     )}`,
   };
@@ -110,6 +114,7 @@ export function codeStep(form: Form, shown: Shown): Step {
         "Next",
         details(shown) ??
           ask("I didn't get a code", "It can take a few minutes. Look in your spam folder too."),
+        LOGS_IN,
       ),
     )}`,
   };

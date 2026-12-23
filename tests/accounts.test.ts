@@ -21,7 +21,7 @@ const garmin = setupServer(
       return HttpResponse.json([
         {
           activityId: id,
-          activityName: `Run of account ${id}`,
+          activityName: `Run ${id} of account ${id}`,
           activityType: { typeKey: "running" },
           startTimeLocal: "2026-10-01 08:00:00",
           distance: 5000,
@@ -29,8 +29,27 @@ const garmin = setupServer(
         },
       ]);
     }
-    if (pathname === `/activity-service/activity/${id}`) {
-      return HttpResponse.json({ activityId: id, activityName: `Run of account ${id}` });
+    // The same activity too, as when one of them opens a run the other shared
+    const activity = /^\/activity-service\/activity\/(\d+)(.*)$/.exec(pathname);
+    if (activity) {
+      const [, activityId, part] = activity;
+      if (part === "") {
+        return HttpResponse.json({ activityId, activityName: `Run ${activityId} of account ${id}` });
+      }
+      if (part === "/details") {
+        return HttpResponse.json({
+          metricDescriptors: [
+            { metricsIndex: 0, key: "sumElapsedDuration", unit: { key: "second", factor: 1000 } },
+            { metricsIndex: 1, key: "sumDistance", unit: { key: "meter", factor: 100 } },
+            { metricsIndex: 2, key: "directHeartRate", unit: { key: "bpm", factor: 1 } },
+          ],
+          activityDetailMetrics: [0, 1, 2].map((i) => ({ metrics: [i * 10, i * 30, 100 + id] })),
+        });
+      }
+      if (part === "/weather") return HttpResponse.json({ temp: 50, relativeHumidity: 60 + id });
+    }
+    if (pathname.endsWith("/user-settings")) {
+      return HttpResponse.json({ userData: { height: 170 + id, weight: 60_000 + id * 1000 } });
     }
     return new HttpResponse(null, { status: 204 });
   }),
@@ -60,6 +79,22 @@ async function account(id: number): Promise<Client> {
 }
 
 describe("two accounts in one process", () => {
+  it("the same run replayed by each has their own data in every part", async () => {
+    for (const id of [1, 2]) {
+      const mcp = await account(id);
+      const result = (await mcp.callTool({
+        name: "garmin-get-run-replay",
+        arguments: { activityId: 7 },
+      })) as { content: { text: string }[] };
+      expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+        activity: { name: `Run 7 of account ${id}` },
+        channels: { hr: [100 + id, 100 + id, 100 + id] },
+        weather: { humidity: 60 + id },
+        athlete: { heightCm: 170 + id, weightKg: 60 + id },
+      });
+    }
+  });
+
   it.each([
     ["get-daily-briefing", { date: "2026-10-01" }],
     ["show-run-replay", {}],
@@ -69,7 +104,7 @@ describe("two accounts in one process", () => {
       const result = (await mcp.callTool({ name, arguments: args })) as {
         content: { text: string }[];
       };
-      expect(result.content[0]!.text).toContain(`Run of account ${id}`);
+      expect(result.content[0]!.text).toContain(`Run ${id} of account ${id}`);
     }
   });
 });

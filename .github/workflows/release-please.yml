@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
-  # Re-publish the current version to npm (skipped if already there) and the
+  # Re-publish the latest release to npm (skipped if already there) and the
   # MCP Registry, e.g. after the registry step failed
   workflow_dispatch:
 
@@ -59,31 +59,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # npm package, so any MCP client can run `npx -y garmin-mcp-app`, then its
-  # server.json to the MCP Registry (which checks the package's `mcpName`, so
-  # npm goes first). Both use OIDC: no NPM_TOKEN secret; the npm trusted
-  # publisher (this repo + release-please.yml) is configured on npmjs.com.
-  npm-and-registry:
+  # npm package, so any MCP client can run `npx -y garmin-mcp-app`: packed here,
+  # where the dependencies' code can't publish anything
+  package:
     needs: release-please
     if: github.repository == 'chenhunghan/garmin-mcp-app' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
+      # A manual run packs the latest release, not what's on main since
+      - name: Find the release
+        id: release
+        run: |
+          tag=${TAG:-$(gh release view --json tagName -q .tagName)}
+          # Without a tag, checkout would take what's on main
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          registry-url: https://registry.npmjs.org
-
-      # Trusted publishing needs npm 11.5.1+
-      - name: Update npm
-        run: npm install -g npm@latest
 
       - name: Install dependencies
         run: npm ci
@@ -91,19 +99,54 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Pack
+        run: npm pack
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: |
+            garmin-mcp-app-*.tgz
+            server.json
+          if-no-files-found: error
+
+  # Publishes that package, then its server.json to the MCP Registry (which
+  # checks the package's `mcpName`, so npm goes first). Installs and builds
+  # nothing: only this job may publish. Both use OIDC: no NPM_TOKEN secret; the
+  # npm trusted publisher (this repo + release-please.yml) is configured on
+  # npmjs.com.
+  npm-and-registry:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      # Trusted publishing needs npm 11.5.1+, which Node.js 24 comes with
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
       - name: Publish to npm
         run: |
-          version=$(node -p 'require("./package.json").version')
+          version=$(node -p 'require("./server.json").version')
           if npm view "garmin-mcp-app@$version" version >/dev/null 2>&1; then
             echo "garmin-mcp-app@$version is already on npm"
           else
-            npm publish --access public
+            npm publish "./garmin-mcp-app-$version.tgz" --access public
           fi
 
       # The registry checks the version exists on npm, which can take minutes to show up
       - name: Wait for the npm release
         run: |
-          version=$(node -p 'require("./package.json").version')
+          version=$(node -p 'require("./server.json").version')
           for i in $(seq 1 40); do
             npm view "garmin-mcp-app@$version" version >/dev/null 2>&1 && exit 0
             sleep 30

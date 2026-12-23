@@ -115,8 +115,7 @@ export function registerReplayTools(server: McpServer, resourceUri: string, deps
     },
     async ({ activityId }) =>
       withAuth(
-        async () => {
-          const client = deps.getClient();
+        async (client) => {
           const id = await resolveActivityId(client, activityId);
           const [d, w] = await Promise.allSettled([details(client, id), weather(client, id)]);
           const raw = d.status === "fulfilled" ? (d.value as Record<string, unknown> | null) : null;
@@ -147,14 +146,13 @@ export function registerReplayTools(server: McpServer, resourceUri: string, deps
       _meta: { ui: { resourceUri, visibility: ["app"] } },
     },
     async ({ activityId, maxPoints }) =>
-      withAuth(async () => {
-        const client = deps.getClient();
-        return loadReplay(
+      withAuth(async (client) =>
+        loadReplay(
           client,
           await resolveActivityId(client, activityId),
           maxPoints ?? DEFAULT_POINTS,
-        );
-      }),
+        ),
+      ),
   );
 
   registerAppTool(
@@ -191,11 +189,10 @@ export function registerReplayTools(server: McpServer, resourceUri: string, deps
       _meta: { ui: { resourceUri, visibility: ["app"] } },
     },
     async ({ activityId }) =>
-      withAuth(async () => {
+      withAuth(async (client) => {
         if (deps.realMapUnavailable || !(await deps.settings.read()).realMap) {
           return { enabled: false };
         }
-        const client = deps.getClient();
         const id = await resolveActivityId(client, activityId);
         // The run is loaded inside: a map belongs to the sign-in that asked,
         // also when another one replaces it meanwhile

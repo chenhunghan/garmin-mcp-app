@@ -16,13 +16,15 @@ MCP App server with interactive React UI for Garmin Connect integration.
 The same server also runs as a Cloudflare Worker each user deploys to their own account (`wrangler.jsonc` at the root, Deploy button in the README), for themselves and optionally a household (invited members, each with their own Garmin account and vault). Design notes and the open HUMAN checks: `docs/worker-notes.md`.
 
 - **Two entries, one server:** `src/index.ts` (stdio) → `createServer(version, localDeps())`; `src/worker/index.ts` → `createServer(version, await remoteDeps(env, origin))` per request behind `@cloudflare/workers-oauth-provider`.
-- **`ServerDeps` rule** (`src/deps.ts`): tools and `server.ts` get the Garmin client, settings, map fetch, assets, app HTML, sign-in, request budget and time zone from `deps` — never import `getClient`, `node:*`, `settings.ts`, `auth-gate.ts`, `login-key.ts`, `geo/fetch.ts`, `asset-store.ts` (`tests/deps.test.ts`). `src/worker/` imports no `node:*`, never uses `console`, and the stdio bundle contains none of it.
-- **Remote sign-in:** `deps.auth.waitForSignIn()` throws `SignInRequiredError` (a one-time `/signin` link); `withAuth` answers `not_authenticated` and the app shows its form. All state is sealed in `GarminVault` Durable Objects: `owner` (owner's tokens + shared state: sign-ins, links, invites, members, sessions, lockout), `member:<id>` (a member's tokens, settings, time zone), `keyring` (the generated key used when `TOKEN_ENCRYPTION_KEY` isn't set). Grants carry `props.person`; `remoteDeps(env, origin, person)` picks the vault.
+- **`ServerDeps` rule** (`src/deps.ts`): tools and `server.ts` get the Garmin client, settings, map fetch, assets, app HTML, sign-in, request budget and time zone from `deps` — never import `getClient`, `node:*`, `settings.ts`, `signin-page.ts`, `login-key.ts`, `geo/fetch.ts`, `asset-store.ts` (`tests/deps.test.ts`). A tool uses the client `withAuth` hands it, not `deps.getClient()`: it stays with one account until the tool is done. `src/worker/` imports no `node:*`, never uses `console`, and the stdio bundle contains none of it.
+- **Signing in:** without a sign-in every tool answers at once with `deps.auth.signInRequired()`: a `SignInRequiredError` with a one-time link, to the Worker's `/signin` or to a page of the stdio process on 127.0.0.1 (`src/signin-page.ts`, open only while someone may sign in). `withAuth` answers `not_authenticated` and the app shows its form. Both pages take their forms, words and limits from `src/signin-forms.ts`.
+- **Remote state:** all of it is sealed in `GarminVault` Durable Objects: `owner` (owner's tokens + shared state: sign-ins, links, invites, members, sessions, lockout), `member:<id>` (a member's tokens, settings, time zone), `keyring` (the generated key used when `TOKEN_ENCRYPTION_KEY` isn't set). Grants carry `props.person`; `remoteDeps(env, origin, person)` picks the vault.
 - **Pages:** `/` setup steps (non-technical), `/owner` owner page (household, invites, update status), `/join?code=` invite page. Copy for end users says "password", not "passphrase".
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs only in users' copies; upstream CI/release jobs are guarded with `github.repository == 'chenhunghan/garmin-mcp-app'`. Cloudflare's Deploy-button copy drops `.github/`, so the workflow is duplicated at `docs/update-garmin-mcp-app.yml` (a test keeps them identical) and `scripts/build.mjs` prints a prefilled GitHub editor link in the build log when the workflow is missing (`scripts/update-bootstrap.mjs`).
-- **Compatibility invariants** (stdio channels must not change): `dist/index.js` + `dist/app.html` only in `dist/` (`build/worker-assets/` holds the Worker's copy); tool names, schemas and app-only visibility; `~/.garminconnect` / `GARMIN_TOKEN_PATH`, `GARMIN_MCP_APP_CACHE`, `garmin-mcp-app-settings.json`; the in-memory RSA login key and `waitForAuth`; demo mode; `openai/*` `_meta`; empty resource CSP; `pack`, `pack:validate`, `pack:chatgpt` in CI.
+- **Compatibility invariants** (stdio channels must not change): `dist/index.js` + `dist/app.html` only in `dist/` (`build/worker-assets/` holds the Worker's copy); tool names, schemas and app-only visibility; `~/.garminconnect` / `GARMIN_TOKEN_PATH`, `GARMIN_MCP_APP_CACHE`, `garmin-mcp-app-settings.json`; the in-memory RSA login key; demo mode; `openai/*` `_meta`; empty resource CSP; `pack`, `pack:validate`, `pack:chatgpt` in CI.
 - **wrangler.jsonc:** keep changes rare (deployed copies get resource IDs written into it), migrations append-only, never rename bindings or `GarminVault`; production logs off, `env.dev` on.
-- Commands: `npm run dev:worker` (build + `wrangler dev`, secrets in `.dev.vars`, see `.dev.vars.example`), `npm run test:worker` (Miniflare, fake Garmin), `npm run deploy` / `deploy:dev`.
+- Commands: `npm run dev:worker` (build + `wrangler dev`, secrets in `.dev.vars`, see `.dev.vars.example`), `npm run test:worker` (Miniflare, fake Garmin), `npm run test:local`, `npm run deploy` / `deploy:dev`.
+- **Same behavior in both:** `npm run test:local` (after `npm run build`) starts `dist/index.js` over stdio against an imitation of Garmin (`tests/support/garmin.ts`), and calls every tool on it and on the Worker (`tests/local/parity.test.ts`): the same tools, descriptions, schemas, answers and sign-in pages. A difference made on purpose goes in `ON_PURPOSE` there, with its reason. `TEST_NODE=/path/to/node` runs the command with another Node.js.
 
 ## Monorepo
 
@@ -41,6 +43,7 @@ This is the preferred way to debug the MCP app UI during development — it can 
 - OAuth 1.0a → OAuth 2.0 token exchange flow with Garmin SSO
 - `GarminClient` — main entry point
 - `FileTokenStorage` (`garmin-connect/node`, loaded lazily so the client runs on Workers) — persists tokens to `~/.garminconnect/`; OAuth1 is signed with WebCrypto
+- Every assistant on a computer runs its own process with the same token files. The client loads them on every tool call (`resume()`), so a sign-in, sign-out or refresh in one counts in all. Changes go through `FileTokenStorage` only: it takes turns with a lock file, replaces whole files, and keeps a refreshed token only if nobody signed out or in meanwhile. A file that can't be read is a `GarminStorageError`, never "signed out"
 - Tests: `vitest` (`npm run test:lib`)
 
 ### Garmin Connect API
@@ -103,7 +106,8 @@ When a live schema check fails, decide whether Garmin changed (update the client
 
 1. Add the method to `packages/garmin-connect/src/client.ts`
 2. Add a case to `packages/garmin-connect/tests/live/endpoints.ts`
-3. Add a tool (data-only tools go in `src/tools/insights.ts`) and its args in `tests/tools.test.ts` — a test fails if a tool has neither args nor an exclusion reason
+3. Add a tool (data-only tools go in `src/tools/insights.ts`) and its args in `tests/support/tool-args.ts` — a test fails if a tool has neither args nor an exclusion reason
+   Then `npx vitest run tests/manifest.test.ts -u` lists it in `manifest.json`
 4. `npm run test:live`, then `schemas:generate` and `fixtures:update`, and review the fixture diff
 
 ## View routing (tool → chart)
@@ -121,7 +125,7 @@ All tools share a single `ui://garmin-mcp-app/app.html` resource. The app uses `
 1. **Server** (`src/tools/data.ts`, `src/tools/workouts.ts`) — pass a view and the call's arguments to `withAuth()`:
 
    ```ts
-   async ({ date }) => withAuth(() => getClient().getSleepData(date), "sleep", { date }),
+   async ({ date }) => withAuth((client) => client.getSleepData(date), "sleep", { date }),
    ```
 
    This adds `structuredContent: { view: "sleep", args: { date } }` to the tool response — for every client except Claude Code (`viewRouting` in `src/tools/view.ts`): it gives the model `structuredContent` *instead of* the text when both are there, so the model read `{"view":…}` and none of the data. The exception is deliberately narrow (`clientInfo.name` in `TEXT_ONLY_CLIENTS` and no MCP Apps capability announced): a host that renders the app must never lose its routing. Several tools can share a view (e.g. `get-hrv` and `get-training-status` → `training`; `get-body-battery` → `heart-rate`; `get-vo2-max` → `race-predictions`; all workout tools → `workouts`; `show-training-week` → `week`). Workout step rendering/formatting is shared in `src/components/workout-steps.tsx`.

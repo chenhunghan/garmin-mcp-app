@@ -93,10 +93,6 @@ export async function remoteDeps(
         }
         await vault.clearAppMfa();
       },
-      // A request can't wait for the user: hand the app's form and a link back instead
-      waitForSignIn: async () => {
-        throw await signInRequired();
-      },
       signInRequired,
     },
     garminRequestBudget: GARMIN_REQUEST_BUDGET,

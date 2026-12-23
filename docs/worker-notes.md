@@ -12,10 +12,11 @@ the stdio bundle contains nothing from `src/worker/`.
 | File | Role |
 | --- | --- |
 | `src/deps.ts` | `ServerDeps`: everything that depends on where the server runs. Tools never import a Garmin client, `node:*` or local-only modules (`tests/deps.test.ts`). |
-| `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/garmin-mcp-app`, in-memory login key, `waitForAuth`. |
+| `src/local-deps.ts` | stdio: `~/.garminconnect`, `~/.cache/garmin-mcp-app`, in-memory login key, sign-in page on 127.0.0.1 (`src/signin-page.ts`). |
 | `src/worker/index.ts` | `OAuthProvider` (per request origin) → `/mcp` (`createMcpHandler`, stateless, for the token's person), `/authorize`, `/signin`, `/owner`, `/join`, `/`. |
 | `src/worker/vault.ts`, `vault-do.ts` | SQLite Durable Objects of one class, sealed with AES-GCM: `owner` (the owner's Garmin data, plus what the server shares: sign-ins, links, invites, members, sessions, rate limits), `member:<id>` (a member's Garmin data), `keyring` (the generated key). Plain class + thin DO wrapper, so it's unit-tested in Node. |
 | `src/worker/authorize.ts` | Owner: password → Garmin → MFA. Member: invite code (first time) → Garmin → MFA, recognized by Garmin `profileId`. One-time `/signin` links reuse the Garmin steps for one person. |
+| `src/html.ts`, `src/signin-forms.ts` | The page shell, and the Garmin steps with their words and limits. The stdio build's own sign-in page uses them too. |
 | `src/worker/signin.ts` | Signs in with in-memory tokens and reads the Garmin `profileId`; `keep()` saves to a vault only if that vault is unclaimed or the same account. |
 | `src/worker/owner.ts`, `join.ts`, `landing.ts` | Owner page (password, 30-min session, CSRF token: household, invites, removal, update check), invite page, setup page. |
 | `src/worker/deps.ts` | `remoteDeps()`: vault token storage, Cache API caches, app from `ASSETS`, request budget 40, time zone. |
@@ -126,7 +127,8 @@ the stdio bundle contains nothing from `src/worker/`.
 - **Sign-in through the AuthAdapter.** `garmin-login`/`garmin-submit-mfa` call
   `deps.auth.login/submitMfa`; remotely the tokens must not reach the vault before
   the owner check, so the login can't go through the shared client.
-- **Remote `waitForSignIn` throws `SignInRequiredError`**; `withAuth` turns it into
+- **Tools never wait for a sign-in**, here or in the stdio build:
+  `signInRequired()` gives a `SignInRequiredError` and `withAuth` turns it into
   the existing `not_authenticated` error (the app shows its form) with the
   one-time link in the text. Data-only tools and workout tools put the link in
   their message.

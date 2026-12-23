@@ -319,7 +319,7 @@ export function registerWeekTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ startDate }) => {
       const start = mondayOf(startDate ?? (deps.timeZone ? today(deps.timeZone) : undefined));
-      return withAuth(() => fetchTrainingWeek(deps.getClient(), start), "week", {
+      return withAuth((client) => fetchTrainingWeek(client, start), "week", {
         startDate: start,
       });
     },

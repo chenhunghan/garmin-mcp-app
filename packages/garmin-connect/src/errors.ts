@@ -19,6 +19,14 @@ export class GarminMfaRequiredError extends GarminError {
   }
 }
 
+/** The saved sign-in is there but can't be read or saved: not the same as signed out. */
+export class GarminStorageError extends GarminError {
+  constructor(message: string = "Couldn't read the saved sign-in") {
+    super(message);
+    this.name = "GarminStorageError";
+  }
+}
+
 /** Non-2xx response from the Garmin Connect API. */
 export class GarminApiError extends GarminError {
   readonly status: number;

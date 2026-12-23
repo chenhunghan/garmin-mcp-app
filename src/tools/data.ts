@@ -2,7 +2,10 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import {
+  GarminApiError,
   GarminAuthError,
+  GarminNetworkError,
+  GarminRateLimitError,
   GarminTokenExpiredError,
   computeKmSplits,
   type GarminClient,
@@ -30,14 +33,59 @@ type ToolResult = {
   isError?: boolean;
 };
 
+/** Someone has to sign in: nobody is, or Garmin refused the saved sign-in. */
+const needsSignIn = (err: unknown) =>
+  err instanceof GarminAuthError || err instanceof GarminTokenExpiredError;
+
 /**
- * `withAuth(fn, view, args)`: run a Garmin call, waiting for sign-in through
- * the app UI if needed. `view` picks the chart; `args` are echoed so the chart
- * shows what was asked for (a specific date or activity) rather than
- * today/latest. Clients that can't render the app get the text only
- * (`viewRouting`).
+ * Why the saved sign-in can't be used right now, when that passes by itself:
+ * offline, rate limited or an error at Garmin while renewing the token.
  */
+export function tryLater(err: unknown): Error | null {
+  if (
+    err instanceof GarminNetworkError ||
+    err instanceof GarminRateLimitError ||
+    err instanceof GarminApiError
+  ) {
+    return new Error(
+      `Garmin isn't answering right now (${err.message.trim()}). You're still signed in: try again in a few minutes.`,
+    );
+  }
+  return null;
+}
+
 /**
+ * Runs a Garmin call signed in with the saved tokens, or throws
+ * SignInRequiredError when someone has to sign in, at the start or because
+ * Garmin stopped accepting them. The tokens are read on every call: another
+ * assistant's process may have signed out or switched accounts since the last.
+ * `fn` uses the client it gets, which stays with one account; the one from
+ * `deps` follows whatever the calls next to this one find.
+ */
+export async function signedIn<T>(
+  deps: ServerDeps,
+  fn: (client: GarminClient) => Promise<T>,
+): Promise<T> {
+  const client = deps.getClient();
+  try {
+    await client.resume();
+  } catch (err) {
+    // Nothing was asked of Garmin yet, so trying again is safe, also for a write
+    throw needsSignIn(err) ? await deps.auth.signInRequired() : (tryLater(err) ?? err);
+  }
+  try {
+    return await fn(client.pinned());
+  } catch (err) {
+    throw needsSignIn(err) ? await deps.auth.signInRequired() : err;
+  }
+}
+
+/**
+ * `withAuth(fn, view, args)`: run a Garmin call. `view` picks the chart;
+ * `args` are echoed so the chart shows what was asked for (a specific date or
+ * activity) rather than today/latest. Clients that can't render the app get
+ * the text only (`viewRouting`).
+ *
  * Note: results are NOT pruned here. Curated results (briefing, week,
  * dashboard) use explicit nulls the app checks for, and app-only replay
  * results carry GPS channels that rounding would destroy. Raw Garmin
@@ -45,66 +93,27 @@ type ToolResult = {
  */
 export function authed(server: McpServer, deps: ServerDeps) {
   return async function withAuth(
-    fn: () => Promise<unknown>,
+    fn: (client: GarminClient) => Promise<unknown>,
     view?: string,
     args?: Record<string, unknown>,
   ): Promise<ToolResult> {
     const structured = view ? viewRouting(server, view, args) : {};
     try {
-      const client = deps.getClient();
-      if (!client.isAuthenticated) {
-        try {
-          await client.resume();
-        } catch {
-          // Wait for the user to log in through the MCP App UI.
-          // The tool stays "pending" while the iframe shows the login form.
-          await deps.auth.waitForSignIn();
-        }
-      }
-      try {
-        const data = await fn();
-        return {
-          content: [{ type: "text", text: JSON.stringify(data) }],
-          ...structured,
-        };
-      } catch (err) {
-        if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
-          // Token expired mid-session — wait for re-auth through the UI
-          await deps.auth.waitForSignIn();
-          const data = await fn();
-          return {
-            content: [{ type: "text", text: JSON.stringify(data) }],
-            ...structured,
-          };
-        }
-        throw err;
-      }
+      const data = await signedIn(deps, fn);
+      return { content: [{ type: "text", text: JSON.stringify(data) }], ...structured };
     } catch (err) {
-      // Remote: the view opens with the sign-in form, the text carries a sign-in link
-      if (err instanceof SignInRequiredError) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: notAuthenticated(err) }],
-          ...structured,
-        };
-      }
+      // The view opens with the sign-in form, the text carries a sign-in link
+      if (err instanceof SignInRequiredError) return { ...notAuthenticated(err), ...structured };
       throw err;
     }
   };
 }
 
 /** The `not_authenticated` error the app answers with its sign-in form. */
-export function notAuthenticated(err: SignInRequiredError): string {
-  return JSON.stringify({
-    code: "not_authenticated",
-    message: err.message,
-    signInUrl: err.signInUrl,
-  });
-}
-
-/** Sign-in advice for tools that can't wait: a one-time link where there is one. */
-export async function signInRequired(deps: ServerDeps): Promise<SignInRequiredError | null> {
-  return deps.auth.signInRequired ? deps.auth.signInRequired() : null;
+export function notAuthenticated(err: SignInRequiredError): ToolResult {
+  const { message, signInUrl } = err;
+  const text = JSON.stringify({ code: "not_authenticated", message, signInUrl });
+  return { isError: true, content: [{ type: "text", text }] };
 }
 
 /**
@@ -208,7 +217,6 @@ const activityIdSchema = {
 
 export function registerDataTools(server: McpServer, resourceUri: string, deps: ServerDeps) {
   const withAuth = authed(server, deps);
-  const getClient = () => deps.getClient();
 
   registerAppTool(
     server,
@@ -224,7 +232,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date, endDate }) =>
-      withAuth(async () => prune(await getClient().getSteps(date, endDate)), "steps", {
+      withAuth(async (client) => prune(await client.getSteps(date, endDate)), "steps", {
         date,
         endDate,
       }),
@@ -242,8 +250,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () =>
-          perDay(async (d) => shapeHeartRates(await getClient().getHeartRates(d)), date, endDate),
+        (client) =>
+          perDay(async (d) => shapeHeartRates(await client.getHeartRates(d)), date, endDate),
         "heart-rate",
         {
           date,
@@ -264,7 +272,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () => perDay(async (d) => shapeSleep(await getClient().getSleepData(d)), date, endDate),
+        (client) => perDay(async (d) => shapeSleep(await client.getSleepData(d)), date, endDate),
         "sleep",
         {
           date,
@@ -285,7 +293,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date, endDate }) =>
       withAuth(
-        () => perDay(async (d) => shapeStress(await getClient().getStressData(d)), date, endDate),
+        (client) => perDay(async (d) => shapeStress(await client.getStressData(d)), date, endDate),
         "stress",
         {
           date,
@@ -308,7 +316,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ start, limit }) =>
       withAuth(
-        async () => shapeActivities(await getClient().getActivities(start ?? 0, limit ?? 20)),
+        async (client) => shapeActivities(await client.getActivities(start ?? 0, limit ?? 20)),
         "activities",
         { limit },
       ),
@@ -327,7 +335,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(async () => prune(await getClient().getTrainingReadiness(date)), "training", {
+      withAuth(async (client) => prune(await client.getTrainingReadiness(date)), "training", {
         date,
       }),
   );
@@ -343,7 +351,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(async () => prune(await getClient().getTrainingStatus(date)), "training", { date }),
+      withAuth(async (client) => prune(await client.getTrainingStatus(date)), "training", { date }),
   );
 
   registerAppTool(
@@ -357,9 +365,13 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ startDate, endDate }) =>
-      withAuth(async () => shapeHrv(await getClient().getHrvData(startDate, endDate)), "training", {
-        date: endDate,
-      }),
+      withAuth(
+        async (client) => shapeHrv(await client.getHrvData(startDate, endDate)),
+        "training",
+        {
+          date: endDate,
+        },
+      ),
   );
 
   registerAppTool(
@@ -373,7 +385,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ startDate, endDate }) =>
       withAuth(
-        async () => shapeBodyBattery(await getClient().getBodyBattery(startDate, endDate)),
+        async (client) => shapeBodyBattery(await client.getBodyBattery(startDate, endDate)),
         "heart-rate",
         {
           date: endDate,
@@ -394,7 +406,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ activityId }) =>
       withAuth(
-        async () => shapeActivityDetails(await getClient().getActivityDetails(activityId)),
+        async (client) => shapeActivityDetails(await client.getActivityDetails(activityId)),
         "splits",
         { activityId },
       ),
@@ -412,7 +424,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ activityId }) =>
       withAuth(
-        async () => shapeSplits(await splitsWithKmFallback(getClient(), activityId)),
+        async (client) => shapeSplits(await splitsWithKmFallback(client, activityId)),
         "splits",
         { activityId },
       ),
@@ -428,7 +440,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(async () => prune(await getClient().getActivityHrZones(activityId)), "hr-zones", {
+      withAuth(async (client) => prune(await client.getActivityHrZones(activityId)), "hr-zones", {
         activityId,
       }),
   );
@@ -446,7 +458,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ startDate, endDate }) =>
       withAuth(
-        async () => shapeVo2Max(await getClient().getVo2Max(startDate, endDate)),
+        async (client) => shapeVo2Max(await client.getVo2Max(startDate, endDate)),
         "race-predictions",
         {
           date: endDate,
@@ -464,7 +476,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
       _meta: { ui: { resourceUri } },
     },
     async () =>
-      withAuth(async () => prune(await getClient().getRacePredictions()), "race-predictions"),
+      withAuth(async (client) => prune(await client.getRacePredictions()), "race-predictions"),
   );
 
   // ── Composite: Training Context ───────────────────────
@@ -483,9 +495,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     },
     async ({ date }) =>
       withAuth(
-        async () => {
-          const client = getClient();
-
+        async (client) => {
           // Compute relative dates in UTC: a local-midnight Date printed with
           // toISOString() lands on the previous day east of UTC
           const refDate = new Date(date + "T00:00:00Z");

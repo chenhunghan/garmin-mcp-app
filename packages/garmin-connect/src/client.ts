@@ -5,13 +5,14 @@ import type {
   LoginResult,
   MfaState,
 } from "./types.ts";
-import type { TokenStorage } from "./storage.ts";
-import { lazyFileTokenStorage } from "./storage.ts";
+import type { SavedTokens, TokenStorage } from "./storage.ts";
+import { issuedAt, lazyFileTokenStorage } from "./storage.ts";
 import {
   GarminApiError,
   GarminAuthError,
   GarminNetworkError,
   GarminRateLimitError,
+  GarminStorageError,
   GarminTokenExpiredError,
 } from "./errors.ts";
 import * as sso from "./sso.ts";
@@ -19,6 +20,8 @@ import * as oauth from "./oauth.ts";
 
 const DEFAULT_DOMAIN = "garmin.com";
 const DEFAULT_USER_AGENT = "com.garmin.android.apps.connectmobile";
+
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export class GarminClient {
   private oauth1Token: OAuth1Token | null = null;
@@ -70,19 +73,23 @@ export class GarminClient {
     this.pendingMfaState = null;
   }
 
+  /**
+   * Signs in with the saved tokens. Call it again before each piece of work
+   * when other processes share the storage: it picks up their sign-ins,
+   * logouts and refreshes.
+   */
   async resume(): Promise<void> {
     const epoch = this.tokenEpoch;
-    const tokens = await this.serialized(() => this.storage.load());
+    const saved = await this.serialized(() => this.storage.load());
     if (epoch !== this.tokenEpoch) {
       // Logged out or signed in while loading: that wins over what was loaded
       if (!this.isAuthenticated) throw new GarminAuthError("Signed out while loading tokens");
     } else {
-      if (!tokens) throw new GarminAuthError("No saved tokens found");
-      this.oauth1Token = tokens.oauth1;
-      this.oauth2Token = tokens.oauth2;
+      this.adopt(saved);
+      if (!saved) throw new GarminAuthError("No saved tokens found");
     }
 
-    if (this.isOAuth2Expired()) {
+    if (this.isOAuth2Expired() || saved?.oauth2 === null) {
       await this.refreshOAuth2();
     }
   }
@@ -95,7 +102,7 @@ export class GarminClient {
     if (!this.oauth2Token || !this.oauth1Token) {
       throw new GarminAuthError("Not authenticated");
     }
-    if (this.isOAuth2Expired()) {
+    if (this.isOAuth2Expired() && !(await this.reload(this.oauth2Token.access_token))) {
       await this.refreshOAuth2();
     }
     return this.oauth2Token.access_token;
@@ -113,19 +120,50 @@ export class GarminClient {
     await this.serialized(() => this.storage.clear());
   }
 
+  /**
+   * This client for one piece of work with several requests: all are made for
+   * the account that's signed in now, and refused once that changed. An answer
+   * never mixes two accounts, nor does a change meant for one reach the other.
+   */
+  pinned(): GarminClient {
+    const epoch = this.tokenEpoch;
+    return Object.create(this, {
+      tokens: { value: this.tokens },
+      connectapi: {
+        value: (path: string, method?: Method, body?: unknown) =>
+          this.request(epoch, path, method, body),
+      },
+      getProfileIds: { value: () => this.getProfileIds(epoch) },
+    });
+  }
+
   // ── Garmin Connect API ────────────────────────────────
 
-  async connectapi<T = unknown>(
+  async connectapi<T = unknown>(path: string, method?: Method, body?: unknown): Promise<T> {
+    return this.request(this.tokenEpoch, path, method, body);
+  }
+
+  private async request<T>(
+    epoch: number,
     path: string,
-    method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+    method: Method = "GET",
     body?: unknown,
   ): Promise<T> {
+    const send = (token: string) => {
+      if (epoch !== this.tokenEpoch) {
+        throw new GarminAuthError("The sign-in changed while the request was running");
+      }
+      return this.makeApiRequest(path, method, body, token);
+    };
     const accessToken = await this.getAccessToken();
-    let resp = await this.makeApiRequest(path, method, body, accessToken);
+    let resp = await send(accessToken);
 
+    if (resp.status === 401 && (await this.reload(accessToken))) {
+      resp = await send(this.oauth2Token!.access_token);
+    }
     if (resp.status === 401) {
       await this.refreshOAuth2();
-      resp = await this.makeApiRequest(path, method, body, this.oauth2Token!.access_token);
+      resp = await send(this.oauth2Token!.access_token);
       if (resp.status === 401) {
         throw new GarminTokenExpiredError("Token rejected after refresh");
       }
@@ -519,18 +557,19 @@ export class GarminClient {
   private profileIds: { displayName: string; profileId: number } | null = null;
 
   /** displayName and numeric profile ID, needed in some endpoint paths. */
-  private async getProfileIds(): Promise<{ displayName: string; profileId: number }> {
-    if (!this.profileIds) {
-      const profile = (await this.connectapi("/userprofile-service/socialProfile")) as Record<
-        string,
-        unknown
-      >;
-      this.profileIds = {
-        displayName: profile.displayName as string,
-        profileId: profile.profileId as number,
-      };
-    }
-    return this.profileIds;
+  private async getProfileIds(
+    epoch = this.tokenEpoch,
+  ): Promise<{ displayName: string; profileId: number }> {
+    if (this.profileIds) return this.profileIds;
+    const path = "/userprofile-service/socialProfile";
+    const profile = await this.request<Record<string, unknown>>(epoch, path);
+    const ids = {
+      displayName: profile.displayName as string,
+      profileId: profile.profileId as number,
+    };
+    // Not for the account that signed in meanwhile
+    if (epoch === this.tokenEpoch) this.profileIds = ids;
+    return ids;
   }
 
   private async exchangeAndSave(
@@ -561,9 +600,37 @@ export class GarminClient {
     return now >= this.oauth2Token.expires_at - 60;
   }
 
+  /** Takes over what's saved, except a token older than this client's own (which it couldn't save). */
+  private adopt(saved: SavedTokens | null): void {
+    if (saved?.oauth1.oauth_token === this.oauth1Token?.oauth_token) {
+      const [theirs, ours] = [saved?.oauth2, this.oauth2Token];
+      if (theirs && !(ours && issuedAt(ours) > issuedAt(theirs))) this.oauth2Token = theirs;
+      return;
+    }
+    // Another sign-in, or none: a refresh of the old one that's still running is dropped
+    if (this.oauth1Token) this.tokenEpoch++;
+    this.profileIds = null;
+    this.oauth1Token = saved?.oauth1 ?? null;
+    this.oauth2Token = saved?.oauth2 ?? null;
+  }
+
+  /**
+   * Before a refresh, for a storage that other processes change too: true when
+   * it has a token to use instead of `used`.
+   */
+  private async reload(used: string): Promise<boolean> {
+    if (!this.storage.saveRefreshed) return false;
+    const epoch = this.tokenEpoch;
+    const saved = await this.serialized(() => this.storage.load()).catch(() => undefined);
+    if (saved !== undefined && epoch === this.tokenEpoch) this.adopt(saved);
+    if (!this.oauth1Token) throw new GarminAuthError("Signed out while the request was running");
+    return !this.isOAuth2Expired() && this.oauth2Token?.access_token !== used;
+  }
+
   private async refreshOAuth2(): Promise<void> {
     const oauth1 = this.oauth1Token;
     if (!oauth1) throw new GarminTokenExpiredError();
+    const replaced = this.oauth2Token;
     const epoch = this.tokenEpoch;
     const consumer = await oauth.getConsumer(this.oauthConsumerOverride);
     const oauth2 = await oauth.exchangeOAuth2(oauth1, consumer);
@@ -573,8 +640,16 @@ export class GarminClient {
       if (epoch !== this.tokenEpoch) return;
       this.oauth2Token = oauth2;
       try {
-        await this.storage.save(oauth1, oauth2);
+        if (this.storage.saveRefreshed) {
+          const saved = await this.storage.saveRefreshed(oauth1, oauth2, replaced);
+          // Unless this client logged out while it was being saved
+          if (epoch === this.tokenEpoch) this.adopt(saved);
+        } else {
+          await this.storage.save(oauth1, oauth2);
+        }
       } catch (err) {
+        // Couldn't be saved: this client still has it, the next one gets its own
+        if (err instanceof GarminStorageError) return;
         // The storage refused: signed out or switched accounts elsewhere, so this
         // client stops using the account (its storage is left as it is)
         if (err instanceof GarminAuthError && epoch === this.tokenEpoch) {

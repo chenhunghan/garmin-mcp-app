@@ -40,7 +40,7 @@ export {
   type SeriesSummary,
   type TrendDirection,
 } from "./series.ts";
-export type { TokenStorage } from "./storage.ts";
+export type { SavedTokens, TokenStorage } from "./storage.ts";
 
 export type {
   OAuth1Token,
@@ -58,5 +58,6 @@ export {
   GarminMfaRequiredError,
   GarminRateLimitError,
   GarminNetworkError,
+  GarminStorageError,
   GarminTokenExpiredError,
 } from "./errors.ts";

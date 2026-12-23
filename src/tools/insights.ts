@@ -6,8 +6,8 @@ import {
   GarminTokenExpiredError,
   type GarminClient,
 } from "garmin-connect";
-import type { ServerDeps } from "../deps.js";
-import { signInRequired } from "./data.js";
+import { SignInRequiredError, type ServerDeps } from "../deps.js";
+import { signedIn } from "./data.js";
 import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
@@ -30,37 +30,16 @@ import {
 } from "../lib/shape.js";
 
 /**
- * Data-only tools (no UI). They can't show the sign-in form, so when the user
- * isn't signed in they return an error pointing at garmin-check-auth instead of
- * waiting for a login that would never happen.
+ * Data-only tools (no UI). They can't show the sign-in form: when the user
+ * isn't signed in, the message with the link is the whole answer.
  */
 async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promise<unknown>) {
-  const notSignedIn = async () => ({
-    isError: true,
-    content: [
-      {
-        type: "text" as const,
-        text:
-          (await signInRequired(deps))?.message ??
-          "Not signed in to Garmin Connect. Call garmin-check-auth to show the sign-in form.",
-      },
-    ],
-  });
-  const client = deps.getClient();
-  if (!client.isAuthenticated) {
-    try {
-      await client.resume();
-    } catch {
-      return notSignedIn();
-    }
-  }
   try {
-    const data = await fn(client);
+    const data = await signedIn(deps, fn);
     return { content: [{ type: "text" as const, text: JSON.stringify(prune(data ?? null)) }] };
   } catch (err) {
-    // Saved tokens that Garmin no longer accepts: same advice as not being signed in
-    if (err instanceof GarminAuthError || err instanceof GarminTokenExpiredError) {
-      return notSignedIn();
+    if (err instanceof SignInRequiredError) {
+      return { isError: true, content: [{ type: "text" as const, text: err.message }] };
     }
     throw err;
   }

@@ -118,14 +118,8 @@ On servers that limit Garmin requests per call, metrics that didn't fit are list
         endDate: endDate ?? today(deps.timeZone),
       };
       return withAuth(
-        () =>
-          buildDashboard(
-            deps.getClient(),
-            args.metrics,
-            args.range,
-            args.endDate,
-            deps.garminRequestBudget,
-          ),
+        (client) =>
+          buildDashboard(client, args.metrics, args.range, args.endDate, deps.garminRequestBudget),
         "dashboard",
         args,
       );

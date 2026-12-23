@@ -1,6 +1,7 @@
 import OAuth from "oauth-1.0a";
 import type { OAuth1Token, OAuth2Token, OAuthConsumer } from "./types.ts";
 import {
+  GarminApiError,
   GarminAuthError,
   GarminNetworkError,
   GarminRateLimitError,
@@ -124,6 +125,10 @@ export async function exchangeOAuth2(
   }
   if (resp.status === 429) {
     throw new GarminRateLimitError();
+  }
+  // Garmin's own trouble says nothing about the sign-in
+  if (resp.status >= 500) {
+    throw new GarminApiError(resp.status, resp.statusText);
   }
   if (!resp.ok) {
     throw new GarminAuthError(`OAuth2 exchange failed: ${resp.status} ${resp.statusText}`);

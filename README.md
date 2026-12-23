@@ -16,7 +16,7 @@ Connect your Garmin watch to Claude (desktop, web and mobile) or ChatGPT. Explor
 
 1. Download the latest `.mcpb` file from [Releases](https://github.com/chenhunghan/garmin-mcp-app/releases)
 2. Drag it into Claude Desktop to install
-3. Ask Claude anything about your Garmin data — it will prompt you to sign in on first use
+3. Ask Claude anything about your Garmin data. The first time it shows a sign-in form: sign in to Garmin, then ask again
 
 ### ChatGPT (desktop app)
 
@@ -54,7 +54,30 @@ Requires Node.js 20+. Add the server to your client's MCP config:
 
 Or from the command line: `claude mcp add garmin -- npx -y garmin-mcp-app` (Claude Code), `codex mcp add garmin -- npx -y garmin-mcp-app` (Codex CLI).
 
-Clients that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) (e.g. VS Code) show the interactive charts and the sign-in form. Other clients still get every Garmin tool as data, but can't show the sign-in form: sign in once from an MCP Apps client — the tokens are saved in `~/.garminconnect` and shared by every client on your computer.
+Clients that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) (e.g. VS Code) show the interactive charts and the sign-in form. Other clients still get every Garmin tool as data. To sign in, they give you a one-time link to a small page on your own computer: open it in a browser on that computer, sign in to Garmin, then ask again.
+
+You sign in once for every assistant on your computer. Signing out in one signs out all of them.
+
+<details>
+<summary>On your computer or self-hosted: what differs, and settings</summary>
+
+Both have the same tools and give the same answers. These things differ:
+
+| | On your computer | Self-hosted |
+| --- | --- | --- |
+| Works in | assistants on this computer, while it's on | Claude and ChatGPT on the web, your phone and your computer |
+| Sign-in link | opens on this computer only, while the assistant runs | opens anywhere |
+| Garmin accounts | one at a time: signing in with another replaces it | you and your household, each with their own |
+| Real map in the 3D replay | yes, when you turn it on | not yet |
+| "Today" | your computer's time zone | the time zone of the browser you signed in with |
+
+Settings for the version on your computer, as environment variables in your client's MCP config:
+
+- `GARMIN_TOKEN_PATH`: the folder with your Garmin sign-in and settings (default `~/.garminconnect`). Assistants with the same folder share one sign-in. For a second Garmin account, add the server twice, with another folder for the second.
+- `GARMIN_MCP_APP_CACHE`: the folder for downloaded map data and 3D models (default `~/.cache/garmin-mcp-app`).
+- `GARMIN_MCP_APP_ASSETS=off`: don't download the 3D models.
+
+</details>
 
 ### Claude web and mobile, ChatGPT web: self-host (free)
 
@@ -83,7 +106,7 @@ When Garmin's sign-in expires you never need to reconnect: the app shows its sig
 - **Encryption key:** garmin-mcp-app generates the key that encrypts Garmin sign-ins on first start. To use your own instead, add a `TOKEN_ENCRYPTION_KEY` secret (`openssl rand -hex 32`) before anyone signs in; changing it later means everyone signs in to Garmin again.
 - **Updates:** after the one-time step above, the updater replaces every file except `wrangler.jsonc` (merged, so your deployed name and the IDs Cloudflare wrote into it stay) and `.github/`. The workflow template also lives at `docs/update-garmin-mcp-app.yml` in your copy, in case you ever need to add it by hand.
 - **Household size:** up to 8 members besides you, each with their own encrypted vault.
-- **Free plan limits:** a long-range performance dashboard loads its metrics over several calls, and the 3D replay's real map (elevation and OpenStreetMap) isn't available yet.
+- **Free plan limits:** the 3D replay's real map (elevation and OpenStreetMap) isn't available yet.
 - **Debugging:** production stores no logs. `npx wrangler tail` shows live requests; `npm run deploy:dev` deploys a separate `garmin-mcp-app-dev` Worker with logs on.
 
 </details>
@@ -210,11 +233,12 @@ Visualize training readiness
 
 **On your computer** (`.mcpb`, ChatGPT desktop plugin, `npx`):
 
-- **Your credentials stay private.** You sign in through a secure login form rendered inside Claude Desktop. The login and MFA tools are marked as app-only (`visibility: ["app"]`), meaning Claude (the LLM) cannot call them and **never sees your email, password, or MFA code**.
+- **Your credentials stay private.** You sign in through a secure login form rendered inside Claude Desktop, or on a page of your own computer (below). The login and MFA tools are marked as app-only (`visibility: ["app"]`), meaning Claude (the LLM) cannot call them and **never sees your email, password, or MFA code**.
 - **Claude doesn't know who you are.** The LLM only receives the health/fitness data you ask for (steps, sleep, etc.) — it has no access to your Garmin account credentials, OAuth tokens, or profile (name, email, location).
 - **Your password is never sent in plain text.** The login form encrypts it with a single-use key before it passes through Claude Desktop, so it can't leak into host logs.
+- **The sign-in page is yours alone.** Where the app can't show its form, the answer has a link to a page that only your computer can open (`127.0.0.1`). It needs the link's one-time address, refuses requests from websites, and closes once you've signed in, or after 10 minutes. Your password goes from that page to Garmin, never through the chat, and nothing is logged.
 - **Tokens are stored locally.** OAuth tokens are saved on your machine at `~/.garminconnect/` with restrictive file permissions (`0600`). They are never sent anywhere other than the Garmin Connect API.
-- **You can log out anytime.** Logging out clears all saved tokens from your machine.
+- **You can log out anytime.** Logging out clears all saved tokens from your machine, for every assistant on it.
 
 **Self-hosted** (your Cloudflare Worker):
 
@@ -260,7 +284,9 @@ npm run prepare
 ```bash
 npm run dev        # watch-build server + UI
 npm run dev:ui     # standalone UI dev at localhost:5173
+npm test           # run the server's tests
 npm run test:lib   # run garmin-connect tests
+npm run test:local # after a build: the command over stdio, compared with the Worker
 npm run pack       # build + package .mcpb bundle
 ```
 
@@ -285,7 +311,7 @@ Restart Claude Desktop. Ask Claude to check your Garmin auth — it will render 
 
 ## Architecture
 
-- **MCP Server** (`src/server.ts`) — Node.js server over stdio, registers tools + UI resource
+- **MCP Server** (`src/server.ts`) — Node.js server over stdio, registers tools + UI resource; where the app can't be shown, people sign in on a page of the process (`src/signin-page.ts`)
 - **React UI** (`src/app.tsx`) — Rendered in host's sandboxed iframe, communicates via `postMessage`
 - **garmin-connect** (`packages/garmin-connect/`) — TypeScript client library for Garmin Connect OAuth + API
 - **Self-hosted Worker** (`src/worker/`) — the same server over Streamable HTTP behind OAuth on Cloudflare Workers (`npm run dev:worker`, `npm run test:worker`); design notes in [`docs/worker-notes.md`](docs/worker-notes.md)

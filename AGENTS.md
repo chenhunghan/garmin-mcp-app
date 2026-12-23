@@ -43,6 +43,7 @@ This is the preferred way to debug the MCP app UI during development — it can 
 - OAuth 1.0a → OAuth 2.0 token exchange flow with Garmin SSO
 - `GarminClient` — main entry point
 - `FileTokenStorage` (`garmin-connect/node`, loaded lazily so the client runs on Workers) — persists tokens to `~/.garminconnect/`; OAuth1 is signed with WebCrypto
+- Every assistant on a computer runs its own process with the same token files. The client loads them on every tool call (`resume()`), so a sign-in, sign-out or refresh in one counts in all. Changes go through `FileTokenStorage` only: it takes turns with a lock file, replaces whole files, and keeps a refreshed token only if nobody signed out or in meanwhile. A file that can't be read is a `GarminStorageError`, never "signed out"
 - Tests: `vitest` (`npm run test:lib`)
 
 ### Garmin Connect API

@@ -14,4 +14,4 @@ Prefer the tools that open a view, and let the view carry the numbers — answer
 - A saved workout by name → `list-workouts` with `name`, then `get-workout`.
 - For several days of sleep, stress or heart rate, make ONE call with `date` and `endDate` (each call opens its own view).
 
-If the user isn't signed in, call `garmin-check-auth`: it opens the sign-in form in the app (email, password, MFA code). Never ask for the password in the chat.
+If the user isn't signed in, call `garmin-check-auth`: it opens the sign-in form in the app (email, password, MFA code). Where no form appears, the answers of the other tools have a one-time link to a sign-in page: give the user that link. Never ask for the password in the chat.

@@ -57,10 +57,13 @@ const cache = new Map<string, { at: number; briefing: Promise<Briefing> }>();
 
 function cachedBriefing(client: GarminClient, date: string, timeZone?: string): Promise<Briefing> {
   const key = `${signInKey(client)}:${date}`;
+  const now = Date.now();
+  // Also other sign-ins' entries: nobody may ask for those again
+  for (const [k, v] of cache) if (now - v.at >= CACHE_MS) cache.delete(k);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.briefing;
+  if (hit) return hit.briefing;
   const briefing = fetchBriefing(client, date, timeZone);
-  cache.set(key, { at: Date.now(), briefing });
+  cache.set(key, { at: now, briefing });
   // Don't keep failures, or briefings where every source failed
   briefing.then(
     (b) => {

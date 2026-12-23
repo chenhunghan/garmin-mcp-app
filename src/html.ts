@@ -1,4 +1,4 @@
-/** Server-rendered pages, one question each: no scripts unless a page brings its own hash, nothing third-party. */
+/** Server-rendered pages, one question each: no scripts but the two here, allowed by their hashes, and nothing third-party. */
 
 export function escapeHtml(s: string): string {
   return s.replace(
@@ -44,6 +44,16 @@ input.whose { position: absolute; width: 1px; height: 1px; min-height: 0; paddin
 .quiet { display: grid; place-items: center; width: 100%; min-height: 2.75rem; margin: 0; padding: 0; border: 0; background: none; color: var(--soft);
   text-align: center; text-decoration: underline; text-underline-offset: 3px; font: inherit; font-size: 1rem; cursor: pointer; }
 form + form .quiet { margin-top: 6px; }
+/* A button whose answer is on its way (BUSY_SCRIPT): its own words stay in their place, unseen, so it keeps its size and its name */
+button[aria-disabled] { position: relative; cursor: progress; } .was { opacity: 0; }
+.busy { position: absolute; inset: 0; display: flex; flex-wrap: wrap; place-content: center; align-items: center; gap: 0 0.6em;
+  /* However large the text is set, a long word fits a phone */ font-size: min(1em, 10vw); }
+@media (prefers-reduced-motion: no-preference) {
+  .busy::before { content: ""; flex: none; width: 1em; height: 1em; border: 2.5px solid; border-right-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
+  @keyframes turn { to { transform: rotate(1turn); } }
+}
+.told { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.still { margin: 6px 0; font-size: 1rem; text-align: center; }
 details.quiet { display: block; text-decoration: none; } details.quiet summary { min-height: 2.75rem; display: grid; place-items: center; list-style: none; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; }
 details.quiet summary::-webkit-details-marker { display: none; }
@@ -76,6 +86,66 @@ let copyHash: Promise<string> | undefined;
 export async function copyScript(): Promise<{ source: string; sha256: string }> {
   return { source: COPY_SCRIPT, sha256: await (copyHash ??= sha256Base64(COPY_SCRIPT)) };
 }
+
+/**
+ * On every page with a form: the pressed button says that its answer is on its
+ * way, and a second press sends nothing. The words are the button's own
+ * `data-busy` (see `takesLong`) or the page's. A screen reader hears them once,
+ * from a status beside the button, whose name stays as it was. Not `disabled`:
+ * that would lose the focus and the button's value. Without scripts, and after
+ * the browser's Back or Stop, it's a button like any other.
+ */
+const BUSY_SCRIPT = `
+(() => {
+  const statuses = new Map();
+  const { navigation } = window;
+  let sent, late, stuck;
+  const element = (name, className) => Object.assign(document.createElement(name), { className });
+  const restore = () => {
+    clearTimeout(late);
+    clearTimeout(stuck);
+    if (!sent) return;
+    const { button, was, status } = sent;
+    sent = undefined;
+    button.removeAttribute("aria-disabled");
+    button.replaceChildren(...was.childNodes);
+    status.className = "told";
+    status.textContent = "";
+  };
+  for (const button of document.querySelectorAll("form button")) {
+    const status = element("p", "told");
+    status.setAttribute("role", "status");
+    button.after(status);
+    statuses.set(button, status);
+  }
+  addEventListener("submit", (event) => {
+    if (sent) return event.preventDefault();
+    const button = event.submitter ?? event.target.querySelector("button");
+    const { busy = document.body.dataset.busy, still } = button.dataset;
+    const status = statuses.get(button), was = element("span", "was"), now = element("span", "busy");
+    was.append(...button.childNodes);
+    now.setAttribute("aria-hidden", "true");
+    now.textContent = status.textContent = busy;
+    button.append(was, now);
+    button.setAttribute("aria-disabled", "true");
+    sent = { button, was, status };
+    if (still) late = setTimeout(() => {
+      status.className = "still";
+      status.textContent = still;
+    }, 8000);
+    // An older browser doesn't tell when the person stops the page
+    if (!navigation) stuck = setTimeout(restore, 30000);
+  });
+  addEventListener("pageshow", restore);
+  navigation?.addEventListener("navigateerror", restore);
+})();
+`;
+/** Of BUSY_SCRIPT, for `page`, which can't wait for it to be counted. After a change, tests/html.test.ts says the new one. */
+const BUSY_SHA256 = "/EsH5VOk4QmdnBYJX5eIK+GUVkHqMkdnUzaj6vgrAKg=";
+
+/** For a `<button`: what it says while its answer is on its way, and beside it if that takes more than 8 seconds. */
+export const takesLong = (busy: string, still: string): string =>
+  ` data-busy="${escapeHtml(busy)}" data-still="${escapeHtml(still)}"`;
 
 export interface Field {
   name: string;
@@ -166,7 +236,7 @@ export interface PageOptions {
    * form-action at every hop, and chat apps' return pages redirect again.
    */
   refresh?: string;
-  /** Inline script, allowed by its hash */
+  /** Another inline script, allowed by its hash */
   script?: { source: string; sha256: string };
   headers?: ConstructorParameters<typeof Headers>[0];
 }
@@ -174,13 +244,19 @@ export interface PageOptions {
 export const TICK = `<div class="tick"></div>`;
 
 export function page(o: PageOptions): Response {
+  const scripts = [
+    ...(o.body?.includes("<form") ? [{ source: BUSY_SCRIPT, sha256: BUSY_SHA256 }] : []),
+    ...(o.script ? [o.script] : []),
+  ];
   const csp = [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
     "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
-    ...(o.script ? [`script-src 'sha256-${o.script.sha256}'`] : []),
+    ...(scripts.length
+      ? [`script-src ${scripts.map((s) => `'sha256-${s.sha256}'`).join(" ")}`]
+      : []),
   ].join("; ");
   const headers = new Headers(o.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
@@ -197,9 +273,7 @@ export function page(o: PageOptions): Response {
     o.refresh ? `\n<meta http-equiv="refresh" content="0;url=${escapeHtml(o.refresh)}">` : ""
   }
 <title>${o.error ? "Error: " : ""}${title}</title><style>${STYLE}</style></head>
-<body><main>${o.above ?? ""}<h1>${title}</h1>${o.error ? `<p class="error" id="error" role="alert">${escapeHtml(o.error)}</p>` : ""}${o.body ?? ""}</main>${
-    o.script ? `<script>${o.script.source}</script>` : ""
-  }</body></html>`;
+<body data-busy="One moment…"><main>${o.above ?? ""}<h1>${title}</h1>${o.error ? `<p class="error" id="error" role="alert">${escapeHtml(o.error)}</p>` : ""}${o.body ?? ""}</main>${scripts.map((s) => `<script>${s.source}</script>`).join("")}</body></html>`;
   return new Response(html, { status: o.status ?? 200, headers });
 }
 

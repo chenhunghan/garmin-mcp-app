@@ -76,7 +76,7 @@ describe("crypto", () => {
     expect(await s.open("tokens", sealed)).toEqual({ a: 1 });
     await expect(s.open("other", sealed)).rejects.toThrow();
     const [iv, ct] = sealed.split(".");
-    const flipped = `${iv}.${ct!.slice(0, -2)}${ct!.endsWith("A") ? "B" : "A"}${ct!.slice(-1)}`;
+    const flipped = `${iv}.${ct!.startsWith("A") ? "B" : "A"}${ct!.slice(1)}`;
     await expect(s.open("tokens", flipped)).rejects.toThrow();
     // A fresh IV each time
     expect(await s.seal("tokens", { a: 1 })).not.toBe(sealed);
@@ -186,6 +186,98 @@ describe("Vault", () => {
     expect(await vault.rateLimit("b", 2, 60_000)).toEqual({ ok: true });
     advance(50_000);
     expect(await vault.rateLimit("a", 2, 60_000)).toEqual({ ok: true });
+  });
+
+  it("reserves Garmin logins one at a time: 5 per sign-in, 5 per link, 20 for the server", async () => {
+    const { vault, advance } = setup();
+    const made = async (calls: Promise<{ ok: boolean }>[]) =>
+      (await Promise.all(calls)).filter((r) => r.ok).length;
+    const times = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+
+    expect(await made(times(12, () => vault.reserveGarminLogin("one", "known")))).toBe(5);
+    // A link's logins count together, whichever sign-in they come from
+    expect(
+      await made(times(12, (i) => vault.reserveGarminLogin(`tab-${i}`, "known", "link"))),
+    ).toBe(5);
+    expect(await made(times(30, (i) => vault.reserveGarminLogin(`s-${i}`, "known")))).toBe(10);
+    expect(await vault.reserveGarminLogin("late", "known")).toEqual({
+      ok: false,
+      scope: "server",
+      retryAfterMs: LIMITS.loginWindowMs,
+    });
+    // Strangers have their own count, so they can't use up the household's
+    expect(await made(times(30, (i) => vault.reserveGarminLogin(`o-${i}`, "open")))).toBe(20);
+    advance(LIMITS.loginWindowMs);
+    expect(await vault.reserveGarminLogin("late", "known")).toEqual({ ok: true });
+  });
+
+  it("a sign-in that ended isn't brought back by a step still running", async () => {
+    const { vault } = setup();
+    const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
+    await vault.putSignIn("t", tx);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
+    const [, kept] = await Promise.all([
+      vault.deleteSignIn("t"),
+      vault.updateSignIn("t", tx),
+    ]);
+    expect(kept).toBe(false);
+    expect(await vault.getSignIn("t")).toBeNull();
+  });
+
+  it("of two steps from the same page, the first saved counts", async () => {
+    const { vault } = setup();
+    const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
+    const mfa = (csrfToken: string) =>
+      ({ ...tx, stage: "mfa", mfaState: { signinParams: {}, cookies: "{}", csrfToken } }) as const;
+    await vault.putSignIn("t", tx);
+    expect(
+      await Promise.all([
+        vault.updateSignIn("t", mfa("first")),
+        vault.updateSignIn("t", mfa("second")),
+      ]),
+    ).toEqual([true, false]);
+    expect((await vault.getSignIn("t"))?.mfaState?.csrfToken).toBe("first");
+  });
+
+  it("a slow step doesn't save over a sign-in that moved on and back", async () => {
+    const { vault } = setup();
+    await vault.putSignIn("t", { kind: "authorize", browser: "h", stage: "garmin" });
+    const slow = (await vault.getSignIn("t"))!;
+    for (const stage of ["switch", "garmin"] as const) {
+      expect(await vault.updateSignIn("t", { ...(await vault.getSignIn("t"))!, stage })).toBe(true);
+    }
+    expect(await vault.updateSignIn("t", { ...slow, stage: "mfa" })).toBe(false);
+    expect((await vault.getSignIn("t"))?.stage).toBe("garmin");
+  });
+
+  it("a later step doesn't extend a sign-in, nor revive an expired one", async () => {
+    const { vault, advance } = setup();
+    const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
+    await vault.putSignIn("t", tx);
+    advance(LIMITS.signInMs - 1);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
+    advance(1);
+    expect(await vault.updateSignIn("t", tx)).toBe(false);
+    expect(await vault.getSignIn("t")).toBeNull();
+  });
+
+  it("looks through all counters at most every 10 minutes", async () => {
+    const { vault, storage, advance } = setup();
+    const list = vi.spyOn(storage, "list");
+    for (let i = 0; i < 20; i++) await vault.rateLimit(`start:${i}`, 5, 60_000);
+    expect(list).toHaveBeenCalledTimes(1);
+    advance(LIMITS.sweepEveryMs);
+    await vault.rateLimit("start:late", 5, 60_000);
+    expect([...storage.map.keys()]).toEqual(["rate:start:late"]);
+  });
+
+  it("doesn't list an invite that expired since the last cleanup", async () => {
+    const { vault, advance } = setup();
+    await vault.createInvite();
+    advance(LIMITS.inviteMs - 1);
+    expect(await vault.listInvites()).toHaveLength(1);
+    advance(1);
+    expect(await vault.listInvites()).toHaveLength(0);
   });
 
   it("a success resets the failure count", async () => {
@@ -305,7 +397,6 @@ describe("Vault", () => {
       browser: "h",
       stage: "mfa",
       mfaState,
-      attempts: 0,
     });
     expect(JSON.stringify([...storage.map])).not.toContain("secret-cookie");
     expect((await vault.getSignIn("t1"))?.mfaState).toEqual(mfaState);
@@ -315,9 +406,9 @@ describe("Vault", () => {
 
   it("sweeps expired sign-ins", async () => {
     const { vault, storage, advance } = setup();
-    await vault.putSignIn("old", { kind: "signin", browser: "h", stage: "garmin", attempts: 0 });
+    await vault.putSignIn("old", { kind: "signin", browser: "h", stage: "garmin" });
     advance(LIMITS.signInMs + 1);
-    await vault.putSignIn("new", { kind: "signin", browser: "h", stage: "garmin", attempts: 0 });
+    await vault.putSignIn("new", { kind: "signin", browser: "h", stage: "garmin" });
     expect([...storage.map.keys()].filter((k) => k.startsWith("tx:"))).toEqual(["tx:new"]);
   });
 
@@ -624,7 +715,10 @@ describe("token refreshes racing a logout or an account switch", () => {
 
     const call = client.connectapi("/usersummary-service/x");
     await garmin.started;
-    await vault.saveTokens({ ...start, oauth2: { ...start.oauth2, access_token: "other-request" } });
+    await vault.saveTokens({
+      ...start,
+      oauth2: { ...start.oauth2, access_token: "other-request" },
+    });
     garmin.release();
 
     await expect(call).resolves.toBeDefined();
@@ -691,7 +785,10 @@ describe("token refreshes racing a logout or an account switch", () => {
 
   it("a refresh can't save over a logout that lands while it seals the new tokens", async () => {
     const { vault, now } = setup({
-      refresh: async (t) => ({ ...t, oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 } }),
+      refresh: async (t) => ({
+        ...t,
+        oauth2: { ...t.oauth2, access_token: "new", expires_at: 2e9 },
+      }),
     });
     await vault.saveTokens(tokens(now() / 1000 + 30));
     // WebCrypto lets other requests into the Durable Object: log out during the seal

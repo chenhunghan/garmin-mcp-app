@@ -7,7 +7,8 @@
  * person's Garmin sign-in expired. Each sign-in lives in the owner's vault for
  * 10 minutes, bound to the browser that started it by a cookie. Nothing else is
  * written before the password, the invite or the person's own Garmin sign-in
- * is right, and starting sign-ins is rate-limited per IP.
+ * is right. Starting sign-ins is rate-limited per IP, and every Garmin login is
+ * counted before it's made.
  */
 import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
@@ -29,16 +30,34 @@ const COOKIE = "__Host-rc-";
 /** Sign-ins one IP may start per 10 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
 
-/** Where Claude and ChatGPT send people back to; anything else gets a warning. */
-const KNOWN_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"]);
+/**
+ * Where chat apps send people back to, whole: a host alone would also cover
+ * other callbacks there that anyone can set up (a custom GPT's, for one).
+ * Anything else gets a warning.
+ */
+const KNOWN_REDIRECTS = [
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://agent.meta.ai/api/hatch/oauth/callback",
+];
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
+  // Before parsing: a client metadata URL makes the provider fetch it
+  const limited = await limitStarts(request, env);
+  if (limited) return limited;
   let authRequest: AuthRequest;
   try {
     authRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request);
   } catch (err) {
-    if (err instanceof AuthorizationError && err.redirectTo) {
+    // Errors go back to a chat app we know or to the user's own computer; any
+    // other registered address would make this server an open redirect
+    if (
+      err instanceof AuthorizationError &&
+      err.redirectTo &&
+      trustedRedirect(err.redirectUri ?? "")
+    ) {
       return Response.redirect(err.redirectTo, 302);
     }
     return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
@@ -52,7 +71,7 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
       name: consent.clientDomain ?? consent.clientName,
       verified: consent.clientDomain !== undefined,
       host: consent.redirectHost,
-      known: !consent.redirectIsLoopback && KNOWN_HOSTS.has(consent.redirectHost),
+      known: !consent.redirectIsLoopback && KNOWN_REDIRECTS.includes(authRequest.redirectUri),
     },
     stage: "passphrase",
   });
@@ -60,6 +79,8 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
+  const limited = await limitStarts(request, env);
+  if (limited) return limited;
   const token = new URL(request.url).searchParams.get("t") ?? "";
   const sealer = new Sealer(() => encryptionKey(env));
   // Opening the link doesn't use it up (previews, reloads): signing in does
@@ -76,18 +97,32 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
   });
 }
 
-async function startSignIn(
-  request: Request,
-  env: Env,
-  start: Omit<SignInTransaction, "browser" | "attempts">,
-): Promise<Response> {
-  const vault = vaultOf(env);
-  const limit = await vault.rateLimit(
+/** A chat app's callback we know, or a loopback address (an app on the user's own computer). */
+function trustedRedirect(url: string): boolean {
+  if (KNOWN_REDIRECTS.includes(url)) return true;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return /^https?:$/.test(u.protocol) && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(u.hostname);
+}
+
+async function limitStarts(request: Request, env: Env): Promise<Response | null> {
+  const limit = await vaultOf(env).rateLimit(
     `start:${await clientKey(request)}`,
     STARTS_PER_IP,
     LIMITS.signInMs,
   );
-  if (!limit.ok) return tooManyPage(limit.retryAfterMs);
+  return limit.ok ? null : tooManyPage(limit.retryAfterMs);
+}
+
+async function startSignIn(
+  request: Request,
+  env: Env,
+  start: Omit<SignInTransaction, "browser">,
+): Promise<Response> {
   const id = randomId();
   const secret = randomId();
   // Kept with the sign-in; it becomes "today" for the tools once it's the owner's
@@ -96,9 +131,8 @@ async function startSignIn(
     ...start,
     ...(timeZone && isTimeZone(timeZone) && { timeZone }),
     browser: await sha256Hex(secret),
-    attempts: 0,
   };
-  await vault.putSignIn(id, tx);
+  await vaultOf(env).putSignIn(id, tx);
   const res = render(id, tx);
   res.headers.append(
     "Set-Cookie",
@@ -108,22 +142,28 @@ async function startSignIn(
 }
 
 async function continueSignIn(request: Request, env: Env): Promise<Response> {
-  const form = await request.formData();
+  const form = await request.formData().catch(() => null);
+  if (!form) return errorPage("That request isn't a form from this page.", 400);
   const id = String(form.get("tx") ?? "");
   const vault = vaultOf(env);
   const tx = /^[\w-]{10,40}$/.test(id) ? await vault.getSignIn(id) : null;
   const secret = cookie(request, `${COOKIE}${id}`);
   if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) {
-    return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
+    return expiredPage();
   }
+  /** Saves the step and shows it, or the step another request reached first */
+  const show = async (): Promise<Response> => {
+    if (await vault.updateSignIn(id, tx)) return render(id, tx);
+    const current = await vault.getSignIn(id);
+    return current ? render(id, current) : expiredPage();
+  };
 
   if (tx.stage === "passphrase") {
     // "I'm a household member"
     if (form.get("as") === "member") {
       tx.stage = "invite";
       tx.role = "member";
-      await vault.putSignIn(id, tx);
-      return render(id, tx);
+      return show();
     }
     const check = await vault.checkPassphrase(
       String(form.get("passphrase") ?? ""),
@@ -139,16 +179,14 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // Already signed in to Garmin (e.g. connecting a second app): done
     if (await vault.loadTokens()) return finish(env, "owner", id, tx);
     tx.stage = "garmin";
-    await vault.putSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   if (tx.stage === "invite") {
     if (form.get("as") === "owner") {
       tx.stage = "passphrase";
       delete tx.role;
-      await vault.putSignIn(id, tx);
-      return render(id, tx);
+      return show();
     }
     const code = normalizeInviteCode(String(form.get("invite") ?? ""));
     // No code: someone who already joined, recognized by their Garmin account
@@ -163,12 +201,14 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       tx.invite = code;
     }
     tx.stage = "garmin";
-    await vault.putSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   if (tx.stage === "switch") {
-    // The owner (passphrase checked) signed in with another Garmin account
+    // The owner (passphrase checked) signed in with another Garmin account.
+    // An earlier step's form sent again answers nothing, nor does a page that
+    // asked about another account: ask again
+    if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
       await vault.setOwner(tx.switchTo.garminId);
       await vault.saveTokens(tx.switchTo.tokens);
@@ -176,8 +216,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     }
     tx.stage = "garmin";
     delete tx.switchTo;
-    await vault.putSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   // Another tab finished with this link meanwhile
@@ -185,11 +224,27 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     await vault.deleteSignIn(id);
     return linkUsedPage();
   }
-  if (tx.attempts >= LIMITS.maxAttempts) {
-    await vault.deleteSignIn(id);
-    return errorPage("Too many attempts. Start again.", 429);
+  // An earlier step's form sent again: show this step, don't spend a login on it
+  const needed = tx.stage === "garmin" ? ["email", "password"] : ["code"];
+  if (needed.some((field) => !String(form.get(field) ?? "").trim())) return render(id, tx);
+  // Without an invite, a returning member looks like anyone else until Garmin answers
+  const from = tx.role === "member" && !tx.invite ? "open" : "known";
+  const turn = await vault.reserveGarminLogin(id, from, tx.linkNonce);
+  if (!turn.ok) {
+    // Refused, not ended: a login already made may still finish this sign-in.
+    // The count outlasts the sign-in and the link, so there's no sixth try.
+    const again = tx.linkNonce
+      ? "ask in your chat for a new sign-in link"
+      : "go back to your chat app and connect again";
+    if (turn.scope === "signin")
+      return errorPage(`Too many attempts. To try again, ${again}.`, 429);
+    const minutes = Math.ceil(turn.retryAfterMs / 60_000);
+    return errorPage(
+      `Too many Garmin sign-ins on this server lately. Wait ${minutes} minutes, then ${again}.`,
+      429,
+      turn.retryAfterMs,
+    );
   }
-  tx.attempts++;
   let signedIn: SignedIn;
   try {
     if (tx.stage === "garmin") {
@@ -200,8 +255,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       if (result.status === "needs_mfa") {
         tx.stage = "mfa";
         tx.mfaState = result.mfaState;
-        await vault.putSignIn(id, tx);
-        return render(id, tx);
+        return show();
       }
       signedIn = result.account;
     } else {
@@ -209,7 +263,10 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       signedIn = await garminMfa(String(form.get("code") ?? "").trim(), tx.mfaState);
     }
   } catch (err) {
-    await vault.putSignIn(id, tx);
+    // Another request may have moved this sign-in on meanwhile: show where it is now
+    const current = await vault.getSignIn(id);
+    if (!current) return expiredPage();
+    if (current.rev !== tx.rev) return render(id, current);
     const what = tx.stage === "mfa" ? "verification code" : "sign-in";
     return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
   }
@@ -229,16 +286,17 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   if ("error" in placed) {
     // Release first: if the cleanup below fails, the link still isn't left claimed
     if (tx.linkNonce) await vault.releaseLinkNonce(tx.linkNonce, id);
-    await vault.deleteSignIn(id);
-    return errorPage(placed.error, 403);
+    if (await vault.deleteSignIn(id, tx)) return errorPage(placed.error, 403);
+    // A later login already got further: go on with that one
+    const current = await vault.getSignIn(id);
+    return current ? render(id, current) : expiredPage();
   }
   if ("switchTo" in placed) {
     // Only the passphrase holder may move this server to another account
     tx.stage = "switch";
     tx.switchTo = placed.switchTo;
     delete tx.mfaState;
-    await vault.putSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
   return finish(env, placed.person, id, tx);
 }
@@ -335,9 +393,11 @@ async function finish(
       scope: request.scope,
       props: { person },
     });
-    return new Response(null, {
-      status: 302,
-      headers: { Location: redirectTo, "Set-Cookie": clear },
+    return page({
+      title: "Connected",
+      body: `<h1>Connected</h1><p>Going back to ${escapeHtml(tx.client?.host ?? "your chat app")}…</p><p><a href="${escapeHtml(redirectTo)}">Continue</a> if nothing happens.</p>`,
+      refresh: redirectTo,
+      headers: { "Set-Cookie": clear },
     });
   }
   return page({
@@ -354,7 +414,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
     ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to use garmin-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
         c.known
           ? ""
-          : `<p class="error" role="alert">${escapeHtml(c.host)} isn't Claude or ChatGPT. Continue only if you're connecting an app there yourself: whoever runs it gets access to your Garmin data.</p>`
+          : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it gets access to your Garmin data.</p>`
       }`
     : "";
   const hidden = `<input type="hidden" name="tx" value="${escapeHtml(id)}">`;
@@ -390,7 +450,8 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <button type="submit">Sign in</button>`;
   } else if (tx.stage === "switch") {
     title = "Another Garmin account";
-    fields = `<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
+    fields = `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
+<p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
 <button type="submit" name="switch" value="yes">Switch to this account</button>
 <button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`;
   } else {
@@ -404,17 +465,20 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
     title,
     body: `<h1>${title}</h1>${who}${err}<form method="post" action="${action}">${hidden}${fields}</form>`,
     status: error ? 400 : 200,
-    // The last step redirects to the client: its origin must be an allowed form target
-    formAction: tx.kind === "authorize" ? redirectOrigin(tx) : undefined,
   });
 }
 
-function errorPage(message: string, status: number): Response {
+function errorPage(message: string, status: number, retryAfterMs?: number): Response {
   return page({
     title: "Can't continue",
     body: `<h1>Can't continue</h1><p>${escapeHtml(message)}</p>`,
     status,
+    ...(retryAfterMs && { headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }),
   });
+}
+
+function expiredPage(): Response {
+  return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
 }
 
 function linkUsedPage(): Response {
@@ -428,15 +492,8 @@ function tooManyPage(retryAfterMs: number): Response {
   return errorPage(
     `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
     429,
+    retryAfterMs,
   );
-}
-
-function redirectOrigin(tx: SignInTransaction): string[] {
-  try {
-    return [new URL(tx.authRequest!.redirectUri).origin];
-  } catch {
-    return [];
-  }
 }
 
 /**

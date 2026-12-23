@@ -35,16 +35,35 @@ the stdio bundle contains nothing from `src/worker/`.
   the form, plus a `__Host-` cookie whose SHA-256 is stored with it. The pages
   show the client's name and redirect host (from `describeConsent`); a
   registered client's name is marked "not verified" (only a CIMD domain is),
-  and a redirect host other than Claude's or ChatGPT's gets a warning.
+  and a redirect address other than a known chat app's callback gets a warning.
+  The whole address is compared: a host alone would also cover callbacks there
+  that anyone can set up. OAuth errors are redirected only to those callbacks and
+  to the user's own computer, so the server isn't an open redirect.
 - **Nothing written for strangers:** before the passphrase is right (or, for a
   one-time link, the owner's Garmin sign-in succeeded) a visit only creates its
   10-minute sign-in record. The browser's time zone rides in that record and
   is saved when the sign-in finishes.
 - **Rate limits in the vault, per IP (hashed):** wrong passphrases lock out the
   IP that sent them, not the owner (5 per 15 min); starting sign-ins (20 per
-  10 min); client registrations (10 per hour per IP, 50 a day in all — each
-  writes to KV, whose free plan allows 1,000 writes a day that token refreshes
-  also need).
+  10 min, counted before a client's metadata URL is fetched); client registrations
+  (10 per hour per IP, 15 per hour in all — each writes to KV, whose free plan
+  allows 1,000 writes a day that token refreshes also need).
+- **Garmin logins are reserved before they're made** (`reserveGarminLogin`), so
+  guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
+  across every tab that opens it, and 20 per 15 minutes for the server. A login
+  over the limit is refused without ending the sign-in or the link, since one made
+  before it may still finish. The member path asks for no password, so anyone can
+  reach the Garmin step there: those logins have their own 20, so strangers can't use
+  up those of the owner, of people joining with an invite or of one-time links. They
+  can use up a returning member's for 15 minutes; a new invite gets the member in.
+- **A step is saved only if no other was since its request loaded the sign-in**
+  (`updateSignIn` counts them), so a slow request can't undo a newer step or bring an
+  ended sign-in back. Two that both
+  finish (a double click) both get a code, and the browser follows the second. The
+  OAuth library lets a new grant replace the app's older ones, so in the rare case
+  that the first request finishes last, that code no longer works and the person
+  connects again.
+- **Plain HTTP is moved to HTTPS** in the Worker: `workers.dev` answers both.
 - **One-time links are used up by signing in, not by opening them:** link
   previews, scanners and reloads would otherwise spend them. A sign-in claims
   the link before it keeps the account (released if it fails), so two tabs
@@ -101,8 +120,9 @@ the stdio bundle contains nothing from `src/worker/`.
   `docs/update-garmin-mcp-app.yml` (test-enforced identical) and the build prints
   a prefilled GitHub editor link when the workflow is missing
   (`scripts/update-bootstrap.mjs`) for a one-time commit.
-- **`form-action` must include the client's redirect origin**: browsers apply it
-  to the redirect after the last form POST, which goes to claude.ai/chatgpt.com.
+- **The last step is a page, not a redirect:** browsers check `form-action` at every
+  redirect after a form post, and a chat app's return page may redirect again. So
+  "Connected" goes on by itself (meta refresh) and `form-action` stays `'self'`.
 - **Sign-in through the AuthAdapter.** `garmin-login`/`garmin-submit-mfa` call
   `deps.auth.login/submitMfa`; remotely the tokens must not reach the vault before
   the owner check, so the login can't go through the shared client.

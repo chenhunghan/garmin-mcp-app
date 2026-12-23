@@ -113,41 +113,56 @@ export function parse(text) {
   return read(values[0]);
 }
 
-/** What the copy's deployment owns: its name and each binding's resource keys. */
+/**
+ * What the copy's deployment owns, at the top level and in each `env`: the
+ * Worker name and each binding's resource keys.
+ */
 export function deploymentValues(config) {
   const carry = [];
-  if (typeof config.name === "string") carry.push({ path: ["name"], value: config.name });
-  for (const [section, list] of Object.entries(config)) {
-    if (!Array.isArray(list)) continue;
-    for (const entry of list) {
-      if (!entry || typeof entry !== "object" || typeof entry.binding !== "string") continue;
-      for (const key of RESOURCE_KEYS) {
-        if (typeof entry[key] === "string") carry.push({ section, binding: entry.binding, key, value: entry[key] });
+  for (const scope of [[], ...Object.keys(config.env ?? {}).map((name) => ["env", name])]) {
+    const settings = get(config, scope);
+    if (!settings || typeof settings !== "object") continue;
+    if (typeof settings.name === "string") carry.push({ scope, key: "name", value: settings.name });
+    for (const [section, list] of Object.entries(settings)) {
+      if (!Array.isArray(list)) continue;
+      for (const entry of list) {
+        if (!entry || typeof entry !== "object" || typeof entry.binding !== "string") continue;
+        for (const key of RESOURCE_KEYS) {
+          if (typeof entry[key] === "string") carry.push({ scope, section, binding: entry.binding, key, value: entry[key] });
+        }
       }
     }
   }
   return carry;
 }
 
-/** The new release's text with the copy's name and resource IDs written in. */
+const get = (config, path) => path.reduce((value, key) => value?.[key], config);
+
+/** Where a deployment value goes in this config; null when it has no such environment or binding. */
+function locate(config, { scope, section, binding, key }) {
+  const settings = get(config, scope);
+  if (!settings || typeof settings !== "object") return null;
+  if (!section) return [...scope, key];
+  const list = settings[section];
+  const index = Array.isArray(list) ? list.findIndex((e) => e?.binding === binding) : -1;
+  return index < 0 ? null : [...scope, section, index, key];
+}
+
+/** The new release's text with the copy's names and resource IDs written in. */
 export function carryOver(release, yours) {
   const target = parse(release);
   const edits = [];
   const values = scan(release);
   const at = (path) => values.find((v) => v.path.length === path.length && v.path.every((p, k) => p === path[k]));
   for (const item of deploymentValues(yours)) {
-    const path = item.path ?? (() => {
-      const list = target[item.section];
-      const index = Array.isArray(list) ? list.findIndex((e) => e?.binding === item.binding) : -1;
-      return index < 0 ? null : [item.section, index, item.key];
-    })();
-    if (!path) continue; // the release dropped that binding
+    const path = locate(target, item);
+    if (!path) continue; // the release dropped that environment or binding
     const existing = at(path);
     const literal = JSON.stringify(item.value);
     if (existing) edits.push({ start: existing.start, end: existing.end, text: literal });
     else {
-      // A binding entry always has "binding", so this goes right after its last
-      // value, before any trailing comma or comment: { "binding": "X", "id": "…" }
+      // Right after the object's last value, before any trailing comma or
+      // comment: { "binding": "X", "id": "…" }
       const insertAt = values.findLast((v) => v.path.length === path.length && v.path.slice(0, -1).every((p, k) => p === path[k])).end;
       edits.push({ start: insertAt, end: insertAt, text: `, ${JSON.stringify(path.at(-1))}: ${literal}` });
     }
@@ -166,10 +181,8 @@ export function keepsDeployment(merged, yours) {
     return false;
   }
   return deploymentValues(yours).every((item) => {
-    if (item.path) return config.name === item.value;
-    const list = config[item.section];
-    if (!Array.isArray(list) || !list.some((e) => e?.binding === item.binding)) return true;
-    return list.find((e) => e?.binding === item.binding)[item.key] === item.value;
+    const path = locate(config, item);
+    return !path || get(config, path) === item.value;
   });
 }
 

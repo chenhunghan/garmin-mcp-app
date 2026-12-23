@@ -250,6 +250,38 @@ describe("mergeWrangler", () => {
     expect(how).toBe("release");
     expect(parse(text)).toEqual({ ...parse(next), name: "garmin-mcp-app-family", kv_namespaces: [{ binding: "OAUTH_KV", id: KV_ID }] });
   });
+
+  describe("with a dev environment that was deployed too", () => {
+    const DEV_ID = "fedcba9876543210fedcba9876543210";
+    const copy = deployed(released)
+      .replace('"name": "garmin-mcp-app-dev"', '"name": "my-dev"')
+      .replace('[{ "binding": "OAUTH_KV" }]', `[{ "binding": "OAUTH_KV", "id": "${DEV_ID}" }]`);
+
+    it("keeps each environment's own name and id", () => {
+      const next = released.replaceAll('[{ "binding": "OAUTH_KV" }]', '[{ "binding": "CACHE_KV" }, { "binding": "OAUTH_KV" }]');
+      const { text, how } = mergeWrangler(copy, released, next);
+      expect(how).toBe("release");
+      expect(parse(text)).toEqual({
+        ...parse(next),
+        name: "garmin-mcp-app-family",
+        kv_namespaces: [{ binding: "CACHE_KV" }, { binding: "OAUTH_KV", id: KV_ID }],
+        env: { dev: { name: "my-dev", kv_namespaces: [{ binding: "CACHE_KV" }, { binding: "OAUTH_KV", id: DEV_ID }] } },
+      });
+    });
+
+    it("writes the name in when the release's environment has none", () => {
+      const next = released.replace('      "name": "garmin-mcp-app-dev",\n', "");
+      const { text } = mergeWrangler(copy, null, next);
+      expect(parse(text).env.dev).toEqual({ name: "my-dev", kv_namespaces: [{ binding: "OAUTH_KV", id: DEV_ID }] });
+    });
+
+    it("lets a release drop the environment", () => {
+      const next = released.replace(/ {2}"env": [^]*? {2}},\n(?=})/, "");
+      expect(parse(next)).not.toHaveProperty("env");
+      const { text } = mergeWrangler(copy, null, next);
+      expect(parse(text)).toEqual({ ...parse(next), name: "garmin-mcp-app-family", kv_namespaces: [{ binding: "OAUTH_KV", id: KV_ID }] });
+    });
+  });
 });
 
 describe("the project's wrangler.jsonc", () => {

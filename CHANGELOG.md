@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.1...garmin-mcp-app-v0.15.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* never answer one account from another account's cached data ([#85](https://github.com/chenhunghan/garmin-mcp-app/issues/85)) ([1dc534f](https://github.com/chenhunghan/garmin-mcp-app/commit/1dc534f85f685d95078c54043b3f55cca55ea877))
+
 ## [0.15.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.15.0...garmin-mcp-app-v0.15.1) (2026-12-23)
 
 

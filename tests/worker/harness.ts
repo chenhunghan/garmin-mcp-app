@@ -135,7 +135,7 @@ async function garmin(request: Request): Promise<Response> {
       }
       // Garmin has had enough of us; a page that isn't Garmin's
       if (email.startsWith("busy")) return new Response("", { status: 429 });
-      if (email.startsWith("broken")) return new Response("<p>Attention required</p>");
+      if (email.startsWith("broken")) return html("<title>Service Unavailable</title>");
       if (email.startsWith("mfa")) return html(`<title>Enter MFA code</title>${csrf}`);
       return success(email);
     }

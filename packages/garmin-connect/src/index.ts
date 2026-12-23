@@ -57,6 +57,7 @@ export {
   GarminApiError,
   GarminMfaRequiredError,
   GarminRateLimitError,
+  GarminRefusedError,
   GarminNetworkError,
   GarminStorageError,
   GarminTokenExpiredError,

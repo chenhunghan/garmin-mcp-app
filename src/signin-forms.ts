@@ -4,9 +4,9 @@
  * computer. Same forms, words and limits in both.
  */
 import {
-  GarminAuthError,
   GarminNetworkError,
   GarminRateLimitError,
+  GarminRefusedError,
   GarminStorageError,
 } from "garmin-connect";
 import { TICK, ask, escapeHtml, field, page, type PageOptions } from "./html.js";
@@ -147,8 +147,7 @@ export const NEW_LINK = "Ask in your chat for a new link.";
 
 export function garminError(err: unknown, code: boolean): Shown {
   const details = err instanceof Error ? err.message : String(err);
-  // Garmin's answer to a wrong password or code is its form again, with a title
-  if (err instanceof GarminAuthError && details.includes('failed: "')) {
+  if (err instanceof GarminRefusedError) {
     return {
       error: code
         ? "That code isn't right. Try again."

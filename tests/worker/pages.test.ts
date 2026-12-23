@@ -165,6 +165,7 @@ describe("connect, only the owner", () => {
     expect(busy).toContain("wait a while");
     const odd = await post({ email: "broken@example.com", password: "x" }, "2 Garmin's fault");
     expect(odd).toContain("Something went wrong at Garmin");
+    expect(odd).toContain("Service Unavailable");
     await post({ email: "mfa@example.com", password: "x" }, "3 Code");
     await post({ code: "000000" }, "3 Wrong code");
   });

@@ -77,6 +77,8 @@ export const LIMITS = {
   /** Garmin logins from the sign-in pages: the household's together, and strangers' together */
   maxLoginsPerWindow: 20,
   loginWindowMs: 15 * 60_000,
+  /** Expired records are cleaned up at most this often per prefix */
+  sweepEveryMs: 10 * 60_000,
   /** Invites are good for a week, and used once */
   inviteMs: 7 * 86_400_000,
   /** Household members besides the owner (each a Durable Object and Garmin's requests) */
@@ -145,6 +147,7 @@ export class Vault {
   private tokenGeneration = 0;
   /** Counters change one at a time: parallel guesses must each count */
   private queue: Promise<unknown> = Promise.resolve();
+  private lastSweep = new Map<string, number>();
 
   constructor(
     private storage: VaultStorage,
@@ -481,6 +484,7 @@ export class Vault {
       prefix: "invite:",
     });
     for (const [key, rec] of recs) {
+      if (rec.exp <= this.now()) continue;
       const id = key.slice("invite:".length);
       try {
         const code = await this.sealer.open<string>(key, rec.sealed);
@@ -609,13 +613,16 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it still exists: a request
-   * that loaded it before another ended it must not bring it back.
+   * A later step of a sign-in, saved only while it still runs: a request that
+   * loaded it before it ended must not bring it back. Its end stays the same.
    */
   updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
+    const key = `tx:${id}`;
     return this.serial(async () => {
-      if (!(await this.storage.get(`tx:${id}`))) return false;
-      await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
+      const sealed = await this.sealer.seal(key, tx);
+      const saved = await this.storage.get<Expiring>(key);
+      if (!saved || saved.exp <= this.now()) return false;
+      await this.storage.put(key, { exp: saved.exp, sealed });
       return true;
     });
   }
@@ -745,9 +752,15 @@ export class Vault {
     }
   }
 
-  /** Deletes expired records under a prefix, so abandoned sign-ins don't pile up. */
+  /**
+   * Deletes expired records under a prefix, so abandoned sign-ins don't pile
+   * up. It reads every record there, so at most every 10 minutes; readers
+   * check the expiry themselves.
+   */
   private async sweep(prefix: string): Promise<void> {
     const now = this.now();
+    if (now - (this.lastSweep.get(prefix) ?? -Infinity) < LIMITS.sweepEveryMs) return;
+    this.lastSweep.set(prefix, now);
     for (const [key, rec] of await this.storage.list<{ exp?: number }>({ prefix })) {
       if (typeof rec?.exp === "number" && rec.exp <= now) await this.storage.delete(key);
     }

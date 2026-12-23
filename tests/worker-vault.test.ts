@@ -221,6 +221,36 @@ describe("Vault", () => {
     expect(await vault.getSignIn("t")).toBeNull();
   });
 
+  it("a later step doesn't extend a sign-in, nor revive an expired one", async () => {
+    const { vault, advance } = setup();
+    const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
+    await vault.putSignIn("t", tx);
+    advance(LIMITS.signInMs - 1);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
+    advance(1);
+    expect(await vault.updateSignIn("t", tx)).toBe(false);
+    expect(await vault.getSignIn("t")).toBeNull();
+  });
+
+  it("looks through all counters at most every 10 minutes", async () => {
+    const { vault, storage, advance } = setup();
+    const list = vi.spyOn(storage, "list");
+    for (let i = 0; i < 20; i++) await vault.rateLimit(`start:${i}`, 5, 60_000);
+    expect(list).toHaveBeenCalledTimes(1);
+    advance(LIMITS.sweepEveryMs);
+    await vault.rateLimit("start:late", 5, 60_000);
+    expect([...storage.map.keys()]).toEqual(["rate:start:late"]);
+  });
+
+  it("doesn't list an invite that expired since the last cleanup", async () => {
+    const { vault, advance } = setup();
+    await vault.createInvite();
+    advance(LIMITS.inviteMs - 1);
+    expect(await vault.listInvites()).toHaveLength(1);
+    advance(1);
+    expect(await vault.listInvites()).toHaveLength(0);
+  });
+
   it("a success resets the failure count", async () => {
     const { vault } = setup();
     for (let i = 1; i < LIMITS.maxFailures; i++) await vault.checkPassphrase("wrong");

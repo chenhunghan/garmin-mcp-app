@@ -53,7 +53,11 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
   } catch (err) {
     // Errors go back to a chat app we know or to the user's own computer; any
     // other registered address would make this server an open redirect
-    if (err instanceof AuthorizationError && err.redirectTo && trustedRedirect(err.redirectTo)) {
+    if (
+      err instanceof AuthorizationError &&
+      err.redirectTo &&
+      trustedRedirect(err.redirectUri ?? "")
+    ) {
       return Response.redirect(err.redirectTo, 302);
     }
     return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
@@ -95,13 +99,13 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
 
 /** A chat app's callback we know, or a loopback address (an app on the user's own computer). */
 function trustedRedirect(url: string): boolean {
+  if (KNOWN_REDIRECTS.includes(url)) return true;
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return false;
   }
-  if (KNOWN_REDIRECTS.includes(`${u.origin}${u.pathname}`)) return true;
   return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
 }
 
@@ -220,20 +224,18 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const from = tx.role === "member" && !tx.invite ? "open" : "known";
   const turn = await vault.reserveGarminLogin(id, from, tx.linkNonce);
   if (!turn.ok) {
-    if (turn.scope === "server") {
-      return render(
-        id,
-        tx,
-        `Too many Garmin sign-ins on this server lately. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.`,
-      );
-    }
-    await vault.deleteSignIn(id);
-    if (tx.linkNonce) await vault.consumeLinkNonce(tx.linkNonce);
+    // Refused, not ended: a login already made may still finish this sign-in.
+    // The count outlasts the sign-in and the link, so there's no sixth try.
+    const again = tx.linkNonce
+      ? "ask in your chat for a new sign-in link"
+      : "go back to your chat app and connect again";
+    if (turn.scope === "signin")
+      return errorPage(`Too many attempts. To try again, ${again}.`, 429);
+    const minutes = Math.ceil(turn.retryAfterMs / 60_000);
     return errorPage(
-      tx.linkNonce
-        ? "Too many attempts. Ask in your chat for a new sign-in link."
-        : "Too many attempts. Go back to your chat app and connect again.",
+      `Too many Garmin sign-ins on this server lately. Wait ${minutes} minutes, then ${again}.`,
       429,
+      turn.retryAfterMs,
     );
   }
   let signedIn: SignedIn;
@@ -255,7 +257,9 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       signedIn = await garminMfa(String(form.get("code") ?? "").trim(), tx.mfaState);
     }
   } catch (err) {
-    await vault.updateSignIn(id, tx);
+    // Another request may have moved this sign-in on meanwhile: show where it is now
+    const current = await vault.getSignIn(id);
+    if (current && current.stage !== tx.stage) return render(id, current);
     const what = tx.stage === "mfa" ? "verification code" : "sign-in";
     return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
   }
@@ -455,11 +459,12 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   });
 }
 
-function errorPage(message: string, status: number): Response {
+function errorPage(message: string, status: number, retryAfterMs?: number): Response {
   return page({
     title: "Can't continue",
     body: `<h1>Can't continue</h1><p>${escapeHtml(message)}</p>`,
     status,
+    ...(retryAfterMs && { headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }),
   });
 }
 
@@ -474,6 +479,7 @@ function tooManyPage(retryAfterMs: number): Response {
   return errorPage(
     `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
     429,
+    retryAfterMs,
   );
 }
 

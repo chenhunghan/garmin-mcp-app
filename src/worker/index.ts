@@ -45,7 +45,8 @@ async function limitRegistration(request: Request, env: Env): Promise<Response |
   // This address first: a refused request must not count toward everyone's total
   const checks = [
     () => vault.rateLimit(`register:${clientKeyOf}`, perIp.limit, perIp.windowMs),
-    () => vault.rateLimit("register", all.limit, all.windowMs),
+    // Not "register", whose count from before the limit was hourly lasts a day
+    () => vault.rateLimit("register-hourly", all.limit, all.windowMs),
   ];
   for (const check of checks) {
     const r = await check();

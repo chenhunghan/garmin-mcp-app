@@ -50,8 +50,9 @@ the stdio bundle contains nothing from `src/worker/`.
   allows 1,000 writes a day that token refreshes also need).
 - **Garmin logins are reserved before they're made** (`reserveGarminLogin`), so
   guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
-  across every tab that opens it (then the link is used up), and 20 per 15 minutes
-  for the server. The member path asks for no password, so anyone can reach the
+  across every tab that opens it, and 20 per 15 minutes for the server. A login
+  over the limit is refused without ending the sign-in or the link, since one made
+  before it may still finish. The member path asks for no password, so anyone can reach the
   Garmin step there: those logins have their own 20, and can't use up the
   household's.
 - **Plain HTTP is moved to HTTPS** in the Worker: `workers.dev` answers both.

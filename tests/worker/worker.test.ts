@@ -56,6 +56,7 @@ let oversizedProfileName = false;
 /**
  * Sign-ins held at the profile request, the last Garmin call before the Worker
  * decides whose account it is: lets a test run another request in between.
+ * `wrong:<email>` holds Garmin's answer to a wrong password instead.
  */
 const profileHolds = new Map<
   string,
@@ -85,6 +86,13 @@ function holdProfile(email: string) {
     },
   };
 }
+async function heldAt(key: string): Promise<void> {
+  const hold = profileHolds.get(key);
+  if (!hold) return;
+  hold.waiting++;
+  hold.arrive();
+  await hold.released;
+}
 let ssoPassword = "";
 
 const html = (body: string, status = 200) =>
@@ -111,7 +119,10 @@ async function garmin(request: Request): Promise<Response> {
       const form = new URLSearchParams(await request.text());
       const email = form.get("username")!;
       ssoPassword = form.get("password")!;
-      if (ssoPassword === "wrong") return html(`<title>Sign In</title>${csrf}`);
+      if (form.get("password") === "wrong") {
+        await heldAt(`wrong:${email}`);
+        return html(`<title>Sign In</title>${csrf}`);
+      }
       if (email.startsWith("mfa")) return html(`<title>Enter MFA code</title>${csrf}`);
       return success(email);
     }
@@ -140,12 +151,7 @@ async function garmin(request: Request): Promise<Response> {
     }
     const email = (request.headers.get("Authorization") ?? "").replace(/^Bearer acc-/, "");
     if (url.pathname === "/userprofile-service/socialProfile") {
-      const hold = profileHolds.get(email);
-      if (hold) {
-        hold.waiting++;
-        hold.arrive();
-        await hold.released;
-      }
+      await heldAt(email);
       const id = profileId(email);
       const fullName = oversizedProfileName ? "x".repeat(40_000_000) : (NAMES[id] ?? null);
       return Response.json({ profileId: id, displayName: "runner", fullName });
@@ -940,19 +946,8 @@ describe("sign-in limits", () => {
     return browser;
   }
 
-  it("makes 5 Garmin logins per sign-in, also for guesses sent together", async () => {
-    const tab = await stranger(await registerClient(), "203.0.113.101");
-    const made = await loginsDuring(() =>
-      Promise.all(Array.from({ length: 9 }, () => guess(tab, "/authorize"))),
-    );
-    expect(made).toBe(5);
-    // The sign-in is over, for the right password too
-    expect((await tab.post("/authorize", { email: "x@example.com", password: "x" })).status).toBe(
-      400,
-    );
-  });
-
-  it("makes 5 Garmin logins per one-time link, however many tabs open it", async () => {
+  /** A fresh server whose owner signed in and out of Garmin: their one-time link. */
+  async function ownerLink(): Promise<string> {
     await freshWorker();
     const id = await registerClient();
     const { browser, verifier } = await startAuthorize(id);
@@ -966,15 +961,60 @@ describe("sign-in limits", () => {
       arguments: { date: "2026-10-01" },
     })) as ToolResult;
     await client.close();
-    const link = (JSON.parse(steps.content[0]!.text) as { signInUrl: string }).signInUrl;
+    return (JSON.parse(steps.content[0]!.text) as { signInUrl: string }).signInUrl;
+  }
 
+  it("makes 5 Garmin logins per sign-in, also for guesses sent together", async () => {
+    const tab = await stranger(await registerClient(), "203.0.113.101");
+    const made = await loginsDuring(() =>
+      Promise.all(Array.from({ length: 9 }, () => guess(tab, "/authorize"))),
+    );
+    expect(made).toBe(5);
+    // For the right password too
+    expect((await tab.post("/authorize", { email: "x@example.com", password: "x" })).status).toBe(
+      429,
+    );
+  });
+
+  it("a wrong password answered late doesn't undo a step made meanwhile", async () => {
+    const tab = await stranger(await registerClient(), "203.0.113.106");
+    const hold = holdProfile("wrong:mfa@example.com");
+    const late = tab.post("/authorize", { email: "mfa@example.com", password: "wrong" });
+    await hold.waiting(1);
+    await tab.post("/authorize", { email: "mfa@example.com", password: "x" });
+    expect(tab.html).toContain('name="code"');
+    hold.release();
+    await late;
+    // The late answer's page is the step the sign-in is at
+    expect(tab.html).toContain('name="code"');
+    // The code gets past Garmin; without an invite this account can't join
+    expect((await tab.post("/authorize", { code: "123456" })).status).toBe(403);
+  });
+
+  it("makes 5 Garmin logins per one-time link, however many tabs open it", async () => {
+    const link = await ownerLink();
     const tabs = ["203.0.113.102", "203.0.113.103", "203.0.113.104"].map((ip) => new Browser(ip));
     for (const tab of tabs) await tab.send(link);
     const made = await loginsDuring(async () => {
       for (let i = 0; i < 3; i++) await Promise.all(tabs.map((tab) => guess(tab, "/signin")));
     });
     expect(made).toBe(5);
-    expect((await new Browser("203.0.113.105").send(link)).status).toBe(410);
+    const another = new Browser("203.0.113.105");
+    await another.send(link);
+    expect((await guess(another, "/signin")).status).toBe(429);
+  });
+
+  it("a click too many doesn't take the link from the login still running", async () => {
+    const link = await ownerLink();
+    const tab = new Browser("203.0.113.107");
+    await tab.send(link);
+    for (let i = 0; i < 4; i++) await guess(tab, "/signin");
+    const hold = holdProfile("owner@example.com");
+    const fifth = tab.post("/signin", { email: "owner@example.com", password: "x" });
+    await hold.waiting(1);
+    expect((await guess(tab, "/signin")).status).toBe(429);
+    hold.release();
+    expect((await fifth).status).toBe(200);
   });
 
   it("stops strangers' Garmin logins from many addresses, but not the owner's", async () => {
@@ -983,8 +1023,12 @@ describe("sign-in limits", () => {
     const made = await loginsDuring(async () => {
       for (let i = 0; i < 6; i++) {
         const tab = await stranger(id, `203.0.113.${110 + i}`);
-        for (let j = 0; j < 5; j++) await guess(tab, "/authorize");
-        if (i === 5) expect(tab.html).toContain("Too many Garmin sign-ins");
+        let last!: Response;
+        for (let j = 0; j < 5; j++) last = await guess(tab, "/authorize");
+        if (i < 4) continue;
+        expect(last.status).toBe(429);
+        expect(Number(last.headers.get("Retry-After"))).toBeGreaterThan(0);
+        expect(tab.html).toContain("Too many Garmin sign-ins");
       }
     });
     expect(made).toBe(20);
@@ -1035,6 +1079,9 @@ describe("sign-in limits", () => {
     const elsewhere = await bad(REDIRECT, "203.0.113.121");
     expect(elsewhere.status).toBe(400);
     expect(elsewhere.headers.get("Location")).toBeNull();
+    // Not the callback the sign-in page would call known
+    const almost = await bad("https://claude.ai/api/mcp/auth_callback?to=x", "203.0.113.123");
+    expect(almost.status).toBe(400);
     const claude = await bad("https://claude.ai/api/mcp/auth_callback", "203.0.113.122");
     expect(claude.status).toBe(302);
     expect(claude.headers.get("Location")).toContain("https://claude.ai/api/mcp/auth_callback?");

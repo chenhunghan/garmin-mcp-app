@@ -52,9 +52,14 @@ the stdio bundle contains nothing from `src/worker/`.
   guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
   across every tab that opens it, and 20 per 15 minutes for the server. A login
   over the limit is refused without ending the sign-in or the link, since one made
-  before it may still finish. The member path asks for no password, so anyone can reach the
-  Garmin step there: those logins have their own 20, and can't use up the
-  household's.
+  before it may still finish. The member path asks for no password, so anyone can
+  reach the Garmin step there: those logins have their own 20, so strangers can't use
+  up those of the owner, of people joining with an invite or of one-time links. They
+  can use up a returning member's for 15 minutes; a new invite gets the member in.
+- **A step is saved only from the stage its request loaded** (`updateSignIn`), so a
+  slow request can't undo a newer step or bring an ended sign-in back. Two that both
+  finish (a double click) both get a code: the browser follows the second, and the
+  first's grant expires unused after 10 minutes.
 - **Plain HTTP is moved to HTTPS** in the Worker: `workers.dev` answers both.
 - **One-time links are used up by signing in, not by opening them:** link
   previews, scanners and reloads would otherwise spend them. A sign-in claims

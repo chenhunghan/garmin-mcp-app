@@ -106,7 +106,7 @@ function trustedRedirect(url: string): boolean {
   } catch {
     return false;
   }
-  return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  return /^https?:$/.test(u.protocol) && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(u.hostname);
 }
 
 async function limitStarts(request: Request, env: Env): Promise<Response | null> {
@@ -149,16 +149,22 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const tx = /^[\w-]{10,40}$/.test(id) ? await vault.getSignIn(id) : null;
   const secret = cookie(request, `${COOKIE}${id}`);
   if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) {
-    return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
+    return expiredPage();
   }
+  const loaded = tx.stage;
+  /** Saves the step and shows it, or the step another request reached first */
+  const show = async (): Promise<Response> => {
+    if (await vault.updateSignIn(id, tx, loaded)) return render(id, tx);
+    const current = await vault.getSignIn(id);
+    return current ? render(id, current) : expiredPage();
+  };
 
   if (tx.stage === "passphrase") {
     // "I'm a household member"
     if (form.get("as") === "member") {
       tx.stage = "invite";
       tx.role = "member";
-      await vault.updateSignIn(id, tx);
-      return render(id, tx);
+      return show();
     }
     const check = await vault.checkPassphrase(
       String(form.get("passphrase") ?? ""),
@@ -174,16 +180,14 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // Already signed in to Garmin (e.g. connecting a second app): done
     if (await vault.loadTokens()) return finish(env, "owner", id, tx);
     tx.stage = "garmin";
-    await vault.updateSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   if (tx.stage === "invite") {
     if (form.get("as") === "owner") {
       tx.stage = "passphrase";
       delete tx.role;
-      await vault.updateSignIn(id, tx);
-      return render(id, tx);
+      return show();
     }
     const code = normalizeInviteCode(String(form.get("invite") ?? ""));
     // No code: someone who already joined, recognized by their Garmin account
@@ -198,8 +202,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       tx.invite = code;
     }
     tx.stage = "garmin";
-    await vault.updateSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   if (tx.stage === "switch") {
@@ -211,8 +214,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     }
     tx.stage = "garmin";
     delete tx.switchTo;
-    await vault.updateSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
 
   // Another tab finished with this link meanwhile
@@ -220,7 +222,10 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     await vault.deleteSignIn(id);
     return linkUsedPage();
   }
-  // On the member path without an invite, anyone gets here
+  // An earlier step's form sent again: show this step, don't spend a login on it
+  const needed = tx.stage === "garmin" ? ["email", "password"] : ["code"];
+  if (needed.some((field) => !String(form.get(field) ?? "").trim())) return render(id, tx);
+  // Without an invite, a returning member looks like anyone else until Garmin answers
   const from = tx.role === "member" && !tx.invite ? "open" : "known";
   const turn = await vault.reserveGarminLogin(id, from, tx.linkNonce);
   if (!turn.ok) {
@@ -248,8 +253,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       if (result.status === "needs_mfa") {
         tx.stage = "mfa";
         tx.mfaState = result.mfaState;
-        await vault.updateSignIn(id, tx);
-        return render(id, tx);
+        return show();
       }
       signedIn = result.account;
     } else {
@@ -287,8 +291,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     tx.stage = "switch";
     tx.switchTo = placed.switchTo;
     delete tx.mfaState;
-    await vault.updateSignIn(id, tx);
-    return render(id, tx);
+    return show();
   }
   return finish(env, placed.person, id, tx);
 }
@@ -466,6 +469,10 @@ function errorPage(message: string, status: number, retryAfterMs?: number): Resp
     status,
     ...(retryAfterMs && { headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }),
   });
+}
+
+function expiredPage(): Response {
+  return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
 }
 
 function linkUsedPage(): Response {

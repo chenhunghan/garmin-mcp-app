@@ -215,10 +215,28 @@ describe("Vault", () => {
     const { vault } = setup();
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
     await vault.putSignIn("t", tx);
-    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
-    const [, kept] = await Promise.all([vault.deleteSignIn("t"), vault.updateSignIn("t", tx)]);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "garmin")).toBe(true);
+    const [, kept] = await Promise.all([
+      vault.deleteSignIn("t"),
+      vault.updateSignIn("t", tx, "mfa"),
+    ]);
     expect(kept).toBe(false);
     expect(await vault.getSignIn("t")).toBeNull();
+  });
+
+  it("of two steps from the same page, the first saved counts", async () => {
+    const { vault } = setup();
+    const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
+    const mfa = (csrfToken: string) =>
+      ({ ...tx, stage: "mfa", mfaState: { signinParams: {}, cookies: "{}", csrfToken } }) as const;
+    await vault.putSignIn("t", tx);
+    expect(
+      await Promise.all([
+        vault.updateSignIn("t", mfa("first"), "garmin"),
+        vault.updateSignIn("t", mfa("second"), "garmin"),
+      ]),
+    ).toEqual([true, false]);
+    expect((await vault.getSignIn("t"))?.mfaState?.csrfToken).toBe("first");
   });
 
   it("a later step doesn't extend a sign-in, nor revive an expired one", async () => {
@@ -226,9 +244,9 @@ describe("Vault", () => {
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
     await vault.putSignIn("t", tx);
     advance(LIMITS.signInMs - 1);
-    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" })).toBe(true);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "garmin")).toBe(true);
     advance(1);
-    expect(await vault.updateSignIn("t", tx)).toBe(false);
+    expect(await vault.updateSignIn("t", tx, "garmin")).toBe(false);
     expect(await vault.getSignIn("t")).toBeNull();
   });
 

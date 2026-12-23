@@ -132,8 +132,8 @@ export class GarminVault extends DurableObject<Env> {
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
   }
-  updateSignIn(id: string, tx: SignInTransaction) {
-    return this.vault.updateSignIn(id, tx);
+  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInTransaction["stage"]) {
+    return this.vault.updateSignIn(id, tx, loaded);
   }
   getSignIn(id: string) {
     return this.vault.getSignIn(id);

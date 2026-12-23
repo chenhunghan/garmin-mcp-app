@@ -987,6 +987,12 @@ describe("sign-in limits", () => {
     await late;
     // The late answer's page is the step the sign-in is at
     expect(tab.html).toContain('name="code"');
+    // A password form sent again now isn't a wrong code
+    const before = garminCalls.length;
+    const stale = await tab.post("/authorize", { email: "mfa@example.com", password: "x" });
+    expect(stale.status).toBe(200);
+    expect(tab.html).toContain('name="code"');
+    expect(garminCalls.length).toBe(before);
     // The code gets past Garmin; without an invite this account can't join
     expect((await tab.post("/authorize", { code: "123456" })).status).toBe(403);
   });
@@ -1082,6 +1088,9 @@ describe("sign-in limits", () => {
     // Not the callback the sign-in page would call known
     const almost = await bad("https://claude.ai/api/mcp/auth_callback?to=x", "203.0.113.123");
     expect(almost.status).toBe(400);
+    for (const local of ["http://127.0.0.2:8765/callback", "https://localhost:8765/callback"]) {
+      expect((await bad(local, "203.0.113.124")).headers.get("Location"), local).toContain(local);
+    }
     const claude = await bad("https://claude.ai/api/mcp/auth_callback", "203.0.113.122");
     expect(claude.status).toBe(302);
     expect(claude.headers.get("Location")).toContain("https://claude.ai/api/mcp/auth_callback?");

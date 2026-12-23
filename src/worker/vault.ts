@@ -243,8 +243,9 @@ export class Vault {
    * Reserves one Garmin login from a sign-in page before it's made, so guesses
    * sent together can't pass the limits: 5 per sign-in, 5 per one-time link
    * (across the sign-ins it opens), 20 per 15 minutes in all. `from`: "known"
-   * gave the password, an invite or a link; "open" is anyone, counted apart so
-   * a stranger can't use up the household's logins.
+   * gave the password, an invite or a link; "open" is anyone (a returning
+   * member too, until Garmin answers), counted apart so a stranger can't use up
+   * the logins of the others.
    */
   reserveGarminLogin(
     signIn: string,
@@ -613,16 +614,20 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it still runs: a request that
-   * loaded it before it ended must not bring it back. Its end stays the same.
+   * A later step of a sign-in, saved only while it still is at the stage the
+   * request loaded: a slow request must not bring an ended sign-in back, nor
+   * undo a step made meanwhile. Its end stays the same.
    */
-  updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
+  updateSignIn(
+    id: string,
+    tx: SignInTransaction,
+    loaded: SignInTransaction["stage"],
+  ): Promise<boolean> {
     const key = `tx:${id}`;
     return this.serial(async () => {
-      const sealed = await this.sealer.seal(key, tx);
       const saved = await this.storage.get<Expiring>(key);
-      if (!saved || saved.exp <= this.now()) return false;
-      await this.storage.put(key, { exp: saved.exp, sealed });
+      if (!saved || (await this.getSignIn(id))?.stage !== loaded) return false;
+      await this.storage.put(key, { exp: saved.exp, sealed: await this.sealer.seal(key, tx) });
       return true;
     });
   }

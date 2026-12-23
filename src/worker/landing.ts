@@ -5,7 +5,7 @@
  */
 import { keyBytes } from "./crypto.js";
 import type { Env } from "./env.js";
-import { copyScript, escapeHtml, page } from "./html.js";
+import { copyScript, escapeHtml, page } from "../html.js";
 import { formatInviteCode } from "./vault.js";
 
 const CLAUDE_CONNECTORS = "https://claude.ai/customize/connectors";

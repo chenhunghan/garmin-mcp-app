@@ -22,6 +22,9 @@ const LOCAL_ONLY = [
 const src = new URL("../src/", import.meta.url).pathname;
 const files = [
   "server.ts",
+  // The pages the Worker and the stdio build share
+  "html.ts",
+  "signin-forms.ts",
   ...readdirSync(join(src, "tools")).map((f) => `tools/${f}`),
   ...["run-map.ts", "dem.ts", "osm.ts", "png.ts", "request.ts"].map((f) => `geo/${f}`),
   // The Worker gets Node only through nodejs_compat; its own code uses none

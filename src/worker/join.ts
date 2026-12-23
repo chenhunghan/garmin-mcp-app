@@ -5,7 +5,7 @@
  */
 import { clientKey } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
-import { copyScript, escapeHtml, page } from "./html.js";
+import { copyScript, escapeHtml, page } from "../html.js";
 import { DISCLAIMER, chatGptSteps, connectSteps } from "./landing.js";
 import { normalizeInviteCode } from "./vault.js";
 

@@ -8,7 +8,7 @@
  */
 import { clientKey } from "./authorize.js";
 import { personVault, vaultOf, type Env } from "./env.js";
-import { copyScript, escapeHtml, page } from "./html.js";
+import { copyScript, escapeHtml, page } from "../html.js";
 import { DISCLAIMER } from "./landing.js";
 import { LIMITS, formatInviteCode, type Invite, type Member } from "./vault.js";
 

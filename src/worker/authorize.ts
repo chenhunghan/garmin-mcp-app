@@ -13,7 +13,20 @@
 import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
-import { escapeHtml, page } from "./html.js";
+import { escapeHtml, page } from "../html.js";
+import {
+  NEW_LINK,
+  codeStep,
+  errorPage,
+  formPage,
+  hiddenFields,
+  linkUsedPage,
+  passwordStep,
+  refusedMessage,
+  signedInPage,
+  tooManyLoginsPage,
+  type FormStep,
+} from "../signin-forms.js";
 import { checkSignInLink } from "./signin-link.js";
 import {
   MemberRemovedError,
@@ -233,17 +246,8 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   if (!turn.ok) {
     // Refused, not ended: a login already made may still finish this sign-in.
     // The count outlasts the sign-in and the link, so there's no sixth try.
-    const again = tx.linkNonce
-      ? "ask in your chat for a new sign-in link"
-      : "go back to your chat app and connect again";
-    if (turn.scope === "signin")
-      return errorPage(`Too many attempts. To try again, ${again}.`, 429);
-    const minutes = Math.ceil(turn.retryAfterMs / 60_000);
-    return errorPage(
-      `Too many Garmin sign-ins on this server lately. Wait ${minutes} minutes, then ${again}.`,
-      429,
-      turn.retryAfterMs,
-    );
+    const again = tx.linkNonce ? NEW_LINK : "go back to your chat app and connect again";
+    return tooManyLoginsPage(turn, again);
   }
   let signedIn: SignedIn;
   try {
@@ -267,8 +271,8 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     const current = await vault.getSignIn(id);
     if (!current) return expiredPage();
     if (current.rev !== tx.rev) return render(id, current);
-    const what = tx.stage === "mfa" ? "verification code" : "sign-in";
-    return render(id, tx, `Garmin didn't accept the ${what}: ${errorMessage(err)}`);
+    const step = tx.stage === "mfa" ? "verification code" : "sign-in";
+    return render(id, tx, refusedMessage(step, err));
   }
 
   // One sign-in per link: the first to get here holds it until it finishes or fails
@@ -400,15 +404,10 @@ async function finish(
       headers: { "Set-Cookie": clear },
     });
   }
-  return page({
-    title: "Signed in",
-    body: `<h1>Signed in to Garmin</h1><p>Go back to your chat and ask again. You can close this page.</p>`,
-    headers: { "Set-Cookie": clear },
-  });
+  return signedInPage({ headers: { "Set-Cookie": clear } });
 }
 
 function render(id: string, tx: SignInTransaction, error?: string): Response {
-  const err = error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : "";
   const c = tx.kind === "authorize" ? tx.client : undefined;
   const who = c
     ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to use garmin-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
@@ -417,82 +416,66 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
           : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it gets access to your Garmin data.</p>`
       }`
     : "";
-  const hidden = `<input type="hidden" name="tx" value="${escapeHtml(id)}">`;
   const action = tx.kind === "authorize" ? "/authorize" : "/signin";
-  let title: string;
-  let fields: string;
+  return formPage({
+    step: formStep(tx, action, hiddenFields({ tx: id })),
+    action,
+    hidden: { tx: id },
+    before: who,
+    error,
+  });
+}
+
+function formStep(tx: SignInTransaction, action: string, hidden: string): FormStep {
   if (tx.stage === "passphrase") {
-    title = "Connect to garmin-mcp-app";
-    fields = `<label for="passphrase">garmin-mcp-app password</label>
+    return {
+      title: "Connect to garmin-mcp-app",
+      fields: `<label for="passphrase">garmin-mcp-app password</label>
 <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
 <p class="muted">The password chosen when this garmin-mcp-app was set up.</p>
 <button type="submit">Continue</button>
 </form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="member">
-<button type="submit" class="secondary">I'm a household member</button>`;
-  } else if (tx.stage === "invite") {
-    title = "Join as a household member";
-    fields = `<label for="invite">Invite code</label>
+<button type="submit" class="secondary">I'm a household member</button>`,
+    };
+  }
+  if (tx.stage === "invite") {
+    return {
+      title: "Join as a household member",
+      fields: `<label for="invite">Invite code</label>
 <input id="invite" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" autofocus>
 <p class="muted">First time? Enter the code you were sent. Already joined? Leave it empty and continue: your Garmin sign-in is enough.</p>
 <button type="submit">Continue</button>
 </form><form method="post" action="${action}">${hidden}<input type="hidden" name="as" value="owner">
-<button type="submit" class="secondary">I run this garmin-mcp-app</button>`;
-  } else if (tx.stage === "garmin") {
-    title = "Sign in to Garmin Connect";
+<button type="submit" class="secondary">I run this garmin-mcp-app</button>`,
+    };
+  }
+  if (tx.stage === "garmin") {
     const joining = tx.invite
       ? `<p class="muted">Invite ${escapeHtml(formatInviteCode(tx.invite))} accepted. Sign in with your own Garmin account.</p>`
       : "";
-    fields = `${joining}<p class="muted">Your password goes to Garmin only, once. garmin-mcp-app keeps the sign-in Garmin returns, encrypted.</p>
-<label for="email">Garmin email</label>
-<input id="email" name="email" type="email" autocomplete="username" required autofocus>
-<label for="password">Garmin password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Sign in</button>`;
-  } else if (tx.stage === "switch") {
-    title = "Another Garmin account";
-    fields = `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
+    return passwordStep(", encrypted", joining);
+  }
+  if (tx.stage === "switch") {
+    return {
+      title: "Another Garmin account",
+      fields: `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
 <p>This garmin-mcp-app is linked to another Garmin account. Switch it to the account you just signed in with? Every app connected as the owner will then see this account's data.</p>
 <button type="submit" name="switch" value="yes">Switch to this account</button>
-<button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`;
-  } else {
-    title = "Verification code";
-    fields = `<p class="muted">Garmin sent you a verification code.</p>
-<label for="code">Code</label>
-<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
-<button type="submit">Verify</button>`;
+<button type="submit" name="switch" value="no" class="secondary">Sign in with the linked account</button>`,
+    };
   }
-  return page({
-    title,
-    body: `<h1>${title}</h1>${who}${err}<form method="post" action="${action}">${hidden}${fields}</form>`,
-    status: error ? 400 : 200,
-  });
-}
-
-function errorPage(message: string, status: number, retryAfterMs?: number): Response {
-  return page({
-    title: "Can't continue",
-    body: `<h1>Can't continue</h1><p>${escapeHtml(message)}</p>`,
-    status,
-    ...(retryAfterMs && { headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }),
-  });
+  return codeStep;
 }
 
 function expiredPage(): Response {
   return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
 }
 
-function linkUsedPage(): Response {
-  return errorPage(
-    "This sign-in link has expired or was already used. Ask again in your chat for a new one.",
-    410,
-  );
-}
-
 function tooManyPage(retryAfterMs: number): Response {
   return errorPage(
     `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
     429,
-    retryAfterMs,
+    { retryAfterMs },
   );
 }
 
@@ -524,8 +507,4 @@ function cookie(request: Request, name: string): string | null {
 async function sha256Hex(s: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

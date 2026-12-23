@@ -81,7 +81,9 @@ export interface PageOptions {
   refresh?: string;
   /** Inline script, allowed by its hash */
   script?: { source: string; sha256: string };
-  headers?: HeadersInit;
+  headers?: Record<string, string>;
+  /** Where garmin-mcp-app runs, next to its name */
+  place?: string;
 }
 
 export function page(o: PageOptions): Response {
@@ -107,7 +109,7 @@ export function page(o: PageOptions): Response {
     o.refresh ? `\n<meta http-equiv="refresh" content="0;url=${escapeHtml(o.refresh)}">` : ""
   }
 <title>${escapeHtml(o.title)} · garmin-mcp-app</title><style>${STYLE}</style></head>
-<body><main><p class="brand">garmin-mcp-app · self-hosted</p>${o.body}</main>${
+<body><main><p class="brand">garmin-mcp-app · ${o.place ?? "self-hosted"}</p>${o.body}</main>${
     o.script ? `<script>${o.script.source}</script>` : ""
   }</body></html>`;
   return new Response(html, { status: o.status ?? 200, headers });

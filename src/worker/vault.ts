@@ -19,6 +19,7 @@ import {
 } from "garmin-connect";
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import type { Settings } from "../deps.js";
+import { SIGN_IN_LIMITS } from "../signin-forms.js";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
@@ -68,17 +69,11 @@ export interface SignInTransaction {
 }
 
 export const LIMITS = {
+  ...SIGN_IN_LIMITS,
   /** Wrong passphrases from one client (IP) before it's locked out */
   maxFailures: 5,
   lockoutMs: 15 * 60_000,
-  /** Sign-ins in progress, MFA states and one-time links */
-  signInMs: 10 * 60_000,
   loginKeyMs: 5 * 60_000,
-  /** Garmin logins (password or code) per sign-in, and per one-time link */
-  maxAttempts: 5,
-  /** Garmin logins from the sign-in pages: the household's together, and strangers' together */
-  maxLoginsPerWindow: 20,
-  loginWindowMs: 15 * 60_000,
   /** Expired records are cleaned up at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
   /** Invites are good for a week, and used once */

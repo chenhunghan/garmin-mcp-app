@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { GarminClient } from "garmin-connect";
 import type { ServerDeps } from "../deps.js";
 import { buildRunMap } from "../geo/run-map.js";
-import { authed } from "./data.js";
+import { authed, signInKey } from "./data.js";
 import {
   buildReplay,
   parseActivity,
@@ -28,7 +28,8 @@ const DEFAULT_POINTS = 3600;
 const CACHE_MS = 5 * 60_000;
 const cache = new Map<string, { at: number; value: Promise<unknown> }>();
 
-function cached<T>(key: string, fetch: () => Promise<T>): Promise<T> {
+function cached<T>(client: GarminClient, what: string, fetch: () => Promise<T>): Promise<T> {
+  const key = `${signInKey(client)}:${what}`;
   const now = Date.now();
   for (const [k, v] of cache) if (now - v.at > CACHE_MS) cache.delete(k);
   const hit = cache.get(key);
@@ -46,7 +47,7 @@ async function resolveActivityId(
   activityId?: string | number,
 ): Promise<string | number> {
   if (activityId !== undefined && activityId !== "") return activityId;
-  const list = (await cached("activities", () => client.getActivities(0, 20))) as Array<{
+  const list = (await cached(client, "activities", () => client.getActivities(0, 20))) as Array<{
     activityId?: number;
     activityType?: { typeKey?: string };
   }> | null;
@@ -57,16 +58,16 @@ async function resolveActivityId(
 }
 
 const details = (client: GarminClient, id: string | number) =>
-  cached(`details:${id}`, () => client.getActivityDetails(id));
+  cached(client, `details:${id}`, () => client.getActivityDetails(id));
 const weather = (client: GarminClient, id: string | number) =>
-  cached(`weather:${id}`, () => client.getActivityWeather(id));
+  cached(client, `weather:${id}`, () => client.getActivityWeather(id));
 
 function loadReplay(
   client: GarminClient,
   activityId: string | number,
   maxPoints: number,
 ): Promise<ReplayData> {
-  return cached(`replay:${activityId}:${maxPoints}`, () =>
+  return cached(client, `replay:${activityId}:${maxPoints}`, () =>
     fetchReplay(client, activityId, maxPoints),
   );
 }
@@ -83,7 +84,7 @@ async function fetchReplay(
     weather(client, activityId),
     client.getActivityHrZones(activityId),
     // Sex, height and weight shape the 3D runner
-    cached("user-settings", () => client.getUserSettings()),
+    cached(client, "user-settings", () => client.getUserSettings()),
   ]);
   // The time series is the replay; everything else is optional context
   if (chart.status === "rejected") throw chart.reason;
@@ -195,16 +196,13 @@ export function registerReplayTools(server: McpServer, resourceUri: string, deps
           return { enabled: false };
         }
         const client = deps.getClient();
-        const replay = await loadReplay(
-          client,
-          await resolveActivityId(client, activityId),
-          DEFAULT_POINTS,
-        );
-        const { lat, lon } = replay.channels;
-        const map =
-          lat && lon
-            ? await cached(`map:${replay.activity.id}`, () => buildRunMap(lat, lon, deps.geoFetch))
-            : null;
+        const id = await resolveActivityId(client, activityId);
+        // The run is loaded inside: a map belongs to the sign-in that asked,
+        // also when another one replaces it meanwhile
+        const map = await cached(client, `map:${id}`, async () => {
+          const { lat, lon } = (await loadReplay(client, id, DEFAULT_POINTS)).channels;
+          return lat && lon ? buildRunMap(lat, lon, deps.geoFetch) : null;
+        });
         return map ? { enabled: true, ...map } : { enabled: true, unavailable: "no GPS track" };
       }),
   );

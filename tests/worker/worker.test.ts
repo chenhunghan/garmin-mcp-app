@@ -160,6 +160,12 @@ async function garmin(request: Request): Promise<Response> {
       const totalSteps = STEPS[profileId(email)] ?? 1;
       return Response.json([{ calendarDate: "2026-10-01", totalSteps, stepGoal: 8000 }]);
     }
+    if (url.pathname === "/activitylist-service/activities/search/activities") {
+      const activityName = `Run of account ${profileId(email)}`;
+      return Response.json([
+        { activityId: 1, activityName, startTimeLocal: "2026-10-01 08:00:00", distance: 5000 },
+      ]);
+    }
   }
   return new Response("not found", { status: 404 });
 }
@@ -693,6 +699,21 @@ describe("self-hosted Worker", () => {
     memberToken = joined.token!;
     expect(await stepsOf(memberToken)).toBe(5000);
     expect(await stepsOf(accessToken)).toBe(9000);
+  });
+
+  it("a briefing kept in memory answers only the person it was made for", async () => {
+    for (const [token, account] of [
+      [accessToken, 1],
+      [memberToken, 3],
+    ] as const) {
+      const client = await mcpClient(token);
+      const briefing = (await client.callTool({
+        name: "get-daily-briefing",
+        arguments: { date: "2026-10-01" },
+      })) as ToolResult;
+      await client.close();
+      expect(JSON.parse(briefing.content[0]!.text).lastActivity.name).toBe(`Run of account ${account}`);
+    }
   });
 
   it("an invite works once; members reconnect with Garmin alone; strangers can't", async () => {

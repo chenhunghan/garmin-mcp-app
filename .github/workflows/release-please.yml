@@ -71,7 +71,11 @@ jobs:
       # A manual run packs the latest release, not what's on main since
       - name: Find the release
         id: release
-        run: echo "tag=${TAG:-$(gh release view --json tagName -q .tagName)}" >> "$GITHUB_OUTPUT"
+        run: |
+          tag=${TAG:-$(gh release view --json tagName -q .tagName)}
+          # Without a tag, checkout would take what's on main
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ needs.release-please.outputs.tag_name }}
           GH_REPO: ${{ github.repository }}

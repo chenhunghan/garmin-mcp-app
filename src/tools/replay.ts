@@ -196,18 +196,13 @@ export function registerReplayTools(server: McpServer, resourceUri: string, deps
           return { enabled: false };
         }
         const client = deps.getClient();
-        const replay = await loadReplay(
-          client,
-          await resolveActivityId(client, activityId),
-          DEFAULT_POINTS,
-        );
-        const { lat, lon } = replay.channels;
-        const map =
-          lat && lon
-            ? await cached(client, `map:${replay.activity.id}`, () =>
-                buildRunMap(lat, lon, deps.geoFetch),
-              )
-            : null;
+        const id = await resolveActivityId(client, activityId);
+        // The run is loaded inside: a map belongs to the sign-in that asked,
+        // also when another one replaces it meanwhile
+        const map = await cached(client, `map:${id}`, async () => {
+          const { lat, lon } = (await loadReplay(client, id, DEFAULT_POINTS)).channels;
+          return lat && lon ? buildRunMap(lat, lon, deps.geoFetch) : null;
+        });
         return map ? { enabled: true, ...map } : { enabled: true, unavailable: "no GPS track" };
       }),
   );

@@ -12,9 +12,13 @@ import { fakeTokenStorage } from "../packages/garmin-connect/tests/helpers/msw.t
 import type { ServerDeps } from "../src/deps.ts";
 import { createServer } from "../src/server.ts";
 
+const SAMPLES = 12;
+/** While set, Garmin's time series of an activity waits for it */
+let chartHeld: Promise<void> | undefined;
+
 /** Garmin's answers name the account whose access token asked. */
 const garmin = setupServer(
-  http.all("https://connectapi.garmin.com/*", ({ request }) => {
+  http.all("https://connectapi.garmin.com/*", async ({ request }) => {
     const id = request.headers.get("Authorization") === "Bearer access-1" ? 1 : 2;
     const { pathname } = new URL(request.url);
     if (pathname.endsWith("/activities/search/activities")) {
@@ -37,13 +41,18 @@ const garmin = setupServer(
         return HttpResponse.json({ activityId, activityName: `Run ${activityId} of account ${id}` });
       }
       if (part === "/details") {
+        await chartHeld;
         return HttpResponse.json({
           metricDescriptors: [
             { metricsIndex: 0, key: "sumElapsedDuration", unit: { key: "second", factor: 1000 } },
             { metricsIndex: 1, key: "sumDistance", unit: { key: "meter", factor: 100 } },
             { metricsIndex: 2, key: "directHeartRate", unit: { key: "bpm", factor: 1 } },
+            { metricsIndex: 3, key: "directLatitude", unit: { key: "dd", factor: 1 } },
+            { metricsIndex: 4, key: "directLongitude", unit: { key: "dd", factor: 1 } },
           ],
-          activityDetailMetrics: [0, 1, 2].map((i) => ({ metrics: [i * 10, i * 30, 100 + id] })),
+          activityDetailMetrics: Array.from({ length: SAMPLES }, (_, i) => ({
+            metrics: [i * 10, i * 30, 100 + id, 20 + id, 121 + i / 1000],
+          })),
         });
       }
       if (part === "/weather") return HttpResponse.json({ temp: 50, relativeHumidity: 60 + id });
@@ -58,25 +67,30 @@ const garmin = setupServer(
 beforeAll(() => garmin.listen({ onUnhandledRequest: "error" }));
 afterAll(() => garmin.close());
 
-/** An MCP client whose server is signed in to Garmin account `id`. */
-async function account(id: number): Promise<Client> {
+/** An MCP client whose server is signed in to Garmin account `id()`. */
+async function connect(id: () => number) {
   const saved = (await fakeTokenStorage().load())!;
-  const client = new GarminClient({
+  const garminClient = new GarminClient({
     storage: {
       ...fakeTokenStorage(),
       load: async () => ({
-        oauth1: { ...saved.oauth1, oauth_token: `token-${id}` },
-        oauth2: { ...saved.oauth2, access_token: `access-${id}` },
+        oauth1: { ...saved.oauth1, oauth_token: `token-${id()}` },
+        oauth2: { ...saved.oauth2, access_token: `access-${id()}` },
       }),
     },
   });
-  const deps = { getClient: () => client } as Partial<ServerDeps> as ServerDeps;
+  const deps = {
+    getClient: () => garminClient,
+    settings: { read: async () => ({ realMap: true }) },
+    geoFetch: async () => new Uint8Array(),
+  } as Partial<ServerDeps> as ServerDeps;
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await createServer("test", deps).connect(serverTransport);
   const mcp = new Client({ name: "test", version: "0" });
   await mcp.connect(clientTransport);
-  return mcp;
+  return { mcp, garminClient };
 }
+const account = async (id: number) => (await connect(() => id)).mcp;
 
 describe("two accounts in one process", () => {
   it("the same run replayed by each has their own data in every part", async () => {
@@ -88,7 +102,7 @@ describe("two accounts in one process", () => {
       })) as { content: { text: string }[] };
       expect(JSON.parse(result.content[0]!.text)).toMatchObject({
         activity: { name: `Run 7 of account ${id}` },
-        channels: { hr: [100 + id, 100 + id, 100 + id] },
+        channels: { hr: Array(SAMPLES).fill(100 + id) },
         weather: { humidity: 60 + id },
         athlete: { heightCm: 170 + id, weightKg: 60 + id },
       });
@@ -106,5 +120,26 @@ describe("two accounts in one process", () => {
       };
       expect(result.content[0]!.text).toContain(`Run ${id} of account ${id}`);
     }
+  });
+
+  it("another account signs in while the map of a run loads: each gets its own", async () => {
+    let id = 1;
+    const { mcp, garminClient } = await connect(() => id);
+    const map = async () => {
+      const args = { name: "garmin-get-run-map", arguments: { activityId: 8 } };
+      const result = (await mcp.callTool(args)) as { content: { text: string }[] };
+      return JSON.parse(result.content[0]!.text).origin.lat as number;
+    };
+    let release!: () => void;
+    chartHeld = new Promise((done) => (release = done));
+    const first = map();
+    await new Promise((asked) => garmin.events.once("request:start", asked));
+    id = 2;
+    await garminClient.logout();
+    await garminClient.resume();
+    release();
+    chartHeld = undefined;
+    expect(await first).toBe(21);
+    expect(await map()).toBe(22);
   });
 });

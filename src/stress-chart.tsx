@@ -3,7 +3,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, ReferenceLine } from "rec
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { clockTime, formatDate } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, type ToolArgs } from "@/lib/tool-args.ts";
 
 interface StressPoint {
@@ -26,12 +26,19 @@ function getStressCategory(level: number): string {
   return "High";
 }
 
-function transformStressData(raw: unknown): StressPoint[] {
+export function transformStressData(raw: unknown): StressPoint[] {
   if (!raw || typeof raw !== "object") return [];
 
   const obj = raw as Record<string, unknown>;
   const values = obj.stressValuesArray;
   if (!Array.isArray(values)) return [];
+
+  // The clock of the place where the day was. When the clocks changed that day Garmin gives
+  // two offsets and not the moment, so the viewer's own clock is the better guess
+  const offset =
+    typeof obj.utcOffsetMinutes === "number" && obj.utcOffsetMinutesEnd === undefined
+      ? obj.utcOffsetMinutes
+      : undefined;
 
   const points: StressPoint[] = [];
   for (const entry of values) {
@@ -41,12 +48,8 @@ function transformStressData(raw: unknown): StressPoint[] {
     if (typeof level !== "number" || level < 0) continue;
     if (typeof timestampMs !== "number") continue;
 
-    const date = new Date(timestampMs);
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-
     points.push({
-      time: `${hours}:${minutes}`,
+      time: clockTime(timestampMs, offset),
       timestamp: timestampMs,
       stress: level,
     });
@@ -90,6 +93,21 @@ function CustomTooltip({
   );
 }
 
+interface StressLevels {
+  avg: number | null;
+  max: number | null;
+}
+
+/** The day's average and highest level; null without either */
+export function stressLevels(raw: unknown): StressLevels | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  // Garmin uses negative values for "not enough data"
+  const level = (v: unknown) => (typeof v === "number" && v >= 0 ? v : null);
+  const [avg, max] = [level(obj.avgStressLevel), level(obj.maxStressLevel)];
+  return avg === null && max === null ? null : { avg, max };
+}
+
 export function StressChart({
   callTool,
   args,
@@ -104,7 +122,7 @@ export function StressChart({
   const [data, setData] = useState<StressPoint[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<{ avg: number; max: number } | null>(null);
+  const [summary, setSummary] = useState<StressLevels | null>(null);
 
   const fetchStress = useCallback(async () => {
     setLoading(true);
@@ -116,15 +134,7 @@ export function StressChart({
       const transformed = transformStressData(result);
       setData(transformed);
 
-      // Extract summary stats from raw response
-      if (result && typeof result === "object") {
-        const obj = result as Record<string, unknown>;
-        const avg = Number(obj.avgStressLevel ?? 0);
-        const max = Number(obj.maxStressLevel ?? 0);
-        if (avg > 0 || max > 0) {
-          setSummary({ avg, max });
-        }
-      }
+      setSummary(stressLevels(result));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load stress data");
     } finally {
@@ -145,8 +155,8 @@ export function StressChart({
         </CardTitle>
         {summary && (
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-            <span>Avg: {summary.avg}</span>
-            <span>Max: {summary.max}</span>
+            {summary.avg !== null && <span>Avg: {summary.avg}</span>}
+            {summary.max !== null && <span>Max: {summary.max}</span>}
           </div>
         )}
       </CardHeader>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { type App, useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { StepsChart } from "./steps-chart.tsx";
 import { ActivitiesChart } from "./activities-chart.tsx";
@@ -167,6 +167,8 @@ export function GarminApp() {
   const [visibleCharts, setVisibleCharts] = useState<Set<string> | null>(null);
   // Arguments of the tool call that opened the app (date, activityId, ...)
   const [toolArgs, setToolArgs] = useState<ToolArgs | undefined>(undefined);
+  // How many calls there have been: each one starts its view over
+  const [toolCalls, setToolCalls] = useState(0);
   // Parsed result of that call, for views that render it directly (dashboard)
   const [toolData, setToolData] = useState<unknown>(undefined);
   const appRef = useRef<App | null>(null);
@@ -291,6 +293,7 @@ export function GarminApp() {
         const view = sc?.view;
         if (typeof view === "string" && VALID_VIEWS.has(view)) {
           setToolArgs((sc?.args as ToolArgs | undefined) ?? undefined);
+          setToolCalls((n) => n + 1);
           const first = (params.content as Array<{ type: string; text?: string }> | undefined)?.[0];
           let parsed: unknown;
           try {
@@ -418,42 +421,46 @@ export function GarminApp() {
                 {loading ? "Logging out..." : "Log out"}
               </Button>
             </div>
-            {visibleCharts?.has("run-planner") && (
-              <RunPlanner
-                key={JSON.stringify(toolArgs ?? null)}
-                callTool={callTool}
-                args={toolArgs}
-              />
-            )}
-            {visibleCharts?.has("steps") && <StepsChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("activities") && (
-              <ActivitiesChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("heart-rate") && (
-              <HeartRateChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("sleep") && <SleepChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("training") && (
-              <TrainingChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("race-predictions") && (
-              <RacePredictionsChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("hr-zones") && <HrZonesChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("stress") && <StressChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("splits") && <SplitsChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("workouts") && <WorkoutsView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("briefing") && <BriefingView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("week") && <TrainingWeekView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("replay") && <RunReplayView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("dashboard") && (
-              <DashboardView
-                key={JSON.stringify(toolArgs ?? null)}
-                callTool={callTool}
-                args={toolArgs}
-                data={toolData}
-              />
-            )}
+            {/* Nothing of the tool call before stays, also when both asked for the same */}
+            <Fragment key={toolCalls}>
+              {visibleCharts?.has("run-planner") && (
+                <RunPlanner callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("steps") && <StepsChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("activities") && (
+                <ActivitiesChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("heart-rate") && (
+                <HeartRateChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("sleep") && <SleepChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("training") && (
+                <TrainingChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("race-predictions") && (
+                <RacePredictionsChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("hr-zones") && (
+                <HrZonesChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("stress") && <StressChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("splits") && <SplitsChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("workouts") && (
+                <WorkoutsView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("briefing") && (
+                <BriefingView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("week") && (
+                <TrainingWeekView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("replay") && (
+                <RunReplayView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("dashboard") && (
+                <DashboardView callTool={callTool} args={toolArgs} data={toolData} />
+              )}
+            </Fragment>
           </div>
         </AppActionsContext.Provider>
       );

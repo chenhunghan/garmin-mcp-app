@@ -206,6 +206,27 @@ describe("metrics", () => {
     expect(sleepMetrics({}).score.missing).toMatch(/No sleep/);
   });
 
+  it("has no value for a sleep stage Garmin gave none for, and keeps a real 0", () => {
+    const night = {
+      dailySleepDTO: {
+        sleepTimeSeconds: 6 * 3600,
+        deepSleepSeconds: null,
+        lightSleepSeconds: 6 * 3600,
+        awakeSleepSeconds: 0,
+        sleepScores: { overall: { value: 64 } },
+      },
+    };
+    const { score, duration } = sleepMetrics(night);
+    const stages = {
+      deep: null,
+      light: { hours: 6, percent: 100 },
+      rem: null,
+      awake: { hours: 0, percent: 0 },
+    };
+    expect(score.details).toMatchObject({ stages });
+    expect(duration.details).toEqual({ stages });
+  });
+
   it("compares HRV with the 7-night average and the balanced range", () => {
     const m = hrvMetric(hrv, DATE);
     expect(m).toMatchObject({
@@ -270,6 +291,25 @@ describe("metrics", () => {
       durationMin: 70,
       trainingLoad: 100,
     });
+  });
+});
+
+describe("the week's training load", () => {
+  const run = { startTimeLocal: `${DATE} 08:00:00`, distance: 5000, duration: 1500 };
+  const week = (activities: unknown[]) => activitySummary(activities, DATE).last7Days;
+
+  it("is missing, not 0, when no activity has one", () => {
+    expect(week([run, { ...run, activityTrainingLoad: null }])).toEqual({
+      activities: 2,
+      distanceKm: 10,
+      durationMin: 50,
+      trainingLoad: null,
+    });
+  });
+
+  it("is 0 when that's what the activities have, or without activities", () => {
+    expect(week([{ ...run, activityTrainingLoad: 0 }])?.trainingLoad).toBe(0);
+    expect(week([])?.trainingLoad).toBe(0);
   });
 });
 

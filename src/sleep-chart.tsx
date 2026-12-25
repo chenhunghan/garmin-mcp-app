@@ -5,18 +5,20 @@ import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { formatDate } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d";
 
+/** null is what Garmin has no value for: not the same as 0 */
 interface SleepDay {
   label: string;
   date: string;
-  deep: number;
-  light: number;
-  rem: number;
-  awake: number;
-  totalSeconds: number;
+  deep: number | null;
+  light: number | null;
+  rem: number | null;
+  awake: number | null;
+  total: number | null;
   sleepScore: number | null;
 }
 
@@ -32,18 +34,13 @@ const chartConfig = {
   awake: { label: "Awake", color: "var(--chart-5)" },
 } satisfies ChartConfig;
 
-function secondsToHours(s: number): number {
-  return s / 3600;
-}
-
-function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   if (!seconds || seconds <= 0) return "0h 0m";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.round((seconds % 3600) / 60);
-  return `${h}h ${m}m`;
+  const mins = Math.round(seconds / 60);
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
-function parseSleepData(raw: unknown): SleepDay | null {
+export function parseSleepData(raw: unknown): SleepDay | null {
   if (!raw || typeof raw !== "object") return null;
 
   const dto = (raw as Record<string, unknown>).dailySleepDTO as Record<string, unknown> | undefined;
@@ -54,11 +51,12 @@ function parseSleepData(raw: unknown): SleepDay | null {
   const label =
     parts.length === 3 ? `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}` : dateStr;
 
-  const deepSeconds = Number(dto.deepSleepSeconds ?? 0);
-  const lightSeconds = Number(dto.lightSleepSeconds ?? 0);
-  const remSeconds = Number(dto.remSleepSeconds ?? 0);
-  const awakeSeconds = Number(dto.awakeSleepSeconds ?? 0);
-  const totalSeconds = Number(dto.sleepTimeSeconds ?? 0);
+  const hours = (seconds: unknown) => (seconds == null ? null : Number(seconds) / 3600);
+  const deep = hours(dto.deepSleepSeconds);
+  const light = hours(dto.lightSleepSeconds);
+  const rem = hours(dto.remSleepSeconds);
+  const awake = hours(dto.awakeSleepSeconds);
+  const total = hours(dto.sleepTimeSeconds);
 
   // Extract sleep score
   let sleepScore: number | null = null;
@@ -71,21 +69,12 @@ function parseSleepData(raw: unknown): SleepDay | null {
   }
 
   // Skip days with no sleep data
-  if (totalSeconds === 0 && deepSeconds === 0 && lightSeconds === 0 && remSeconds === 0) {
-    return null;
-  }
+  if (!total && !deep && !light && !rem) return null;
 
-  return {
-    label,
-    date: dateStr,
-    deep: secondsToHours(deepSeconds),
-    light: secondsToHours(lightSeconds),
-    rem: secondsToHours(remSeconds),
-    awake: secondsToHours(awakeSeconds),
-    totalSeconds,
-    sleepScore,
-  };
+  return { label, date: dateStr, deep, light, rem, awake, total, sleepScore };
 }
+
+const timeOf = (hours: number | null) => (hours === null ? "–" : formatDuration(hours * 3600));
 
 function TooltipRow({
   label,
@@ -112,7 +101,7 @@ function TooltipRow({
   );
 }
 
-function CustomTooltip({
+export function CustomTooltip({
   active,
   payload,
 }: {
@@ -134,22 +123,18 @@ function CustomTooltip({
       <div className="mt-1 grid gap-px">
         <TooltipRow
           label="Deep"
-          value={formatDuration(p.deep * 3600)}
+          value={timeOf(p.deep)}
           colorVar="var(--color-deep, var(--chart-4))"
         />
         <TooltipRow
           label="Light"
-          value={formatDuration(p.light * 3600)}
+          value={timeOf(p.light)}
           colorVar="var(--color-light, var(--chart-2))"
         />
-        <TooltipRow
-          label="REM"
-          value={formatDuration(p.rem * 3600)}
-          colorVar="var(--color-rem, var(--chart-3))"
-        />
+        <TooltipRow label="REM" value={timeOf(p.rem)} colorVar="var(--color-rem, var(--chart-3))" />
         <TooltipRow
           label="Awake"
-          value={formatDuration(p.awake * 3600)}
+          value={timeOf(p.awake)}
           colorVar="var(--color-awake, var(--chart-5))"
         />
       </div>
@@ -157,9 +142,7 @@ function CustomTooltip({
       <div className="mt-1 border-t border-border/50 pt-1">
         <div className="flex justify-between gap-3">
           <span className="text-muted-foreground">Total</span>
-          <span className="font-mono font-medium tabular-nums">
-            {formatDuration(p.totalSeconds)}
-          </span>
+          <span className="font-mono font-medium tabular-nums">{timeOf(p.total)}</span>
         </div>
       </div>
     </div>
@@ -181,9 +164,11 @@ export function SleepChart({
   const [data, setData] = useState<SleepDay[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchSleep = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
@@ -197,6 +182,8 @@ export function SleepChart({
 
         const results = await Promise.all(dates.map((date) => callTool("get-sleep", { date })));
 
+        if (!isNewest()) return;
+
         const parsed: SleepDay[] = [];
         for (const result of results) {
           const day = parseSleepData(result);
@@ -207,12 +194,12 @@ export function SleepChart({
         parsed.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
         setData(parsed);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load sleep data");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load sleep data");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

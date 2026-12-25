@@ -4,6 +4,7 @@ import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { newestOnly } from "@/lib/newest.ts";
 import type { ToolArgs } from "@/lib/tool-args.ts";
 
 type LimitKey = "10" | "20" | "50";
@@ -77,12 +78,10 @@ function formatDuration(seconds: number): string {
   return `${m} min`;
 }
 
-function formatPace(averageSpeed: number): string {
+export function formatPace(averageSpeed: number): string {
   if (!averageSpeed || averageSpeed <= 0) return "-";
-  const paceMin = 1000 / averageSpeed / 60;
-  const mins = Math.floor(paceMin);
-  const secs = Math.round((paceMin - mins) * 60);
-  return `${mins}:${secs.toString().padStart(2, "0")} /km`;
+  const secs = Math.round(1000 / averageSpeed);
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} /km`;
 }
 
 function teDesc(value: number): string {
@@ -104,7 +103,7 @@ function TooltipRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CustomTooltip({
+export function CustomTooltip({
   active,
   payload,
 }: {
@@ -133,7 +132,7 @@ function CustomTooltip({
         {a.averageHR > 0 && (
           <TooltipRow
             label="HR"
-            value={`${Math.round(a.averageHR)} / ${Math.round(a.maxHR ?? 0)} bpm`}
+            value={`${Math.round(a.averageHR)} / ${a.maxHR == null ? "–" : Math.round(a.maxHR)} bpm`}
           />
         )}
         {a.averageRunningCadenceInStepsPerMinute > 0 && (
@@ -188,7 +187,12 @@ function CustomTooltip({
           {(a.moderateIntensityMinutes > 0 || a.vigorousIntensityMinutes > 0) && (
             <TooltipRow
               label="Intensity"
-              value={`${a.moderateIntensityMinutes ?? 0}m mod · ${a.vigorousIntensityMinutes ?? 0}m vig`}
+              value={[
+                a.moderateIntensityMinutes != null && `${a.moderateIntensityMinutes}m mod`,
+                a.vigorousIntensityMinutes != null && `${a.vigorousIntensityMinutes}m vig`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             />
           )}
         </div>
@@ -216,25 +220,28 @@ export function ActivitiesChart({
   const [raw, setRaw] = useState<RawActivity[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchActivities = useCallback(
     async (lim: LimitKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
         const result = await callTool("get-activities", { start: 0, limit: Number(lim) });
+        if (!isNewest()) return;
         if (Array.isArray(result)) {
           setRaw(result as unknown as RawActivity[]);
         } else {
           setRaw([]);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load activities");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load activities");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

@@ -107,14 +107,14 @@ function ReadinessHero({ m }: { m: Metric }) {
   );
 }
 
-function MetricTiles({ b }: { b: Briefing }) {
+export function MetricTiles({ b }: { b: Briefing }) {
   const m = b.metrics;
   const soFar = b.isToday ? " so far" : "";
 
   // Sleep: score as the value, duration vs Garmin's optimal as the delta
   const dur = m.sleepDuration;
   const stages = (m.sleepScore.details ?? dur.details)?.stages as
-    | Record<string, { hours: number }>
+    | Record<string, { hours: number } | null>
     | undefined;
   const sleepDelta: StatDelta | undefined =
     dur.value !== null && dur.baseline?.low !== undefined && dur.delta !== null
@@ -127,8 +127,8 @@ function MetricTiles({ b }: { b: Briefing }) {
     dur.value !== null
       ? [
           `${formatHours(dur.value)} asleep`,
-          stages && `deep ${formatHours(stages.deep!.hours)}`,
-          stages && `REM ${formatHours(stages.rem!.hours)}`,
+          stages?.deep && `deep ${formatHours(stages.deep.hours)}`,
+          stages?.rem && `REM ${formatHours(stages.rem.hours)}`,
         ]
           .filter(Boolean)
           .join(" · ")

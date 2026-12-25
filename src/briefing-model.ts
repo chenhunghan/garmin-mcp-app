@@ -90,7 +90,8 @@ export interface Briefing {
     activities: number;
     distanceKm: number;
     durationMin: number;
-    trainingLoad: number;
+    /** null when none of them has a load */
+    trainingLoad: number | null;
   } | null;
   /** Data sources that failed to load (network/API errors), by name */
   failed: string[];
@@ -317,9 +318,10 @@ export function sleepMetrics(raw: unknown): { score: Metric; duration: Metric } 
   const overall = isRec(scores.overall) ? scores.overall : {};
   const total = isRec(scores.totalDuration) ? scores.totalDuration : {};
 
+  // A stage without a value isn't one of 0 minutes
   const stage = (k: string) => {
-    const s = num(dto[k]) ?? 0;
-    return { hours: round(s / 3600, 2), percent: round((s / seconds) * 100) };
+    const s = num(dto[k]);
+    return s === null ? null : { hours: round(s / 3600, 2), percent: round((s / seconds) * 100) };
   };
   const stages = {
     deep: stage("deepSleepSeconds"),
@@ -530,11 +532,12 @@ export function activitySummary(
   const weekStart = shiftDate(date, 6);
   const week = acts.filter((a) => String(a.startTimeLocal).slice(0, 10) >= weekStart);
   const sum = (k: string) => week.reduce((s, a) => s + (num(a[k]) ?? 0), 0);
+  const noLoad = week.length > 0 && week.every((a) => num(a.activityTrainingLoad) === null);
   const last7Days = {
     activities: week.length,
     distanceKm: round(sum("distance") / 1000, 1),
     durationMin: Math.round(sum("duration") / 60),
-    trainingLoad: Math.round(sum("activityTrainingLoad")),
+    trainingLoad: noLoad ? null : Math.round(sum("activityTrainingLoad")),
   };
 
   const a = acts[0];

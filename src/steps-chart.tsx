@@ -4,7 +4,8 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { pagesUpTo } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -12,7 +13,8 @@ type RangeKey = "7d" | "14d" | "30d";
 interface StepDay {
   label: string;
   date: string;
-  steps: number;
+  /** null when Garmin has none for the day: not the same as 0 */
+  steps: number | null;
 }
 
 const RANGES: Record<RangeKey, { days: number; label: string }> = {
@@ -28,7 +30,7 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-function transformStepsData(raw: unknown): StepDay[] {
+export function transformStepsData(raw: unknown): StepDay[] {
   if (!Array.isArray(raw)) return [];
 
   const sorted = [...raw].sort((a, b) => {
@@ -39,11 +41,11 @@ function transformStepsData(raw: unknown): StepDay[] {
 
   return sorted.map((entry) => {
     const dateStr: string = entry?.calendarDate ?? entry?.date ?? "";
-    const steps = Number(entry?.totalSteps ?? entry?.steps ?? 0);
+    const steps = entry?.totalSteps ?? entry?.steps;
     const parts = dateStr.split("-");
     const label =
       parts.length === 3 ? `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}` : dateStr;
-    return { label, date: dateStr, steps };
+    return { label, date: dateStr, steps: steps == null ? null : Number(steps) };
   });
 }
 
@@ -62,49 +64,39 @@ export function StepsChart({
   const [data, setData] = useState<StepDay[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchSteps = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
-        const totalDays = RANGES[r].days;
-        const end = anchorDate(args);
-        const start = new Date(end);
-        start.setDate(end.getDate() - totalDays + 1);
-
-        const MAX_RANGE = 28;
-        const chunks: { start: Date; end: Date }[] = [];
-        const cur = new Date(start);
-        while (cur <= end) {
-          const chunkEnd = new Date(cur);
-          chunkEnd.setDate(cur.getDate() + MAX_RANGE - 1);
-          if (chunkEnd > end) chunkEnd.setTime(end.getTime());
-          chunks.push({ start: new Date(cur), end: new Date(chunkEnd) });
-          cur.setDate(chunkEnd.getDate() + 1);
-        }
-
+        // Garmin answers at most 28 days at a time
+        const pages = pagesUpTo(anchorDate(args), RANGES[r].days, 28);
         const results = await Promise.all(
-          chunks.map((c) =>
-            callTool("get-steps", { date: formatDate(c.start), endDate: formatDate(c.end) }),
-          ),
+          pages.map(([date, endDate]) => callTool("get-steps", { date, endDate })),
         );
+
+        if (!isNewest()) return;
 
         const merged = results.flatMap((r) => (Array.isArray(r) ? r : []));
         const transformed = transformStepsData(merged);
         setData(transformed);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load steps");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load steps");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {
     fetchSteps(range);
   }, [range, fetchSteps]);
+
+  const hasSteps = data.some((d) => d.steps !== null);
 
   return (
     <Card>
@@ -134,13 +126,13 @@ export function StepsChart({
           </div>
         )}
 
-        {!loading && !error && data.length === 0 && (
+        {!loading && !error && !hasSteps && (
           <div className="flex items-center justify-center h-48 text-sm text-muted-foreground">
             No step data available
           </div>
         )}
 
-        {!loading && !error && data.length > 0 && (
+        {!loading && !error && hasSteps && (
           <ChartContainer config={chartConfig} className="aspect-auto h-[220px] w-full">
             <AreaChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
               <defs>
@@ -183,6 +175,7 @@ export function StepsChart({
                 fill="url(#fillSteps)"
                 stroke="var(--color-steps)"
                 strokeWidth={2}
+                connectNulls
               />
             </AreaChart>
           </ChartContainer>

@@ -67,6 +67,8 @@ export function WorkoutsView({
     args?.workoutId !== undefined ? Number(args.workoutId) : null,
   );
   const [steps, setSteps] = useState<Record<number, WorkoutStep[]>>({});
+  // Workouts whose steps couldn't be loaded; opening one again asks again
+  const [failed, setFailed] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,6 +88,7 @@ export function WorkoutsView({
   const fetchSteps = useCallback(
     async (workoutId: number) => {
       if (steps[workoutId]) return;
+      setFailed((prev) => ({ ...prev, [workoutId]: false }));
       try {
         const result = await callTool("get-workout", { workoutId });
         const segments = (result?.workoutSegments as { workoutSteps?: WorkoutStep[] }[]) ?? [];
@@ -94,7 +97,7 @@ export function WorkoutsView({
           [workoutId]: segments.flatMap((s) => s.workoutSteps ?? []),
         }));
       } catch {
-        setSteps((prev) => ({ ...prev, [workoutId]: [] }));
+        setFailed((prev) => ({ ...prev, [workoutId]: true }));
       }
     },
     [callTool, steps],
@@ -172,7 +175,9 @@ export function WorkoutsView({
                         <div className="text-sm text-muted-foreground">No steps.</div>
                       )
                     ) : (
-                      <div className="text-sm text-muted-foreground">Loading steps…</div>
+                      <div className="text-sm text-muted-foreground">
+                        {failed[w.workoutId] ? "Couldn't load the steps." : "Loading steps…"}
+                      </div>
                     )}
                   </div>
                 )}

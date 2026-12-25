@@ -4,7 +4,8 @@ import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { daysUpTo } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -109,42 +110,40 @@ export function TrainingChart({
   const [hrvRaw, setHrvRaw] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchData = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
-        const totalDays = RANGES[r].days;
-        const end = anchorDate(args);
-        const start = new Date(end);
-        start.setDate(end.getDate() - totalDays + 1);
+        const dates = daysUpTo(anchorDate(args), RANGES[r].days);
 
-        const startStr = formatDate(start);
-        const endStr = formatDate(end);
-
-        // Build date list for individual training readiness calls
-        const dates: string[] = [];
-        const cur = new Date(start);
-        while (cur <= end) {
-          dates.push(formatDate(cur));
-          cur.setDate(cur.getDate() + 1);
-        }
+        // What can't be loaded is a gap, but not when there's nothing else to show
+        let failure: unknown;
+        const gap = (err: unknown) => {
+          failure ??= err;
+          return null;
+        };
 
         // Fetch training readiness for each day individually
         const readinessPromises = dates.map((date) =>
-          callTool("get-training-readiness", { date }).catch(() => null),
+          callTool("get-training-readiness", { date }).catch(gap),
         );
 
         // Fetch HRV for the entire range in one call
-        const hrvPromise = callTool("get-hrv", { startDate: startStr, endDate: endStr }).catch(
-          () => null,
-        );
+        const hrvPromise = callTool("get-hrv", {
+          startDate: dates[0],
+          endDate: dates.at(-1),
+        }).catch(gap);
 
         const [readinessResults, hrvResult] = await Promise.all([
           Promise.all(readinessPromises),
           hrvPromise,
         ]);
+
+        if (!isNewest()) return;
 
         // Collect readiness entries (each call returns an array or single object)
         const readinessEntries: Record<string, unknown>[] = [];
@@ -174,13 +173,15 @@ export function TrainingChart({
           }
         }
         setHrvRaw(hrvEntries);
+        if (failure && !readinessEntries.length && !hrvEntries.length) throw failure;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load training data");
+        if (isNewest())
+          setError(err instanceof Error ? err.message : "Failed to load training data");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

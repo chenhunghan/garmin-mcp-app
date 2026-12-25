@@ -3,6 +3,7 @@ import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid } from "r
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { bodyBatteryHigh } from "@/lib/body-battery.ts";
 import { formatDate } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
@@ -52,7 +53,9 @@ interface BodyBatteryEntry {
 }
 
 interface TrainingContext {
-  recentRuns: RawRunActivity[];
+  /** What couldn't be loaded: its part is missing below, which isn't the same as having none */
+  failed?: string[];
+  recentRuns: RawRunActivity[] | null;
   daysSinceLastRun: number | null;
   weeklyVolume: WeeklyVolume | null;
   sleep: unknown;
@@ -89,12 +92,10 @@ function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
 }
 
-function formatPace(averageSpeed: number): string {
+export function formatPace(averageSpeed: number): string {
   if (!averageSpeed || averageSpeed <= 0) return "-";
-  const paceMin = 1000 / averageSpeed / 60;
-  const mins = Math.floor(paceMin);
-  const secs = Math.round((paceMin - mins) * 60);
-  return `${mins}:${secs.toString().padStart(2, "0")} /km`;
+  const secs = Math.round(1000 / averageSpeed);
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} /km`;
 }
 
 function formatDuration(seconds: number): string {
@@ -134,15 +135,27 @@ function getReadinessLabel(score: number | null): string {
   return "Poor";
 }
 
+const NOT_LOADED = "Couldn't be loaded";
+
 // --- Metric Card subcomponent ---
 
-function MetricCard({ title, children }: { title: string; children: React.ReactNode }) {
+function MetricCard({
+  title,
+  failed,
+  children,
+}: {
+  title: string;
+  failed?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <Card>
       <CardHeader className="pb-2 pt-4 px-4">
         <CardTitle className="text-xs text-muted-foreground font-medium">{title}</CardTitle>
       </CardHeader>
-      <CardContent className="px-4 pb-4 pt-0">{children}</CardContent>
+      <CardContent className="px-4 pb-4 pt-0">
+        {failed ? <span className="text-sm text-muted-foreground">{NOT_LOADED}</span> : children}
+      </CardContent>
     </Card>
   );
 }
@@ -234,8 +247,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
     return entries
       .map((e) => {
         const dateStr = e.calendarDate ?? e.date ?? "";
-        // Body battery "charged" is typically the max value for the day
-        const value = e.charged;
+        const value = bodyBatteryHigh(e);
         if (!dateStr || value == null || value <= 0) return null;
         return {
           label: dateLabel(dateStr),
@@ -256,6 +268,8 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
     if (!data?.recentRuns || !Array.isArray(data.recentRuns)) return [];
     return data.recentRuns.slice(0, 10);
   }, [data]);
+
+  const failed = (part: string) => data?.failed?.includes(part) ?? false;
 
   // --- Loading state ---
   if (loading) {
@@ -295,7 +309,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
       {/* Top row — 4 metric cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Training Readiness */}
-        <MetricCard title="Training Readiness">
+        <MetricCard title="Training Readiness" failed={failed("training readiness")}>
           <div className="flex items-baseline gap-2">
             <span
               className="text-2xl font-bold font-mono tabular-nums"
@@ -312,7 +326,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
         </MetricCard>
 
         {/* Days Since Last Run */}
-        <MetricCard title="Days Since Last Run">
+        <MetricCard title="Days Since Last Run" failed={failed("activities")}>
           <div className="flex items-baseline gap-1">
             <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {data?.daysSinceLastRun != null ? data.daysSinceLastRun : "N/A"}
@@ -326,7 +340,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
         </MetricCard>
 
         {/* Weekly Volume */}
-        <MetricCard title="Weekly Volume">
+        <MetricCard title="Weekly Volume" failed={failed("activities")}>
           <div className="flex flex-col">
             <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {data?.weeklyVolume?.distanceKm != null
@@ -342,7 +356,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
         </MetricCard>
 
         {/* Training Status */}
-        <MetricCard title="Training Status">
+        <MetricCard title="Training Status" failed={failed("training status")}>
           <span className="text-2xl font-bold text-foreground">{trainingStatus}</span>
         </MetricCard>
       </div>
@@ -355,7 +369,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
         <CardContent>
           {recentRuns.length === 0 ? (
             <div className="flex items-center justify-center h-24 text-sm text-muted-foreground">
-              No recent runs
+              {failed("activities") ? NOT_LOADED : "No recent runs"}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -417,7 +431,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
           <CardContent>
             {hrvData.length === 0 ? (
               <div className="flex items-center justify-center h-[160px] text-sm text-muted-foreground">
-                No HRV data available
+                {failed("HRV") ? NOT_LOADED : "No HRV data available"}
               </div>
             ) : (
               <ChartContainer config={hrvChartConfig} className="aspect-auto h-[160px] w-full">
@@ -458,7 +472,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
           <CardContent>
             {bodyBatteryData.length === 0 ? (
               <div className="flex items-center justify-center h-[160px] text-sm text-muted-foreground">
-                No body battery data available
+                {failed("body battery") ? NOT_LOADED : "No body battery data available"}
               </div>
             ) : (
               <ChartContainer
@@ -496,7 +510,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
                   <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
                   <Area
                     dataKey="bodyBattery"
-                    name="Body Battery"
+                    name="Body Battery high"
                     type="monotone"
                     fill="url(#fillBodyBattery)"
                     stroke="var(--color-bodyBattery, var(--chart-1))"

@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid } from "recharts";
+import { ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid } from "recharts";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { bodyBatteryHigh } from "@/lib/body-battery.ts";
+import { daysUpTo } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -17,7 +19,7 @@ const RANGES: Record<RangeKey, { days: number; label: string }> = {
 
 const chartConfig = {
   restingHR: { label: "Resting HR", color: "var(--chart-3)" },
-  bodyBattery: { label: "Body Battery", color: "var(--chart-2)" },
+  bodyBattery: { label: "Body Battery high", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
 interface DayData {
@@ -26,6 +28,7 @@ interface DayData {
   restingHR: number | null;
   minHR: number | null;
   maxHR: number | null;
+  bbHigh: number | null;
   bbCharged: number | null;
   bbDrained: number | null;
 }
@@ -63,6 +66,7 @@ function CustomTooltip({
         {p.minHR != null && p.maxHR != null && (
           <TooltipRow label="Min / Max HR" value={`${p.minHR} / ${p.maxHR} bpm`} />
         )}
+        {p.bbHigh != null && <TooltipRow label="Body Battery high" value={`${p.bbHigh}`} />}
         {p.bbCharged != null && <TooltipRow label="BB Charged" value={`${p.bbCharged}`} />}
         {p.bbDrained != null && <TooltipRow label="BB Drained" value={`${p.bbDrained}`} />}
       </div>
@@ -82,53 +86,39 @@ export function HeartRateChart({
   ) => Promise<Record<string, unknown> | null>;
 }) {
   const [range, setRange] = useState<RangeKey>("30d");
-  const [hrRaw, setHrRaw] = useState<Record<string, unknown>[]>([]);
+  const [hrByDate, setHrByDate] = useState<Record<string, Record<string, unknown>>>({});
   const [bbRaw, setBbRaw] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchData = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
-        const totalDays = RANGES[r].days;
-        const end = anchorDate(args);
-        const start = new Date(end);
-        start.setDate(end.getDate() - totalDays + 1);
-
-        // Build individual date strings for heart rate fetches
-        const dates: string[] = [];
-        const cur = new Date(start);
-        while (cur <= end) {
-          dates.push(formatDate(cur));
-          cur.setDate(cur.getDate() + 1);
-        }
+        const dates = daysUpTo(anchorDate(args), RANGES[r].days);
 
         // Fetch heart rate per day + body battery for full range in parallel
         const [hrResults, bbResult] = await Promise.all([
           Promise.all(dates.map((d) => callTool("get-heart-rates", { date: d }))),
-          callTool("get-body-battery", {
-            startDate: formatDate(start),
-            endDate: formatDate(end),
-          }),
+          callTool("get-body-battery", { startDate: dates[0], endDate: dates.at(-1) }),
         ]);
+        if (!isNewest()) return;
 
-        // Heart rate: each result is a single day object
-        const hrArr = hrResults.map((r) =>
-          r && typeof r === "object" && !Array.isArray(r) ? r : {},
-        ) as Record<string, unknown>[];
-        setHrRaw(hrArr);
+        // Heart rate: each result is the object of the day asked for
+        setHrByDate(Object.fromEntries(dates.map((d, i) => [d, hrResults[i] ?? {}])));
 
         // Body battery: array of day entries
         setBbRaw(Array.isArray(bbResult) ? (bbResult as Record<string, unknown>[]) : []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load data");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load data");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {
@@ -143,18 +133,8 @@ export function HeartRateChart({
       if (d) bbByDate.set(d, entry);
     }
 
-    // Build merged array — hrRaw is ordered by date (one entry per day)
-    const totalDays = RANGES[range].days;
-    const end = anchorDate(args);
-    const start = new Date(end);
-    start.setDate(end.getDate() - totalDays + 1);
-
-    const result: DayData[] = [];
-    const cur = new Date(start);
-    let hrIdx = 0;
-    while (cur <= end) {
-      const dateStr = formatDate(cur);
-      const hr = hrRaw[hrIdx] ?? {};
+    return daysUpTo(anchorDate(args), RANGES[range].days).map((dateStr) => {
+      const hr = hrByDate[dateStr] ?? {};
       const bb = bbByDate.get(dateStr);
 
       const restingHR = hr.restingHeartRate != null ? Number(hr.restingHeartRate) : null;
@@ -163,22 +143,18 @@ export function HeartRateChart({
       const bbCharged = bb?.charged != null ? Number(bb.charged) : null;
       const bbDrained = bb?.drained != null ? Number(bb.drained) : null;
 
-      result.push({
+      return {
         label: dateLabel(dateStr),
         date: dateStr,
         restingHR,
         minHR,
         maxHR,
+        bbHigh: bodyBatteryHigh(bb),
         bbCharged,
         bbDrained,
-      });
-
-      cur.setDate(cur.getDate() + 1);
-      hrIdx++;
-    }
-
-    return result;
-  }, [hrRaw, bbRaw, range]);
+      };
+    });
+  }, [hrByDate, bbRaw, range]);
 
   return (
     <Card>
@@ -202,7 +178,7 @@ export function HeartRateChart({
                 className="inline-block h-2 w-2 rounded-[2px]"
                 style={{ backgroundColor: "var(--color-bodyBattery, var(--chart-2))" }}
               />
-              Body Battery
+              Body Battery high
             </span>
           </div>
           <Select value={range} onValueChange={(v) => setRange(v as RangeKey)}>
@@ -235,15 +211,11 @@ export function HeartRateChart({
 
         {!loading && !error && data.length > 0 && (
           <ChartContainer config={chartConfig} className="aspect-auto h-[220px] w-full">
-            <AreaChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
+            <ComposedChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
               <defs>
                 <linearGradient id="fill-restingHR" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="var(--color-restingHR)" stopOpacity={0.8} />
                   <stop offset="95%" stopColor="var(--color-restingHR)" stopOpacity={0.1} />
-                </linearGradient>
-                <linearGradient id="fill-bodyBattery" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--color-bodyBattery)" stopOpacity={0.8} />
-                  <stop offset="95%" stopColor="var(--color-bodyBattery)" stopOpacity={0.1} />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} />
@@ -275,17 +247,18 @@ export function HeartRateChart({
                 strokeWidth={2}
                 connectNulls
               />
-              <Area
+              {/* A line: both lie at about the same height, so two areas would hide each other */}
+              <Line
                 yAxisId="bb"
-                dataKey="bbCharged"
-                name="Body Battery"
+                dataKey="bbHigh"
+                name="Body Battery high"
                 type="basis"
-                fill="url(#fill-bodyBattery)"
                 stroke="var(--color-bodyBattery)"
                 strokeWidth={2}
+                dot={false}
                 connectNulls
               />
-            </AreaChart>
+            </ComposedChart>
           </ChartContainer>
         )}
       </CardContent>

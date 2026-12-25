@@ -78,14 +78,13 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
   const [mapNote, setMapNote] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const timeRef = useRef(0);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasBox = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ReplayScene | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [backend, setBackend] = useState<string | null>(null);
   const [synthetic, setSynthetic] = useState(false);
   const [realMapShown, setRealMapShown] = useState(false);
   const [assetIds, setAssetIds] = useState<string[]>([]);
-  const [sceneError, setSceneError] = useState<string | null>(null);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(2);
@@ -173,15 +172,20 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
     [callTool],
   );
 
-  // Wait for the settings (and the real map, when on) so the scene is built once
-  const sceneReady = realMap !== null && mapState !== "loading";
+  // Wait for the settings (and the real map, when on) so the scene is built once. A map
+  // turned on later may take minutes: the replay on screen goes on until it's here
+  const sceneReady = realMap !== null && (mapState !== "loading" || status === "ready");
   const sceneKey = `${data.activity.id}:${map ? "map" : "plain"}`;
 
   // Build the scene per run (and when the real map arrives); three.js loads on demand
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !sceneReady) return;
+    const box = canvasBox.current;
+    if (!box || !sceneReady) return;
     setStatus("loading");
+    // A canvas of its own: with WebGL 2, one that had a scene can't be drawn on again
+    const canvas = document.createElement("canvas");
+    canvas.className = "absolute inset-0 h-full w-full touch-none";
+    box.append(canvas);
     let disposed = false;
     let scene: ReplayScene | null = null;
     (async () => {
@@ -228,18 +232,16 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
         }
       } catch (e) {
         console.error("[replay]", e);
-        if (!disposed) {
-          setSceneError(e instanceof Error ? e.message : String(e));
-          setStatus("error");
-        }
+        if (!disposed) setStatus("error");
       }
     })();
     return () => {
       disposed = true;
       sceneRef.current = null;
       scene?.dispose();
+      canvas.remove();
     };
-    // sceneKey changes with the map; the canvas is replaced with it
+    // sceneKey changes with the map
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, sceneReady, sceneKey]);
 
@@ -265,12 +267,16 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
     wantPlay.current = s.playing;
     setPlaying(s.playing);
   }, []);
-  const seek = useCallback((time: number) => {
-    const s = sceneRef.current;
-    if (!s) return;
-    s.seek(time);
-    setT(s.time);
-  }, []);
+  const seek = useCallback(
+    (time: number) => {
+      const s = sceneRef.current;
+      s?.seek(time);
+      // Without 3D the timeline still moves; a scene that's being built starts from here
+      timeRef.current = s ? s.time : Math.max(0, Math.min(duration, time));
+      setT(timeRef.current);
+    },
+    [duration],
+  );
 
   // Values at the playhead
   const at = useMemo(() => locate(data.channels.t, t), [data, t]);
@@ -330,11 +336,10 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
   // Keyboard: space play/pause, ←/→ ±10 s (shift ±60 s), +/- speed, 1–5 cameras
   const onKey = useCallback(
     (e: React.KeyboardEvent) => {
-      const s = sceneRef.current;
-      if (!s) return;
+      const now = sceneRef.current?.time ?? timeRef.current;
       if (e.key === " " || e.key === "k") togglePlay();
-      else if (e.key === "ArrowRight") seek(s.time + (e.shiftKey ? 60 : 10));
-      else if (e.key === "ArrowLeft") seek(s.time - (e.shiftKey ? 60 : 10));
+      else if (e.key === "ArrowRight") seek(now + (e.shiftKey ? 60 : 10));
+      else if (e.key === "ArrowLeft") seek(now - (e.shiftKey ? 60 : 10));
       else if (e.key === "+" || e.key === "=")
         setRate((r) => RATES[Math.min(RATES.length - 1, RATES.indexOf(r) + 1)]!);
       else if (e.key === "-") setRate((r) => RATES[Math.max(0, RATES.indexOf(r) - 1)]!);
@@ -373,11 +378,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
         }
         aria-label={`3D replay of ${name}`}
       >
-        <canvas
-          key={sceneKey}
-          ref={canvasRef}
-          className="absolute inset-0 h-full w-full touch-none"
-        />
+        <div ref={canvasBox} className="absolute inset-0" />
 
         {status !== "ready" && (
           <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white/80">
@@ -385,7 +386,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
               ? "Loading the real terrain and map…"
               : status === "loading"
                 ? "Building the course…"
-                : `3D isn't available here (${sceneError}). The timeline below still plays the data.`}
+                : "3D isn't available here. Click the timeline below to move through the run."}
           </div>
         )}
 
@@ -459,18 +460,10 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
             >
               {playing ? <PauseIcon /> : <PlayIcon />}
             </IconButton>
-            <IconButton
-              label="Back 10 s (←)"
-              onClick={() => seek(t - 10)}
-              disabled={status !== "ready"}
-            >
+            <IconButton label="Back 10 s (←)" onClick={() => seek(t - 10)}>
               <SkipIcon back />
             </IconButton>
-            <IconButton
-              label="Forward 10 s (→)"
-              onClick={() => seek(t + 10)}
-              disabled={status !== "ready"}
-            >
+            <IconButton label="Forward 10 s (→)" onClick={() => seek(t + 10)}>
               <SkipIcon />
             </IconButton>
             <Select
@@ -595,8 +588,8 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
             ? "No GPS track (indoor or treadmill run): the course shape is illustrative; distance, elevation and every metric are recorded."
             : realMapShown
               ? "Real terrain and map around your GPS track."
-              : "Path from GPS; the landscape around it is illustrative."}{" "}
-          Drag to orbit · scroll to zoom · space to play.
+              : "Path from GPS; the landscape around it is illustrative."}
+          {status !== "error" && " Drag to orbit · scroll to zoom · space to play."}
         </span>
         <span className="flex items-center gap-3">
           {data.hasGps && realMap !== null && !realMapUnavailable && (

@@ -36,11 +36,12 @@ interface SplitRow {
 }
 
 /** Format seconds as M:SS (or H:MM:SS). */
-function formatTime(totalSeconds: number): string {
+export function formatTime(totalSeconds: number): string {
   if (!totalSeconds || totalSeconds <= 0) return "–";
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = Math.round(totalSeconds % 60);
+  const secs = Math.round(totalSeconds);
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
   const ss = String(s).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }

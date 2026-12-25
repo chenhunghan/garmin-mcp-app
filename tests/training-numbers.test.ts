@@ -1,0 +1,101 @@
+/**
+ * The week's training as the briefing and the run planner tell it: the same
+ * seven days, for any day asked about, and never "none" for what couldn't be
+ * loaded. Garmin is the demo account with made-up activities.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { shiftDate } from "../src/briefing-model.ts";
+import { createDemoServer, writeDemoTokens } from "../src/demo/server.ts";
+import { localDeps } from "../src/local-deps.ts";
+import { createServer } from "../src/server.ts";
+
+const SUNDAY = "2026-10-04";
+const ACTIVITIES = "*/activitylist-service/activities/search/activities";
+const mock = createDemoServer();
+let client: Client;
+let dir: string;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "garmin-numbers-test-"));
+  writeDemoTokens(dir);
+  process.env.GARMIN_TOKEN_PATH = dir;
+  mock.listen({ onUnhandledRequest: "error" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await createServer("test", localDeps()).connect(serverTransport);
+  client = new Client({ name: "test", version: "0" });
+  await client.connect(clientTransport);
+});
+afterEach(() => mock.resetHandlers());
+afterAll(() => {
+  mock.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function call(name: string, date: string) {
+  const { isError, content } = (await client.callTool({ name, arguments: { date } })) as {
+    isError?: boolean;
+    content: { text: string }[];
+  };
+  return { isError: isError === true, text: content[0]!.text };
+}
+const ask = async (name: string, date: string) => JSON.parse((await call(name, date)).text);
+
+/** Garmin's activities: a run of `km(day)` on each of the 60 days up to SUNDAY, newest first. */
+function runs(km: (day: string, weekday: number) => number) {
+  const all = Array.from({ length: 60 }, (_, back) => {
+    const day = shiftDate(SUNDAY, back);
+    return { day, km: km(day, new Date(`${day}T00:00:00Z`).getUTCDay()) };
+  })
+    .filter((r) => r.km > 0)
+    .map((r, i) => ({
+      activityId: i,
+      activityName: "Run",
+      activityType: { typeKey: "running" },
+      startTimeLocal: `${r.day} 08:00:00`,
+      distance: r.km * 1000,
+      duration: r.km * 330,
+    }));
+  mock.use(
+    http.get(ACTIVITIES, ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      const [from, to] = [q.get("startDate") ?? "", q.get("endDate") ?? "9"];
+      const start = Number(q.get("start"));
+      return HttpResponse.json(
+        all
+          .filter((a) => a.startTimeLocal >= from && a.startTimeLocal.slice(0, 10) <= to)
+          .slice(start, start + Number(q.get("limit"))),
+      );
+    }),
+  );
+}
+
+it("the briefing of a day weeks ago has that week's activities", async () => {
+  runs(() => 5);
+  const date = shiftDate(SUNDAY, 35);
+  const { last7Days, lastActivity, failed } = await ask("get-daily-briefing", date);
+  expect(last7Days).toMatchObject({ activities: 7, distanceKm: 35 });
+  expect(lastActivity).toMatchObject({ startTimeLocal: `${date} 08:00:00`, daysAgo: 0 });
+  expect(failed).toEqual([]);
+});
+
+it("the briefing says so when that week's activities can't be loaded", async () => {
+  runs(() => 5);
+  mock.use(
+    http.get(
+      ({ request }) => /activities\?.*startDate/.test(request.url),
+      () => new HttpResponse(null, { status: 500 }),
+    ),
+  );
+  const { last7Days, lastActivity, failed } = await ask(
+    "get-daily-briefing",
+    shiftDate(SUNDAY, 34),
+  );
+  expect(last7Days).toBeNull();
+  expect(lastActivity).toBeNull();
+  expect(failed).toEqual(["activities"]);
+});

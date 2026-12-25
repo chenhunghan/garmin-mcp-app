@@ -168,16 +168,21 @@ async function settings(
 
 async function garminPage(env: Env): Promise<Response> {
   const vault = vaultOf(env);
-  const [tokens, name] = await Promise.all([vault.loadTokens(), vault.getName()]);
+  const [tokens, name, account] = await Promise.all([
+    vault.loadTokens(),
+    vault.getName(),
+    vault.getOwner(),
+  ]);
+  const disconnect = `<a class="quiet" href="/owner?see=disconnect">Disconnect all assistants</a>`;
   return tokens
     ? page({
         title: "Your Garmin is connected",
-        body: `${name ? `<p>As ${escapeHtml(shortName(name))}.</p>` : ""}${ok(`<a class="quiet" href="/">Add another assistant</a><a class="quiet" href="/owner?see=disconnect">Disconnect all assistants</a>`)}`,
+        body: `${name ? `<p>As ${escapeHtml(shortName(name))}.</p>` : ""}${ok(`<a class="quiet" href="/">Add another assistant</a>${disconnect}`)}`,
       })
     : page({
         title: "Your Garmin isn't connected",
         body: `<p>Add this to your assistant, and you log in to Garmin on the way.</p>
-<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a></div>`,
+<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a>${account ? disconnect : ""}</div>`,
       });
 }
 

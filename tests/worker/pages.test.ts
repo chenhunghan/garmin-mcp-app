@@ -629,18 +629,21 @@ describe("settings", () => {
     const see = async (path: string, step: string) =>
       seePage(await owner.send(`/owner${path}`), flow, step);
     expect(await see("", "2 List, new server")).toContain("Only you");
-    await see("?see=garmin", "3 Garmin, not connected");
+    expect(await see("?see=garmin", "3 Garmin, not connected")).not.toContain("Disconnect");
     await see("?see=family", "3 Family, nobody yet");
     await until(owner, "Up to date");
     expect(await see("?see=updates", "3 Updates")).toContain("You&#39;re up to date");
 
-    await connectOwner();
+    const token = await connectOwner();
     await join("member@example.com", await invite(owner));
     await invite(owner);
     expect(await see("", "2 List")).toContain("You and 1 more");
     expect(await see("?see=garmin", "3 Garmin")).toContain("As Owner Runner.");
     await see("?see=disconnect", "4 Disconnect all assistants");
     await see("?see=disconnected", "5 All assistants disconnected");
+    // Logged out of Garmin, the assistants are still connected
+    await signInLink(token);
+    expect(await see("?see=garmin", "3 Garmin, logged out")).toContain("Disconnect all assistants");
     const family = await see("?see=family", "3 Family");
     const waiting = /href="(\/owner\?invite=[^"]+)"/.exec(family)![1]!;
     await seePage(await owner.send(waiting), flow, "4 Invitation");

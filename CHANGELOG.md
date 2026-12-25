@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.18.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.0...garmin-mcp-app-v0.18.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* answer again when Garmin takes a question and never replies ([7b740f5](https://github.com/chenhunghan/garmin-mcp-app/commit/7b740f5834da8064a6c753851924d4aab72fc451))
+* answer again when the app was closed while a briefing or a replay loaded ([7b740f5](https://github.com/chenhunghan/garmin-mcp-app/commit/7b740f5834da8064a6c753851924d4aab72fc451))
+* don't ask for your Garmin password when Garmin is only having trouble ([7b740f5](https://github.com/chenhunghan/garmin-mcp-app/commit/7b740f5834da8064a6c753851924d4aab72fc451))
+* keep working when the first visitor leaves while the encryption key loads ([7b740f5](https://github.com/chenhunghan/garmin-mcp-app/commit/7b740f5834da8064a6c753851924d4aab72fc451))
+
 ## [0.18.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.17.0...garmin-mcp-app-v0.18.0) (2026-12-25)
 
 

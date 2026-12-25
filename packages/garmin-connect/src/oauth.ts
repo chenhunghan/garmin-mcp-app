@@ -136,7 +136,9 @@ export async function exchangeOAuth2(
     throw new GarminAuthError(`OAuth2 exchange failed: ${resp.status} ${resp.statusText}`);
   }
 
-  const json = (await resp.json()) as Record<string, unknown>;
+  const json = (await resp.json().catch(() => {
+    throw new GarminApiError(resp.status, "its answer couldn't be read");
+  })) as Record<string, unknown>;
   const now = Math.floor(Date.now() / 1000);
   const expiresIn = json.expires_in as number;
   const refreshExpiresIn = json.refresh_token_expires_in as number;

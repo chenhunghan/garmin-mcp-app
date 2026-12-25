@@ -71,6 +71,12 @@ describe("exchangeOAuth2", () => {
     expect(err).toMatchObject({ status });
   });
 
+  it("a web page sent as a success says nothing about the sign-in either", async () => {
+    const err = await answered(200, "text/html");
+    expect(err).toBeInstanceOf(GarminApiError);
+    expect((err as Error).message).toBe("API error: 200 its answer couldn't be read");
+  });
+
   // Which one Garmin gives for a sign-in that ended isn't known, so each asks for a new one
   it.each([400, 403, 404])("%i from Garmin itself asks for a new sign-in", async (status) => {
     expect(await answered(status, "application/json")).toBeInstanceOf(GarminAuthError);

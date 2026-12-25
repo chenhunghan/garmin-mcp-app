@@ -97,7 +97,7 @@ export const METRICS: Record<MetricKey, MetricInfo> = {
     label: "Steps",
     unit: "steps/day",
     decimals: 0,
-    definition: "Steps per day (weekly: average steps per day that week)",
+    definition: "Steps per day, complete days only (weekly: average steps per day that week)",
   },
   stress: {
     key: "stress",
@@ -638,11 +638,16 @@ const SPARSE = new Set<MetricKey>(["vo2max", "weight"]);
 /** Metrics whose endpoint is already weekly (no daily → weekly aggregation). */
 const NATIVE_WEEKLY = new Set<MetricKey>(["intensityMinutes"]);
 
-/** Fetch and shape one metric. Auth/rate-limit/network errors propagate; others become `error`. */
+/**
+ * Fetch and shape one metric. Auth/rate-limit/network errors propagate; others become `error`.
+ * `today` (the user's) leaves out the daily steps from then on: they're still being
+ * walked, and half a day would read as a drop.
+ */
 export async function fetchMetricSeries(
   f: SeriesFetcher,
   metric: MetricKey,
   range: SeriesRange,
+  today?: string,
 ): Promise<MetricSeries> {
   const info = METRICS[metric];
   const base = {
@@ -681,6 +686,7 @@ export async function fetchMetricSeries(
     points = clean(raw, addDays(range.start, -6), range.end);
   } else {
     points = clean(raw, range.start, range.end);
+    if (metric === "steps" && today) points = points.filter((p) => p.date < today);
     if (range.granularity === "weekly") {
       points = toWeekly(points, range.end, SPARSE.has(metric) ? 1 : 3);
     }

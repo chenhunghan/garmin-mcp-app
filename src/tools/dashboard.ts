@@ -56,11 +56,12 @@ export async function buildDashboard(
   range: DashboardRange,
   endDate: string,
   budget?: number,
+  todayIs = today(),
 ) {
   const r = seriesRange(endDate, RANGE_WEEKS[range]);
   const fetcher = new SeriesFetcher(client);
   const { now, deferred } = planDashboard(metrics, r, budget);
-  const series = await Promise.all(now.map((m) => fetchMetricSeries(fetcher, m, r)));
+  const series = await Promise.all(now.map((m) => fetchMetricSeries(fetcher, m, r, todayIs)));
   return {
     range,
     startDate: r.start,
@@ -87,7 +88,7 @@ export function registerDashboardTools(server: McpServer, resourceUri: string, d
       ...entrypointIcons,
       description: `Show how key health and fitness metrics trend over 4 weeks to 1 year, one small chart per metric on a shared time range. Use it for trends, progress and comparing metrics over time: "is my fitness improving?", "how has my HRV changed?", "why did my resting HR go up in March?" (pick a range/endDate that covers the period).
 
-Metrics (max 4): restingHR, hrv (nightly avg, with Garmin's baseline band), vo2max, sleepScore, sleepDuration (h), steps (per day), stress (avg), bodyBattery (daily high), intensityMinutes (weekly, vigorous counted double), trainingLoad (acute load with Garmin's optimal range), weight (kg, only if the user weighs in). Points are daily for 4w/12w and weekly means for 26w/52w.
+Metrics (max 4): restingHR, hrv (nightly avg, with Garmin's baseline band), vo2max, sleepScore, sleepDuration (h), steps (per day, without today), stress (avg), bodyBattery (daily high), intensityMinutes (weekly, vigorous counted double), trainingLoad (acute load with Garmin's optimal range), weight (kg, only if the user weighs in). Points are daily for 4w/12w and weekly means for 26w/52w.
 
 Each metric has a summary: end = current level (mean of the last 7 days, or the latest week), mean = the period's average, vsMean/vsMeanPct = current level vs that average (the headline comparison; % omitted when the average is near zero), min/max with dates, start = the first 7 days/week (often unrepresentative, e.g. a new watch still calibrating or load ramping up from zero, so don't quote start→end percentages), and trend (direction of a least-squares fit; "flat" = fitted change under 3% of the mean). The chart only shows the data: interpret it for the user — what changed, how the metrics relate (e.g. HRV vs resting HR vs training load vs sleep), and gaps in the data. Don't over-read small changes.
 
@@ -119,7 +120,14 @@ On servers that limit Garmin requests per call, metrics that didn't fit are list
       };
       return withAuth(
         (client) =>
-          buildDashboard(client, args.metrics, args.range, args.endDate, deps.garminRequestBudget),
+          buildDashboard(
+            client,
+            args.metrics,
+            args.range,
+            args.endDate,
+            deps.garminRequestBudget,
+            today(deps.timeZone),
+          ),
         "dashboard",
         args,
       );

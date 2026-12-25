@@ -167,6 +167,8 @@ export function GarminApp() {
   const [visibleCharts, setVisibleCharts] = useState<Set<string> | null>(null);
   // Arguments of the tool call that opened the app (date, activityId, ...)
   const [toolArgs, setToolArgs] = useState<ToolArgs | undefined>(undefined);
+  // How many calls there have been: each one starts its view over
+  const [toolCalls, setToolCalls] = useState(0);
   // Parsed result of that call, for views that render it directly (dashboard)
   const [toolData, setToolData] = useState<unknown>(undefined);
   const appRef = useRef<App | null>(null);
@@ -291,6 +293,7 @@ export function GarminApp() {
         const view = sc?.view;
         if (typeof view === "string" && VALID_VIEWS.has(view)) {
           setToolArgs((sc?.args as ToolArgs | undefined) ?? undefined);
+          setToolCalls((n) => n + 1);
           const first = (params.content as Array<{ type: string; text?: string }> | undefined)?.[0];
           let parsed: unknown;
           try {
@@ -418,8 +421,8 @@ export function GarminApp() {
                 {loading ? "Logging out..." : "Log out"}
               </Button>
             </div>
-            {/* Another tool call starts its view over: nothing of the one before stays */}
-            <Fragment key={JSON.stringify(toolArgs ?? null)}>
+            {/* Nothing of the tool call before stays, also when both asked for the same */}
+            <Fragment key={toolCalls}>
               {visibleCharts?.has("run-planner") && (
                 <RunPlanner callTool={callTool} args={toolArgs} />
               )}

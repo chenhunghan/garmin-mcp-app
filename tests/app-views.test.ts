@@ -10,9 +10,12 @@ it("every view gets what the tool call asked for, so it doesn't show today inste
   expect(rendered.filter((r) => !r[2]!.includes("args={toolArgs}")).map((r) => r[1])).toEqual([]);
 });
 
-it("every view starts over for another tool call, so nothing of the one before stays", () => {
+it("every view starts over for each tool call, so nothing of the one before stays", () => {
   const views = (code: string) => code.match(/visibleCharts\?\.has\(/g) ?? [];
-  const keyed = /<Fragment key=\{JSON\.stringify\(toolArgs[^>]*>(.*?)<\/Fragment>/s.exec(app)?.[1];
+  const keyed = /<Fragment key=\{toolCalls\}>(.*?)<\/Fragment>/s.exec(app)?.[1];
   expect(views(app)).not.toEqual([]);
   expect(views(keyed ?? "")).toEqual(views(app));
+  // Also when it asks for the same again: a workout that was changed twice
+  const received = /addEventListener\("toolresult"(.*?)setVisibleCharts/s.exec(app)?.[1];
+  expect(received).toContain("setToolCalls((n) => n + 1);");
 });

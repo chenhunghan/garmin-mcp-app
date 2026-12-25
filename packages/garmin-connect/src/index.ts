@@ -61,4 +61,5 @@ export {
   GarminNetworkError,
   GarminStorageError,
   GarminTokenExpiredError,
+  GarminUnconfirmedError,
 } from "./errors.ts";

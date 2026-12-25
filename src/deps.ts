@@ -40,14 +40,16 @@ export interface AuthAdapter {
 /** Garmin isn't signed in. Tools answer at once; they never wait for the user. */
 export class SignInRequiredError extends Error {
   readonly signInUrl: string | undefined;
+  /** Where to sign in, for an answer that has more to say than "try again" */
+  readonly howTo: string;
   /** `signInUrl` for clients that can't show the app; without one where no page can be opened. */
   constructor(signInUrl: string | undefined, validMinutes: number) {
     const link = signInUrl ? `, or open ${signInUrl} (valid for ${validMinutes} minutes)` : "";
-    super(
-      `Not signed in to Garmin Connect. Sign in with the form in the app${link}, then try again.`,
-    );
+    const howTo = `Sign in with the form in the app${link}`;
+    super(`Not signed in to Garmin Connect. ${howTo}, then try again.`);
     this.name = "SignInRequiredError";
     this.signInUrl = signInUrl;
+    this.howTo = howTo;
   }
 }
 

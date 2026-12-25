@@ -34,7 +34,7 @@ type ToolResult = {
 };
 
 /** Someone has to sign in: nobody is, or Garmin refused the saved sign-in. */
-const needsSignIn = (err: unknown) =>
+export const needsSignIn = (err: unknown) =>
   err instanceof GarminAuthError || err instanceof GarminTokenExpiredError;
 
 /**

@@ -14,6 +14,7 @@ import {
   GarminRateLimitError,
   GarminStorageError,
   GarminTokenExpiredError,
+  GarminUnconfirmedError,
 } from "./errors.ts";
 import * as sso from "./sso.ts";
 import * as oauth from "./oauth.ts";
@@ -22,6 +23,14 @@ const DEFAULT_DOMAIN = "garmin.com";
 const DEFAULT_USER_AGENT = "com.garmin.android.apps.connectmobile";
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/** Why Node couldn't connect at all, so nothing was sent. Any later failure can come after Garmin got the request. */
+const NOT_CONNECTED = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
 
 export class GarminClient {
   private oauth1Token: OAuth1Token | null = null;
@@ -172,14 +181,22 @@ export class GarminClient {
     if (resp.status === 429) {
       throw new GarminRateLimitError();
     }
+    const change = method !== "GET";
     if (!resp.ok) {
-      throw new GarminApiError(resp.status, resp.statusText);
+      const failed = new GarminApiError(resp.status, resp.statusText);
+      // A 4xx refuses the change; a 5xx, or a gateway's 408, can also come after it was made
+      const unclear = resp.status >= 500 || resp.status === 408;
+      throw change && unclear ? new GarminUnconfirmedError(failed.message) : failed;
     }
 
     if (resp.status === 204 || resp.headers.get("content-length") === "0") {
       return undefined as T;
     }
-    return resp.json() as Promise<T>;
+    try {
+      return (await resp.json()) as T;
+    } catch (err) {
+      throw change ? new GarminUnconfirmedError("its answer couldn't be read") : err;
+    }
   }
 
   // ── API Methods (date format: "YYYY-MM-DD") ──────────
@@ -683,7 +700,10 @@ export class GarminClient {
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
-      throw GarminNetworkError.fromFetchError(err, url);
+      const failed = GarminNetworkError.fromFetchError(err, url);
+      const { code } = ((err as Error).cause ?? {}) as { code?: string };
+      if (method === "GET" || NOT_CONNECTED.has(code ?? "")) throw failed;
+      throw new GarminUnconfirmedError(failed.message);
     }
   }
 }

@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.18.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.17.0...garmin-mcp-app-v0.18.0) (2026-12-25)
+
+
+### Features
+
+* assistants may use this in routines, and are told to be proactive ([#99](https://github.com/chenhunghan/garmin-mcp-app/issues/99)) ([15056ea](https://github.com/chenhunghan/garmin-mcp-app/commit/15056ea6d8b32ed41b146dfad9dc10bb6908d61d))
+
+
+### Bug Fixes
+
+* ask for the real map again when the map service was too busy ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* count seven days in the run planner's weekly volume, up to the day asked about ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* count the activities of an earlier day in its briefing ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* count wrong passwords also after a right invite code ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* don't show a value Garmin doesn't have as 0 ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* draw the day's highest Body Battery, not the points gained ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* end the assistants connected with a Garmin account that isn't the owner's anymore. If you ever moved your server to another Garmin account, open Settings, Your Garmin, Disconnect all assistants, then connect yours again: otherwise someone who connected with the old account could still see your data ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* find a saved workout by name among all of them, not only the first 20 ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* keep the 3D replay playing while the real map loads, or can't be loaded ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* keep two people's Garmin apart when the server moves to another account ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* leave nothing behind from a login still running when its person is removed ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* leave today out of the dashboard's daily steps ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* let people ask about another week or other metrics after one question ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* make at most 20 Garmin logins in any 15 minutes ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* move through the run on the timeline where 3D isn't available ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* put the dashboard's date marks on the right day after the clocks change ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* remove someone completely, also when it stopped halfway ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* say what couldn't be loaded, instead of that there's none ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* say what the run planner couldn't load, instead of "0 km, 0 runs" ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* say when a workout may have been saved, so it isn't saved twice ([#95](https://github.com/chenhunghan/garmin-mcp-app/issues/95)) ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* show a pace of 4:00 as 4:00, not 3:60 ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* show the day asked about in the run planner, not always today ([e20f93a](https://github.com/chenhunghan/garmin-mcp-app/commit/e20f93a1318f78c344202289377c006a2f8ecae1))
+* show the stress chart in the time of the place where the day was ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* stay logged out when you log out while a login is still running ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+* stop charts from freezing or showing the wrong day, week or value ([#97](https://github.com/chenhunghan/garmin-mcp-app/issues/97)) ([d048b58](https://github.com/chenhunghan/garmin-mcp-app/commit/d048b58791f2f393f3874c123f0daa3d39b1f849))
+* work again after the server's key couldn't be read for a moment ([6e7f358](https://github.com/chenhunghan/garmin-mcp-app/commit/6e7f35883d27d51b9922de4a3fb7ca3c5708a964))
+
 ## [0.17.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.16.0...garmin-mcp-app-v0.17.0) (2026-12-23)
 
 

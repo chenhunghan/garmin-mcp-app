@@ -99,3 +99,30 @@ it("the briefing says so when that week's activities can't be loaded", async () 
   expect(lastActivity).toBeNull();
   expect(failed).toEqual(["activities"]);
 });
+
+it("the run planner's week is the briefing's: 7 days, not the same weekday twice", async () => {
+  // 20 km every Sunday, 5 km on Tuesdays and Thursdays
+  runs((_, weekday) => (weekday === 0 ? 20 : weekday === 2 || weekday === 4 ? 5 : 0));
+  const { weeklyVolume, daysSinceLastRun, hrv, bodyBattery } = await ask(
+    "get-training-context",
+    SUNDAY,
+  );
+  expect(weeklyVolume).toMatchObject({ distanceKm: 30, count: 3 });
+  expect((await ask("get-daily-briefing", SUNDAY)).last7Days.distanceKm).toBe(30);
+  expect(daysSinceLastRun).toBe(0);
+  // "Last 7 days" and "Last 14 days" in the view
+  expect(bodyBattery).toHaveLength(7);
+  expect(hrv.hrvSummaries).toHaveLength(14);
+});
+
+it.each([
+  ["the day before", 1],
+  ["weeks ago", 35],
+])("the run planner knows nothing of what came after the day asked about: %s", async (_, back) => {
+  runs(() => 5);
+  const date = shiftDate(SUNDAY, back);
+  const context = await ask("get-training-context", date);
+  expect(context.weeklyVolume).toMatchObject({ distanceKm: 35, count: 7 });
+  expect(context.daysSinceLastRun).toBe(0);
+  expect(context.recentRuns[0].startTimeLocal.slice(0, 10)).toBe(date);
+});

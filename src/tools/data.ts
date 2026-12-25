@@ -12,6 +12,7 @@ import {
 } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
 import { readinessMetric, trainingStatusSummary } from "../briefing-model.js";
+import { activitiesUntil } from "../lib/recent-activities.js";
 import { viewRouting } from "./view.js";
 import {
   prune,
@@ -501,8 +502,9 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
           const refDate = new Date(date + "T00:00:00Z");
           const daysAgo = (n: number) =>
             new Date(refDate.getTime() - n * 86_400_000).toISOString().slice(0, 10);
-          const start7 = daysAgo(7);
-          const start14 = daysAgo(14);
+          // `date` is one of the days, as in the briefing
+          const start7 = daysAgo(6);
+          const start14 = daysAgo(13);
           const start30 = daysAgo(30);
 
           // Fetch all data in parallel
@@ -515,7 +517,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             vo2Result,
             statusResult,
           ] = await Promise.allSettled([
-            client.getActivities(0, 20),
+            activitiesUntil(client, date, start7),
             client.getSleepData(date),
             client.getHrvData(start14, date),
             client.getTrainingReadiness(date),
@@ -528,7 +530,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             r.status === "fulfilled" ? r.value : null;
 
           // Filter to running activities
-          const allActivities = (val(activitiesResult) as Array<Record<string, unknown>>) ?? [];
+          const allActivities = val(activitiesResult) ?? [];
           const runningActivities = allActivities.filter((a) => {
             const typeKey = (a.activityType as Record<string, unknown>)?.typeKey as
               | string
@@ -541,7 +543,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
           // Days since last run
           let daysSinceLastRun: number | null = null;
           if (recentRuns.length > 0) {
-            const lastRunDay = (recentRuns[0].startTimeLocal as string).slice(0, 10);
+            const lastRunDay = recentRuns[0].startTimeLocal.slice(0, 10);
             daysSinceLastRun = Math.round(
               (refDate.getTime() - new Date(lastRunDay + "T00:00:00Z").getTime()) / 86_400_000,
             );
@@ -550,7 +552,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
           // Weekly volume: runs in the last 7 days. startTimeLocal is wall-clock
           // time ("YYYY-MM-DD HH:mm:ss"), so compare its date part as a string
           const runsThisWeek = runningActivities.filter(
-            (a) => (a.startTimeLocal as string).slice(0, 10) >= start7,
+            (a) => a.startTimeLocal.slice(0, 10) >= start7,
           );
           const weeklyVolume = {
             distanceKm: runsThisWeek.reduce(

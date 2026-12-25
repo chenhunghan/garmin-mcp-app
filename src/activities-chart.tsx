@@ -103,7 +103,7 @@ function TooltipRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CustomTooltip({
+export function CustomTooltip({
   active,
   payload,
 }: {
@@ -132,7 +132,7 @@ function CustomTooltip({
         {a.averageHR > 0 && (
           <TooltipRow
             label="HR"
-            value={`${Math.round(a.averageHR)} / ${Math.round(a.maxHR ?? 0)} bpm`}
+            value={`${Math.round(a.averageHR)} / ${a.maxHR == null ? "–" : Math.round(a.maxHR)} bpm`}
           />
         )}
         {a.averageRunningCadenceInStepsPerMinute > 0 && (
@@ -187,7 +187,12 @@ function CustomTooltip({
           {(a.moderateIntensityMinutes > 0 || a.vigorousIntensityMinutes > 0) && (
             <TooltipRow
               label="Intensity"
-              value={`${a.moderateIntensityMinutes ?? 0}m mod · ${a.vigorousIntensityMinutes ?? 0}m vig`}
+              value={[
+                a.moderateIntensityMinutes != null && `${a.moderateIntensityMinutes}m mod`,
+                a.vigorousIntensityMinutes != null && `${a.vigorousIntensityMinutes}m vig`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             />
           )}
         </div>

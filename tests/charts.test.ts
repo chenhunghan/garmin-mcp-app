@@ -2,17 +2,29 @@
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatPace as activityPace } from "../src/activities-chart.tsx";
+import {
+  CustomTooltip as ActivityTooltip,
+  formatPace as activityPace,
+} from "../src/activities-chart.tsx";
 import { buildBriefing } from "../src/briefing-model.ts";
 import { MetricTiles } from "../src/briefing-view.tsx";
-import { formatDuration as stepDuration, intensityHint } from "../src/components/workout-steps.tsx";
+import {
+  formatDuration as stepDuration,
+  intensityHint,
+  Steps,
+} from "../src/components/workout-steps.tsx";
 import { xTicks } from "../src/dashboard-view.tsx";
 import { formatDate } from "../src/lib/dates.ts";
 import { shapeStress } from "../src/lib/shape.ts";
 import { formatPace as plannerPace } from "../src/run-planner.tsx";
-import { formatDuration as sleepDuration } from "../src/sleep-chart.tsx";
+import {
+  CustomTooltip as SleepTooltip,
+  formatDuration as sleepDuration,
+  parseSleepData,
+} from "../src/sleep-chart.tsx";
 import { formatTime as splitTime } from "../src/splits-chart.tsx";
-import { transformStressData } from "../src/stress-chart.tsx";
+import { transformStepsData } from "../src/steps-chart.tsx";
+import { stressLevels, transformStressData } from "../src/stress-chart.tsx";
 
 const TZ = process.env.TZ;
 afterEach(() => {
@@ -146,5 +158,80 @@ describe("what Garmin has no value for", () => {
       expect(tiles(rem)).not.toContain("REM");
     }
     expect(tiles(0)).toContain("deep 1h 30m · REM 0m");
+  });
+
+  it("is a dash in the sleep chart", () => {
+    const night = (dto: object) =>
+      parseSleepData({ dailySleepDTO: { calendarDate: "2026-12-20", ...dto } });
+    const stages = { deepSleepSeconds: 5400, lightSleepSeconds: 19_800, awakeSleepSeconds: 0 };
+    for (const rem of none) {
+      const day = night({ ...stages, remSleepSeconds: rem, sleepTimeSeconds: 25_200 })!;
+      expect(day.rem).toBeNull();
+      expect(text(SleepTooltip, { active: true, payload: [{ payload: day }] })).toBe(
+        "2026-12-20 Deep 1h 30m Light 5h 30m REM – Awake 0h 0m Total 7h 0m",
+      );
+      expect(night({ sleepTimeSeconds: rem, remSleepSeconds: rem })).toBeNull();
+    }
+    const awakeOnly = night({ ...stages, remSleepSeconds: 0 })!;
+    expect(text(SleepTooltip, { active: true, payload: [{ payload: awakeOnly }] })).toBe(
+      "2026-12-20 Deep 1h 30m Light 5h 30m REM 0h 0m Awake 0h 0m Total –",
+    );
+  });
+
+  it("isn't a day of 0 steps in the steps chart, and a real one stays", () => {
+    const steps = (list: unknown[]) =>
+      transformStepsData(
+        list.map((totalSteps, i) => ({ calendarDate: `2026-12-0${i + 1}`, totalSteps })),
+      ).map((d) => d.steps);
+    expect(steps([8000, null, undefined, 0])).toEqual([8000, null, null, 0]);
+  });
+
+  it("isn't written as 0 in an activity's details", () => {
+    const details = (raw: object) =>
+      text(ActivityTooltip as ComponentType<object>, {
+        active: true,
+        payload: [{ payload: { activityName: "Run", typeLabel: "Run", date: "12/20", raw } }],
+      });
+    expect(details({ averageHR: 142, maxHR: 171 })).toContain("HR 142 / 171 bpm");
+    const effect = { aerobicTrainingEffect: 3 };
+    const minutes = { moderateIntensityMinutes: 0, vigorousIntensityMinutes: 25 };
+    expect(details({ ...effect, ...minutes })).toContain("Intensity 0m mod · 25m vig");
+    for (const no of none) {
+      expect(details({ averageHR: 142, maxHR: no })).toContain("HR 142 / – bpm");
+      const vigorous = { ...effect, ...minutes, moderateIntensityMinutes: no };
+      expect(details(vigorous)).toContain("Intensity 25m vig");
+    }
+  });
+
+  it("isn't an average stress of 0", () => {
+    expect(stressLevels({ avgStressLevel: 0, maxStressLevel: 74 })).toEqual({ avg: 0, max: 74 });
+    // -1 is Garmin's "not enough data"
+    for (const no of [...none, -1]) {
+      expect(stressLevels({ avgStressLevel: no, maxStressLevel: 74 })).toEqual({
+        avg: null,
+        max: 74,
+      });
+      expect(stressLevels({ avgStressLevel: no, maxStressLevel: no })).toBeNull();
+    }
+    expect(stressLevels(null)).toBeNull();
+  });
+
+  it("isn't a workout step of 0:00 or 0 m", () => {
+    const step = (conditionTypeKey: string, endConditionValue?: number | null) =>
+      text(Steps, {
+        steps: [
+          {
+            stepType: { stepTypeKey: "interval" },
+            endCondition: { conditionTypeKey },
+            endConditionValue,
+          },
+        ],
+      });
+    expect(step("time", 90)).toBe("Run 1:30");
+    expect(step("lap.button")).toBe("Run Until lap button");
+    for (const no of none) {
+      expect(step("time", no)).toBe("Run");
+      expect(step("distance", no)).toBe("Run");
+    }
   });
 });

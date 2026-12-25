@@ -13,7 +13,8 @@ type RangeKey = "7d" | "14d" | "30d";
 interface StepDay {
   label: string;
   date: string;
-  steps: number;
+  /** null when Garmin has none for the day: not the same as 0 */
+  steps: number | null;
 }
 
 const RANGES: Record<RangeKey, { days: number; label: string }> = {
@@ -29,7 +30,7 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-function transformStepsData(raw: unknown): StepDay[] {
+export function transformStepsData(raw: unknown): StepDay[] {
   if (!Array.isArray(raw)) return [];
 
   const sorted = [...raw].sort((a, b) => {
@@ -40,11 +41,11 @@ function transformStepsData(raw: unknown): StepDay[] {
 
   return sorted.map((entry) => {
     const dateStr: string = entry?.calendarDate ?? entry?.date ?? "";
-    const steps = Number(entry?.totalSteps ?? entry?.steps ?? 0);
+    const steps = entry?.totalSteps ?? entry?.steps;
     const parts = dateStr.split("-");
     const label =
       parts.length === 3 ? `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}` : dateStr;
-    return { label, date: dateStr, steps };
+    return { label, date: dateStr, steps: steps == null ? null : Number(steps) };
   });
 }
 
@@ -95,6 +96,8 @@ export function StepsChart({
     fetchSteps(range);
   }, [range, fetchSteps]);
 
+  const hasSteps = data.some((d) => d.steps !== null);
+
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between pb-2">
@@ -123,13 +126,13 @@ export function StepsChart({
           </div>
         )}
 
-        {!loading && !error && data.length === 0 && (
+        {!loading && !error && !hasSteps && (
           <div className="flex items-center justify-center h-48 text-sm text-muted-foreground">
             No step data available
           </div>
         )}
 
-        {!loading && !error && data.length > 0 && (
+        {!loading && !error && hasSteps && (
           <ChartContainer config={chartConfig} className="aspect-auto h-[220px] w-full">
             <AreaChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
               <defs>
@@ -172,6 +175,7 @@ export function StepsChart({
                 fill="url(#fillSteps)"
                 stroke="var(--color-steps)"
                 strokeWidth={2}
+                connectNulls
               />
             </AreaChart>
           </ChartContainer>

@@ -63,9 +63,9 @@ function formatPace(speed: number): string {
 
 function stepEnd(step: WorkoutStep): string {
   const key = step.endCondition?.conditionTypeKey;
-  const v = step.endConditionValue ?? 0;
-  if (key === "time") return formatDuration(v);
-  if (key === "distance") return formatDistance(v);
+  const v = step.endConditionValue;
+  if (key === "time" && v != null) return formatDuration(v);
+  if (key === "distance" && v != null) return formatDistance(v);
   if (key === "lap.button") return "Until lap button";
   return "";
 }

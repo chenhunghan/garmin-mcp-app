@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.3](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.2...garmin-mcp-app-v0.18.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* stop guesses at your own password from many addresses ([#105](https://github.com/chenhunghan/garmin-mcp-app/issues/105)) ([7ebd393](https://github.com/chenhunghan/garmin-mcp-app/commit/7ebd39398441d891452f79de940d078abbafca0b))
+
 ## [0.18.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.1...garmin-mcp-app-v0.18.2) (2026-12-25)
 
 

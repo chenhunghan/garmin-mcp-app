@@ -118,7 +118,7 @@ const workoutBodySchema = {
   workout: open({
     workoutName: z.string().describe("Name for the workout"),
     sportType: open({
-      sportTypeId: z.number().describe("Sport type ID (1=running, 2=cycling, 3=swimming)"),
+      sportTypeId: z.number().describe("Sport type ID (1=running, 2=cycling, 3=other, 4=swimming)"),
       sportTypeKey: z.string().describe("Sport type key (e.g. 'running')"),
     }).describe("Sport type"),
     workoutSegments: z

@@ -15,7 +15,7 @@ function cacheDir() {
 
 export async function cachedFetch(url: string, opts: GeoFetchOptions = {}): Promise<Uint8Array> {
   const key = createHash("sha1")
-    .update(url)
+    .update(opts.cacheAs ?? url)
     .update(opts.body ?? "")
     .digest("hex");
   const dir = cacheDir();
@@ -24,12 +24,14 @@ export async function cachedFetch(url: string, opts: GeoFetchOptions = {}): Prom
     const st = await stat(file);
     const ageDays = (Date.now() - st.mtimeMs) / 86_400_000;
     if (opts.maxAgeDays === undefined || ageDays < opts.maxAgeDays) {
-      return new Uint8Array(await readFile(file));
+      const kept = new Uint8Array(await readFile(file));
+      if (!opts.keep || opts.keep(kept)) return kept;
     }
   } catch {
     // Not cached
   }
   const buf = await geoRequest(url, opts);
+  if (opts.keep && !opts.keep(buf)) return buf;
   try {
     await mkdir(dir, { recursive: true });
     await writeFile(file, buf);

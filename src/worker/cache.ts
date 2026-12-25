@@ -19,12 +19,15 @@ async function cached(
   key: string,
   maxAgeDays: number,
   load: () => Promise<Uint8Array>,
+  keep: (answer: Uint8Array) => boolean = () => true,
 ): Promise<Uint8Array> {
   const req = new Request(`https://garmin-mcp-app.cache/${key}`);
   const cache = await caches.open("garmin-mcp-app");
   const hit = await cache.match(req);
-  if (hit) return new Uint8Array(await hit.arrayBuffer());
+  const kept = hit && new Uint8Array(await hit.arrayBuffer());
+  if (kept && keep(kept)) return kept;
   const buf = await load();
+  if (!keep(buf)) return buf;
   try {
     const age = Math.round(maxAgeDays * 86_400);
     await cache.put(req, new Response(buf, { headers: { "Cache-Control": `max-age=${age}` } }));
@@ -36,8 +39,8 @@ async function cached(
 
 /** Map data (elevation tiles, Overpass), cached like the local disk cache. */
 export async function cacheGeoFetch(url: string, opts: GeoFetchOptions = {}) {
-  const key = await hex("SHA-1", `${url}\n${opts.body ?? ""}`);
-  return cached(`geo/${key}`, opts.maxAgeDays ?? 365, () => geoRequest(url, opts));
+  const key = await hex("SHA-1", `${opts.cacheAs ?? url}\n${opts.body ?? ""}`);
+  return cached(`geo/${key}`, opts.maxAgeDays ?? 365, () => geoRequest(url, opts), opts.keep);
 }
 
 /** One file of the replay's asset pack from its GitHub release, checked against the manifest. */

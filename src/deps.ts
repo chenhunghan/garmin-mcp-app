@@ -17,6 +17,10 @@ export interface Settings {
 export interface GeoFetchOptions {
   /** POST body (form-encoded); GET when absent. */
   body?: string;
+  /** Whether an answer is worth keeping; any other is asked for again next time. */
+  keep?: (answer: Uint8Array) => boolean;
+  /** The address to keep it under, when several addresses give the same answer. */
+  cacheAs?: string;
   /** Refetch after this many days; cached forever when absent. */
   maxAgeDays?: number;
   timeoutMs?: number;

@@ -1,10 +1,15 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodePng } from "../src/geo/png.ts";
 import { lonLatToPixel, projection, terrariumHeight, toLatLon, toLocal } from "../src/geo/dem.ts";
-import { buildingKind, osmColour, parseOverpass, surfaceOf } from "../src/geo/osm.ts";
+import { cachedFetch } from "../src/geo/fetch.ts";
+import { buildingKind, fetchOsm, osmColour, parseOverpass, surfaceOf } from "../src/geo/osm.ts";
 import { FURNITURE, TREE_GENUS } from "../src/geo/types.ts";
 import { decodeGrid, sampleGrid } from "../src/geo/types.ts";
+import { cacheGeoFetch } from "../src/worker/cache.ts";
 
 /** A tiny RGB PNG with the given filter bytes per row. */
 function png(width: number, rows: { filter: number; bytes: number[] }[]) {
@@ -285,5 +290,81 @@ describe("OpenStreetMap", () => {
     expect(buildingKind({ building: "garage" }, 3)).toBe("shed");
     expect(buildingKind({ building: "yes" }, 7)).toBe("house");
     expect(buildingKind({ building: "yes" }, 25)).toBe("apartments");
+  });
+});
+
+describe("the map caches", () => {
+  const p = projection(46.2, 8.5);
+  const route = [
+    { lat: 46.2, lon: 8.5 },
+    { lat: 46.201, lon: 8.501 },
+  ];
+  const road = JSON.stringify({
+    elements: [{ type: "way", tags: { highway: "residential" }, geometry: route }],
+  });
+  /** How Overpass says that it's too busy: a 200 without a map */
+  const busy = JSON.stringify({ elements: [], remark: "runtime error: Query timed out" });
+  let dir: string;
+  let requests: number;
+  /** The first `busyAddresses` addresses asked are too busy, the next ones answer with `body` */
+  const overpassAnswers = (body: string, busyAddresses = 0) => {
+    requests = 0;
+    vi.stubGlobal("fetch", async () => new Response(requests++ < busyAddresses ? busy : body));
+  };
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "garmin-mcp-app-map-"));
+    process.env.GARMIN_MCP_APP_CACHE = dir;
+    const stored = new Map<string, Response>();
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        match: async (r: Request) => stored.get(r.url)?.clone(),
+        put: async (r: Request, answer: Response) => void stored.set(r.url, answer),
+      }),
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.GARMIN_MCP_APP_CACHE;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.each([
+    ["on a computer", cachedFetch],
+    ["on Cloudflare", cacheGeoFetch],
+  ])("%s, keep the map but not a busy service's answer", async (_, geoFetch) => {
+    overpassAnswers(busy);
+    await expect(fetchOsm(p, route, geoFetch)).rejects.toThrow(/timed out/);
+    overpassAnswers(road);
+    expect((await fetchOsm(p, route, geoFetch)).roads).toHaveLength(1);
+    expect(requests).toBe(1);
+    overpassAnswers(road);
+    expect((await fetchOsm(p, route, geoFetch)).roads).toHaveLength(1);
+    expect(requests).toBe(0);
+  });
+
+  it.each([
+    ["on a computer", cachedFetch],
+    ["on Cloudflare", cacheGeoFetch],
+  ])("%s, don't ask the busy address again when another one gave the map", async (_, geoFetch) => {
+    overpassAnswers(road, 1);
+    expect((await fetchOsm(p, route, geoFetch)).roads).toHaveLength(1);
+    expect(requests).toBe(2);
+    overpassAnswers(road, 1);
+    expect((await fetchOsm(p, route, geoFetch)).roads).toHaveLength(1);
+    expect(requests).toBe(0);
+  });
+
+  it.each([
+    ["the busy answer", busy],
+    ["half a map", road.slice(0, 40)],
+  ])("ask again when an earlier version kept %s", async (_, kept) => {
+    overpassAnswers(kept);
+    const keepAll: typeof cachedFetch = (url, opts) =>
+      cachedFetch(url, { ...opts, keep: undefined, cacheAs: undefined });
+    await expect(fetchOsm(p, route, keepAll)).rejects.toThrow();
+    expect(readdirSync(dir)).toHaveLength(3);
+    overpassAnswers(road);
+    expect((await fetchOsm(p, route, cachedFetch)).roads).toHaveLength(1);
+    expect(requests).toBe(1);
   });
 });

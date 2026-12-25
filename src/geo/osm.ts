@@ -493,6 +493,25 @@ export function parseOverpass(json: { elements?: Element[] }, proj: Projection):
   return out;
 }
 
+/** An Overpass answer. It reports timeouts and memory limits as a 200 with a remark: they throw. */
+function parseAnswer(buf: Uint8Array): { elements?: Element[] } {
+  const json = JSON.parse(new TextDecoder().decode(buf)) as {
+    elements?: Element[];
+    remark?: string;
+  };
+  if (json.remark && !json.elements?.length) throw new Error(json.remark.slice(0, 120));
+  return json;
+}
+
+function isMap(buf: Uint8Array): boolean {
+  try {
+    parseAnswer(buf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchOsm(
   proj: Projection,
   route: { lat: number; lon: number }[],
@@ -502,14 +521,14 @@ export async function fetchOsm(
   const errors: string[] = [];
   for (const url of ENDPOINTS) {
     try {
-      const buf = await geoFetch(url, { body, maxAgeDays: 30, timeoutMs: 200_000 });
-      const json = JSON.parse(new TextDecoder().decode(buf)) as {
-        elements?: Element[];
-        remark?: string;
-      };
-      // Overpass reports timeouts and memory limits as a 200 with a remark
-      if (json.remark && !json.elements?.length) throw new Error(json.remark.slice(0, 120));
-      return parseOverpass(json, proj);
+      const buf = await geoFetch(url, {
+        body,
+        maxAgeDays: 30,
+        timeoutMs: 200_000,
+        keep: isMap,
+        cacheAs: ENDPOINTS[0],
+      });
+      return parseOverpass(parseAnswer(buf), proj);
     } catch (err) {
       errors.push(`${new URL(url).host}: ${err instanceof Error ? err.message : String(err)}`);
     }

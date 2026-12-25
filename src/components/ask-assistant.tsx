@@ -20,13 +20,14 @@ export function AskAssistant({ questions }: { questions: string[] }) {
         <button
           key={q}
           type="button"
-          disabled={sent !== null}
+          // One of these at a time; other questions (another week, other metrics) can be asked
+          disabled={sent !== null && questions.includes(sent)}
           onClick={async () => {
             setSent(q);
             try {
               await ask(q);
             } catch {
-              setSent(null);
+              setSent((cur) => (cur === q ? null : cur));
             }
           }}
           className="rounded-full border border-border/50 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted disabled:opacity-50 disabled:hover:bg-transparent"

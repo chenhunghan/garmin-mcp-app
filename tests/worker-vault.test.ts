@@ -215,6 +215,35 @@ describe("Vault", () => {
     expect(await vault.reserveGarminLogin("late", "known")).toEqual({ ok: true });
   });
 
+  it("allows 20 Garmin logins in any 15 minutes, also across the end of the first ones", async () => {
+    const { vault, advance } = setup();
+    let page = 0;
+    const logIn = () => vault.reserveGarminLogin(`page-${page++}`, "known");
+    expect(await logIn()).toEqual({ ok: true });
+    advance(LIMITS.loginWindowMs - 1000);
+    for (let i = 1; i < 20; i++) expect(await logIn()).toEqual({ ok: true });
+    advance(1000);
+    // The first one is 15 minutes old: one more, then the wait is for the other 19
+    expect(await logIn()).toEqual({ ok: true });
+    expect(await logIn()).toEqual({
+      ok: false,
+      scope: "server",
+      retryAfterMs: LIMITS.loginWindowMs - 1000,
+    });
+  });
+
+  it("still counts the logins that 0.17 stored as a number", async () => {
+    const { vault, storage, advance, now } = setup();
+    storage.map.set("rate:login:known", { count: 20, exp: now() + 60_000 });
+    expect(await vault.reserveGarminLogin("a", "known")).toEqual({
+      ok: false,
+      scope: "server",
+      retryAfterMs: 60_000,
+    });
+    advance(60_000);
+    expect(await vault.reserveGarminLogin("a", "known")).toEqual({ ok: true });
+  });
+
   it("a sign-in that ended isn't brought back by a step still running", async () => {
     const { vault } = setup();
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;

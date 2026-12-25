@@ -70,7 +70,7 @@ the stdio bundle contains nothing from `src/worker/`.
   allows 1,000 writes a day that token refreshes also need).
 - **Garmin logins are reserved before they're made** (`reserveGarminLogin`), so
   guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
-  across every tab that opens it, and 20 per 15 minutes for the server. A login
+  across every tab that opens it, and 20 in any 15 minutes for the server. A login
   over the limit is refused without ending the sign-in or the link, since one made
   before it may still finish. The member path asks for no password, so anyone can
   reach the Garmin step there: those logins have their own 20, so strangers can't use

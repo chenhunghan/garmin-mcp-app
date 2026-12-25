@@ -245,13 +245,14 @@ export class Vault {
 
   // ── Rate limits ───────────────────────────────────
 
-  /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
+  /** Counts one event in `bucket`; refused when the last `windowMs` had `limit` of them. */
   rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
     return this.serial(async () => {
-      const current = await this.bucket(bucket, windowMs);
-      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      const times = await this.recent(bucket, windowMs);
+      const retryAfterMs = this.wait(times, limit, windowMs);
+      if (retryAfterMs) return { ok: false, retryAfterMs };
       await this.sweep("rate:");
-      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      await this.record(bucket, times, windowMs);
       return { ok: true };
     });
   }
@@ -259,7 +260,7 @@ export class Vault {
   /**
    * Reserves one Garmin login from a sign-in page before it's made, so guesses
    * sent together can't pass the limits: 5 per sign-in, 5 per one-time link
-   * (across the sign-ins it opens), 20 per 15 minutes in all. `from`: "known"
+   * (across the sign-ins it opens), 20 in any 15 minutes in all. `from`: "known"
    * gave the password, an invite or a link; "open" is anyone (a returning
    * member too, until Garmin answers), counted apart so a stranger can't use up
    * the logins of the others.
@@ -285,24 +286,40 @@ export class Vault {
           scope: "server" as const,
         },
       ];
-      const reserved: { name: string; count: number; exp: number }[] = [];
+      const reserved: { name: string; times: number[]; windowMs: number }[] = [];
       for (const { name, limit, windowMs, scope } of buckets) {
-        const { count, exp } = await this.bucket(name, windowMs);
-        if (count >= limit) return { ok: false, scope, retryAfterMs: exp - this.now() };
-        reserved.push({ name, count: count + 1, exp });
+        const times = await this.recent(name, windowMs);
+        const retryAfterMs = this.wait(times, limit, windowMs);
+        if (retryAfterMs) return { ok: false, scope, retryAfterMs };
+        reserved.push({ name, times, windowMs });
       }
       await this.sweep("rate:");
-      for (const { name, count, exp } of reserved) {
-        await this.storage.put(`rate:${name}`, { count, exp });
-      }
+      for (const { name, times, windowMs } of reserved) await this.record(name, times, windowMs);
       return { ok: true };
     });
   }
 
-  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
+  /** When a bucket's events in the last `windowMs` were, oldest first. */
+  private async recent(name: string, windowMs: number): Promise<number[]> {
+    const rec = await this.storage.get<{ times?: number[]; count: number; exp: number }>(
+      `rate:${name}`,
+    );
+    if (!rec) return [];
+    // 0.17 and before kept how many there were since the window began
+    const times = rec.times ?? Array<number>(rec.count).fill(rec.exp - windowMs);
+    return times.filter((at) => at > this.now() - windowMs);
+  }
+
+  /** How long until another event fits; 0 when it does now. */
+  private wait(times: number[], limit: number, windowMs: number): number {
+    return times.length < limit ? 0 : times.at(-limit)! + windowMs - this.now();
+  }
+
+  private async record(name: string, times: number[], windowMs: number): Promise<void> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
-    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
+    // `count` is what a server set back to an older version reads
+    const rec = { times: [...times, now], count: times.length + 1, exp: now + windowMs };
+    await this.storage.put(`rate:${name}`, rec);
   }
 
   // ── Garmin tokens and owner ───────────────────────

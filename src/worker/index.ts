@@ -80,14 +80,13 @@ async function limitRegistration(request: Request, env: Env): Promise<Response |
 const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fetch"]> } = {
   async fetch(request, env, ctx) {
     const { props } = ctx as ExecutionContext & { props?: GrantProps };
-    const person = await personOf(env, props ?? {});
-    if (!person) {
+    if (!(await personOf(env, props ?? {}))) {
       return Response.json(
         { error: "invalid_token", error_description: "This connection ended: connect again" },
         { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
       );
     }
-    const deps = await remoteDeps(env, new URL(request.url).origin, person);
+    const deps = await remoteDeps(env, new URL(request.url).origin, props);
     return createMcpHandler(() => createServer(pkg.version, deps), { logger: QUIET }).fetch(
       request,
     );

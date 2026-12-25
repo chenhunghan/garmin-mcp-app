@@ -314,7 +314,9 @@ describe("a logout while a login is still at Garmin", () => {
     await server.connect("member", PARTNER, await server.invite());
     const [partner] = await server.vault().listMembers();
     const vault = server.vault(`member:${partner!.id}`);
-    const { auth } = await remoteDeps(server.env, "https://garmin.example", partner!.id);
+    const { auth } = await remoteDeps(server.env, "https://garmin.example", {
+      person: partner!.id,
+    });
     const logIn = async (email: string) => {
       const key = createPublicKey({
         key: Buffer.from(await auth.issueLoginKey(), "base64"),
@@ -395,6 +397,29 @@ describe("whose data an assistant gets", () => {
     await server.vault().moveTo({ garminId: "2", tokens });
     expect(await people()).toEqual(["owner", null, null, "owner"]);
   });
+
+  it("nor does a request of theirs that's under way when it moves get the new account", () =>
+    atEveryMoment(async (server) => {
+      await server.connect("owner", PARTNER);
+      await server.invite();
+      await server.connect("member", PARTNER);
+      const grant = server.grants[1]!.props;
+      const { oauth1, oauth2 } = (await server.vault().loadTokens())!;
+      const own = { oauth1: { ...oauth1, oauth_token: `tok-${OWNER}` }, oauth2 };
+      let reads: string | undefined;
+      return {
+        // What each request does (index.ts), until it asks Garmin
+        first: async () => {
+          if (!(await personOf(server.env, grant))) return;
+          const deps = await remoteDeps(server.env, "https://garmin.example", grant);
+          const client = deps.getClient();
+          await client.resume().catch(() => undefined);
+          reads = client.tokens.oauth1?.oauth_token;
+        },
+        during: () => server.vault().moveTo({ garminId: "1", tokens: own }),
+        check: async () => expect(reads).not.toBe(`tok-${OWNER}`),
+      };
+    }));
 
   it("the settings end those that don't say how they were connected", async () => {
     const server = new Server();

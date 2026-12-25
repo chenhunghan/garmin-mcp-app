@@ -108,8 +108,8 @@ the stdio bundle contains nothing from `src/worker/`.
   grant's `userId`); grants from before households have no props and are the
   owner's: they took the password. The owner's also say how they were made
   (`props.by`): with the password, or with the Garmin account that was the owner's
-  then. The latter count only while it still is, checked on every request and
-  renewal. 0.13 to 0.17 didn't say: those count until the next switch, or until the
+  then. The latter count only while it still is, checked on every renewal and every
+  request, there once more after reading the tokens (the server may move in between). 0.13 to 0.17 didn't say: those count until the next switch, or until the
   owner chooses Your Garmin → Disconnect all assistants in the settings, which also
   helps where the server was switched before the update. A member joins with a one-time invite (8 characters, 40 bits, a week,
   sealed at rest; wrong codes count toward the per-IP passphrase lockout) and is

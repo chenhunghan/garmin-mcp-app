@@ -6,9 +6,10 @@
  */
 import { GarminAuthError, GarminClient } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
+import { personOf, type GrantProps } from "./authorize.js";
 import { cacheGeoFetch, cacheReadAsset } from "./cache.js";
 import { Sealer } from "./crypto.js";
-import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
+import { encryptionKey, personVault, vaultOf, type Env } from "./env.js";
 import { WrongAccountError, garminLogin, garminMfa, keep } from "./signin.js";
 import { createSignInLink } from "./signin-link.js";
 import { LIMITS } from "./vault.js";
@@ -38,8 +39,9 @@ function loadAppHtml(env: Env, origin: string): Promise<string> {
 export async function remoteDeps(
   env: Env,
   origin: string,
-  person: Person = "owner",
+  grant: GrantProps = {},
 ): Promise<ServerDeps> {
+  const person = grant.person || "owner";
   const vault = personVault(env, person);
   const timeZone = await vault.getTimeZone();
   let client: GarminClient | undefined;
@@ -53,7 +55,12 @@ export async function remoteDeps(
     getClient: () =>
       (client ??= new GarminClient({
         storage: {
-          load: () => vault.freshTokens(),
+          load: async () => {
+            const tokens = await vault.freshTokens();
+            // Asked again now that they're read: the server may have moved to
+            // another account since this request was let in
+            return (await personOf(env, grant)) ? tokens : null;
+          },
           // Only the client's own refreshes save here (sign-ins go through keep())
           save: async (oauth1, oauth2) => {
             if (!(await vault.saveRefreshedTokens({ oauth1, oauth2 })))

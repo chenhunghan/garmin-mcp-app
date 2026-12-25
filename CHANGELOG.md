@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.1...garmin-mcp-app-v0.18.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **workouts:** a boolean additionalProperties in the workout tools' schema ([#102](https://github.com/chenhunghan/garmin-mcp-app/issues/102)) ([c3a646f](https://github.com/chenhunghan/garmin-mcp-app/commit/c3a646f8af26ce9028f025f1af249e00df7f8499))
+* **workouts:** send every field of a workout, and take back what get-workout gave ([#104](https://github.com/chenhunghan/garmin-mcp-app/issues/104)) ([bd8dee4](https://github.com/chenhunghan/garmin-mcp-app/commit/bd8dee451180a2aa2a050dde751dd1b8198e8635))
+
 ## [0.18.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.0...garmin-mcp-app-v0.18.1) (2026-12-25)
 
 

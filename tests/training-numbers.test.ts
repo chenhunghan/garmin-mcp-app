@@ -126,3 +126,34 @@ it.each([
   expect(context.daysSinceLastRun).toBe(0);
   expect(context.recentRuns[0].startTimeLocal.slice(0, 10)).toBe(date);
 });
+
+/** Garmin's answer to everything that matches, until the end of the test. */
+const answers = (what: RegExp, status: number) =>
+  mock.use(
+    http.all(
+      ({ request }) => what.test(request.url),
+      () => new HttpResponse(null, { status }),
+    ),
+  );
+
+it("the run planner names what couldn't be loaded, and gives no sum of it", async () => {
+  answers(/\/activities\?|\/hrv\//, 500);
+  const context = await ask("get-training-context", SUNDAY);
+  expect(context.failed).toEqual(["activities", "HRV"]);
+  expect(context).toMatchObject({ weeklyVolume: null, recentRuns: null, daysSinceLastRun: null });
+  expect(context.hrv).toBeNull();
+  expect(context.sleep).not.toBeNull();
+
+  mock.resetHandlers();
+  runs(() => 0);
+  const rest = await ask("get-training-context", SUNDAY);
+  expect(rest).toMatchObject({ failed: [], weeklyVolume: { distanceKm: 0, count: 0 } });
+});
+
+it("the run planner fails when nothing could be loaded", async () => {
+  answers(/connectapi/, 429);
+  expect(await call("get-training-context", SUNDAY)).toEqual({
+    isError: true,
+    text: "Rate limit exceeded",
+  });
+});

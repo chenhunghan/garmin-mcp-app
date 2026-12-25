@@ -488,7 +488,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Training Context",
       description:
-        "Collects comprehensive training context for workout planning: recent running activities, sleep, HRV, training readiness, body battery, VO2 max, and training status. Use this before planning a workout.",
+        "Collects comprehensive training context for workout planning: recent running activities, sleep, HRV, training readiness, body battery, VO2 max, and training status. `failed` names what couldn't be loaded, which isn't the same as having none. Use this before planning a workout.",
       inputSchema: z.object({
         date: z.string().describe("Reference date (YYYY-MM-DD), typically today"),
       }),
@@ -529,6 +529,20 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
           const val = <T>(r: PromiseSettledResult<T>): T | null =>
             r.status === "fulfilled" ? r.value : null;
 
+          // Named, or "couldn't be loaded" would read as "there's none"
+          const failures = Object.entries({
+            activities: activitiesResult,
+            sleep: sleepResult,
+            HRV: hrvResult,
+            "training readiness": readinessResult,
+            "body battery": batteryResult,
+            "VO2 max": vo2Result,
+            "training status": statusResult,
+          }).flatMap(([name, r]) => (r.status === "rejected" ? [{ name, reason: r.reason }] : []));
+          if (failures.length === 7) {
+            throw (failures.find((f) => needsSignIn(f.reason)) ?? failures[0]).reason;
+          }
+
           // Filter to running activities
           const allActivities = val(activitiesResult) ?? [];
           const runningActivities = allActivities.filter((a) => {
@@ -566,10 +580,12 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             count: runsThisWeek.length,
           };
 
+          const noRuns = activitiesResult.status === "rejected";
           return {
-            recentRuns: recentRuns.map(shapeActivity),
+            failed: failures.map((f) => f.name),
+            recentRuns: noRuns ? null : recentRuns.map(shapeActivity),
             daysSinceLastRun,
-            weeklyVolume,
+            weeklyVolume: noRuns ? null : weeklyVolume,
             sleep: shapeSleep(val(sleepResult)),
             hrv: shapeHrv(val(hrvResult)),
             // Garmin returns readiness as a list of readings and training status

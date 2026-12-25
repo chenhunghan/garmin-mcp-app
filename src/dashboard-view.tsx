@@ -631,6 +631,9 @@ export function DashboardView({
     };
     if (!missing.length && meta.current.has(range)) {
       assemble();
+      // What's still on its way, or failed, was for another selection
+      setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);

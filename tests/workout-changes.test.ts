@@ -214,3 +214,32 @@ it("removing what's gone already says so: the first answer may have been lost", 
   await call("delete-workout", { workoutId });
   expect((await call("delete-workout", { workoutId })).text).toContain("deleted already");
 });
+
+it.each([
+  ["create-workout", CREATE, {}],
+  ["update-workout", /^PUT /, { workoutId: 1 }],
+])("%s sends every field of the segments to Garmin", async (tool, request, id) => {
+  const segment = (segmentOrder: number, sportTypeId: number, sportTypeKey: string) => ({
+    segmentOrder,
+    sportType: { sportTypeId, sportTypeKey, displayOrder: sportTypeId },
+    poolLength: 25,
+    poolLengthUnit: { unitId: 1, unitKey: "meter" },
+    estimatedDurationInSecs: 600,
+    description: null,
+    workoutSteps: [{ type: "ExecutableStepDTO", stepOrder: 1, strokeType: { strokeTypeId: 6 } }],
+  });
+  const workoutSegments = [segment(1, 3, "swimming"), segment(2, 2, "cycling")];
+  let sent: unknown;
+  mock.use(
+    http.all(
+      ({ request: r }) => request.test(`${r.method} ${new URL(r.url).pathname}`),
+      async ({ request: r }) => {
+        sent = await r.json();
+        return HttpResponse.json({ workoutId: 1 });
+      },
+    ),
+  );
+  const { isError } = await call(tool, { ...id, workout: { ...raw("Swim"), workoutSegments } });
+  expect(isError).toBe(false);
+  expect(sent).toMatchObject({ workoutSegments });
+});

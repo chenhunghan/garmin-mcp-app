@@ -118,7 +118,9 @@ const workoutBodySchema = {
         })
         .describe("Sport type"),
       workoutSegments: z
-        .array(z.record(z.string(), z.unknown()))
+        // Whatever a segment has goes to Garmin (pool length, estimates, …). Zod writes this as
+        // `additionalProperties: {}`; `true` means the same, and clients that only take a boolean read it
+        .array(z.record(z.string(), z.unknown()).meta({ additionalProperties: true }))
         .describe(
           "Array of workout segments containing steps (warmup, intervals, cooldown). Each segment has sportType and workoutSteps array.",
         ),

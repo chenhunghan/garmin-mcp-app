@@ -18,6 +18,7 @@ import {
 } from "@/components/workout-steps.tsx";
 import { useAppActions } from "@/lib/app-actions.tsx";
 import { formatDate, parseDate } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import type { ToolArgs } from "@/lib/tool-args.ts";
 
 type CallTool = (
@@ -249,37 +250,43 @@ export function TrainingWeekView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchWeek = useCallback(
     async (startDate: string) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
         const result = await callTool("show-training-week", { startDate });
-        setWeek(result as unknown as TrainingWeek);
+        if (isNewest()) setWeek(result as unknown as TrainingWeek);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load the training week");
+        if (isNewest())
+          setError(err instanceof Error ? err.message : "Failed to load the training week");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {
     fetchWeek(start);
   }, [fetchWeek, start]);
 
+  // `week` isn't the one in the header: that one is still loading, or couldn't be loaded
+  const otherWeek = week !== null && week.startDate !== start;
+
   // Tell Claude which week the user is looking at
   useEffect(() => {
-    if (!week || !canShareContext) return;
+    if (!week || otherWeek || !canShareContext) return;
     shareContext(weekContext(week, today), {
       view: "week",
       startDate: week.startDate,
       endDate: week.endDate,
       summary: week.summary,
     }).catch(() => {});
-  }, [week, canShareContext, shareContext, today]);
+  }, [week, otherWeek, canShareContext, shareContext, today]);
 
   const questions = useMemo(() => (week ? weekQuestions(week, today) : []), [week, today]);
   const thisWeek = mondayOf(new Date());
@@ -328,10 +335,10 @@ export function TrainingWeekView({
         {!week && loading && (
           <div className="text-sm text-muted-foreground">Loading training week…</div>
         )}
-        {week && s && (
+        {week && s && !(otherWeek && error) && (
           // Keep the previous week on screen (dimmed) while the next one loads
           <div
-            className={`flex flex-col gap-4 transition-opacity ${loading ? "opacity-50" : ""}`}
+            className={`flex flex-col gap-4 transition-opacity ${loading || otherWeek ? "opacity-50" : ""}`}
             aria-busy={loading}
           >
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -472,7 +479,7 @@ export function TrainingWeekView({
               })}
             </ol>
 
-            <AskAssistant questions={questions} />
+            <AskAssistant questions={otherWeek ? [] : questions} />
           </div>
         )}
       </CardContent>

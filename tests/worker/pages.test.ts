@@ -593,7 +593,15 @@ describe("settings", () => {
     for (let i = 0; i < 4; i++) res = await tryOne();
     await seePage(res, flow, "1 Too many tries");
     // Every page behind it asks for the password too
-    for (const page of ["?see=garmin", "?see=family", "?see=updates", "?person=x", "?invite=x"]) {
+    for (const page of [
+      "?see=garmin",
+      "?see=disconnect",
+      "?see=disconnected",
+      "?see=family",
+      "?see=updates",
+      "?person=x",
+      "?invite=x",
+    ]) {
       expect(await (await new Browser(ip()).send(`/owner${page}`)).text()).toContain("passphrase");
     }
   });
@@ -613,6 +621,8 @@ describe("settings", () => {
     await invite(owner);
     expect(await see("", "2 List")).toContain("You and 1 more");
     expect(await see("?see=garmin", "3 Garmin")).toContain("As Owner Runner.");
+    await see("?see=disconnect", "4 Disconnect all assistants");
+    await see("?see=disconnected", "5 All assistants disconnected");
     const family = await see("?see=family", "3 Family");
     const waiting = /href="(\/owner\?invite=[^"]+)"/.exec(family)![1]!;
     await seePage(await owner.send(waiting), flow, "4 Invitation");

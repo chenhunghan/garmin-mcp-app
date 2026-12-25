@@ -447,10 +447,26 @@ export class Vault {
     if (member) return member;
     this.tokenGeneration++;
     await this.storage.put("owner", garminId);
+    await this.endOldGrants();
     await this.storage.put("tokens", sealed);
     if (name) await this.storage.put("name", name);
     else await this.storage.delete("name");
     return null;
+  }
+
+  /**
+   * Whether an assistant connected as the owner without the password still is:
+   * `by` is the Garmin account it was done with, which has to be the owner's
+   * now. Without `by` it's from 0.17 or before, which didn't say how: those
+   * count until the server moves to another account, or endOldGrants().
+   */
+  async ownerGrantStands(by?: string): Promise<boolean> {
+    if (by === undefined) return !(await this.storage.get<boolean>("old-grants-ended"));
+    return (await this.getOwner()) === by;
+  }
+
+  async endOldGrants(): Promise<void> {
+    await this.storage.put("old-grants-ended", true);
   }
 
   // ── Settings ──────────────────────────────────────

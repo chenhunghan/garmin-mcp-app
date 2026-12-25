@@ -55,6 +55,26 @@ import {
 } from "./signin.js";
 import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js";
 
+/** What an assistant's grant says about who connected it. */
+export interface GrantProps {
+  person?: Person;
+  /** The owner's: "password", or the Garmin account that was the owner's when they signed in with it */
+  by?: string;
+}
+
+/**
+ * Whose data a grant gives; null when it ended: a member was removed, or the
+ * server moved on from the Garmin account it was made with. Grants from before
+ * households say nothing: they took the password.
+ */
+export async function personOf(env: Env, { person, by }: GrantProps): Promise<Person | null> {
+  if (!person || (person === "owner" && by === "password")) return "owner";
+  const vault = vaultOf(env);
+  const stands =
+    person === "owner" ? await vault.ownerGrantStands(by) : await vault.getMember(person);
+  return stands ? person : null;
+}
+
 const COOKIE = "__Host-rc-";
 /** The code of the invitation opened in this browser (join.ts), for a day. */
 const INVITE_COOKIE = "__Host-rc-invite";
@@ -354,7 +374,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     delete tx.mfaState;
     return show();
   }
-  return finish(env, placed.person, id, tx);
+  return finish(env, placed.person, id, tx, signedIn.garminId);
 }
 
 type Refused = { refused: [title: string, next: string] };
@@ -464,6 +484,7 @@ async function finish(
   person: Person,
   id: string,
   tx: SignInTransaction,
+  garminId?: string,
 ): Promise<Response> {
   const vault = vaultOf(env);
   await vault.deleteSignIn(id);
@@ -479,14 +500,14 @@ async function finish(
     if (tx.invite) headers.append("Set-Cookie", inviteCookie(""));
     const request = tx.authRequest!;
     // Grants belong to the person (removing a member revokes theirs); each
-    // app (Claude, ChatGPT) gets its own. Grants from before households have
-    // no props: they're the owner's.
+    // app (Claude, ChatGPT) gets its own.
+    const by = tx.role === "owner" ? "password" : garminId;
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request,
       userId: person,
       metadata: {},
       scope: request.scope,
-      props: { person },
+      props: { person, ...(person === "owner" && { by }) } satisfies GrantProps,
     });
     return page({
       title: "Done",
@@ -591,7 +612,7 @@ const STEPS: Record<SignInTransaction["stage"], ShowStep> = {
   mfa: (_tx, form, shown) => codeStep(form, shown),
   switch: (tx, form) => ({
     title: "Use this Garmin account instead?",
-    body: `<p>You used another one before. All your assistants will see this one.</p>${form(
+    body: `<p>You used another one before. All your assistants will see this one. You may have to connect some again.</p>${form(
       "",
       `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
 <div class="end"><button class="go" name="switch" value="yes">Use this one</button><button class="quiet" name="switch" value="no">Keep the other one</button></div>`,

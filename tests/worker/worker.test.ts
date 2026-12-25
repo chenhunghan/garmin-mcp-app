@@ -605,6 +605,72 @@ describe("self-hosted Worker", () => {
   });
 });
 
+describe("whose assistants see the owner's Garmin", () => {
+  beforeAll(() => freshWorker(), 60_000);
+
+  /** The owner connects an assistant, logging in to Garmin with `email` where that's asked. */
+  async function ownerConnect(email = ""): Promise<string> {
+    const id = await registerClient();
+    const { browser, verifier } = await startAuthorize(id);
+    await browser.post("/authorize", { passphrase: PASSPHRASE });
+    if (email) await browser.post("/authorize", { email, password: "x" });
+    if (browser.html.includes('name="switch"')) {
+      await browser.post("/authorize", { switch: "yes", account: accountAsked(browser.html) });
+    }
+    return exchangeCode(id, goesTo(browser.html), verifier);
+  }
+  async function invite(): Promise<string> {
+    const owner = await ownerPage();
+    const res = await ownerAction(owner, { action: "invite" });
+    await owner.send(res.headers.get("Location")!);
+    return /\/join\?code=([A-Z0-9]{8})/.exec(owner.html)![1]!;
+  }
+  const refused = async (token: string) => {
+    const headers = { Authorization: `Bearer ${token}` };
+    return (await fetchWorker("/mcp", { method: "POST", headers, body: "{}" })).status === 401;
+  };
+
+  let owners: string;
+  let members: string;
+
+  it("not those of someone whose Garmin the server had before the owner moved it to their own", async () => {
+    owners = await ownerConnect("member@example.com");
+    const partner = await memberConnect("member@example.com", await invite());
+    expect(await stepsOf(partner.token!)).toBe(5000);
+
+    const client = await mcpClient(owners);
+    await client.callTool({ name: "garmin-logout" });
+    await client.close();
+    const next = await ownerConnect("owner@example.com");
+    expect(await stepsOf(next)).toBe(9000);
+    // The owner's own from before see the new account, as the page said
+    expect(await stepsOf(owners)).toBe(9000);
+
+    expect(await refused(partner.token!)).toBe(true);
+    // No new token either: that's when an assistant asks to be connected again
+    const renewed = await partner.renew!();
+    expect(renewed.status).toBe(400);
+    expect(await renewed.json()).toMatchObject({ error: "invalid_grant" });
+
+    // Their own Garmin is theirs to connect, once they're invited
+    members = (await memberConnect("member@example.com", await invite())).token!;
+    expect(await stepsOf(members)).toBe(5000);
+  });
+
+  it("none after the owner disconnects all; the family's stay", async () => {
+    const own = await memberConnect("owner@example.com");
+    expect(await stepsOf(own.token!)).toBe(9000);
+    const owner = await ownerPage();
+    const res = await ownerAction(owner, { action: "disconnect" });
+    await owner.send(res.headers.get("Location")!);
+    expect(owner.html).toContain("All assistants are disconnected");
+    expect([await refused(owners), await refused(own.token!)]).toEqual([true, true]);
+    expect(await stepsOf(members)).toBe(5000);
+    // Garmin itself is still connected: the password is enough
+    expect(await stepsOf(await ownerConnect())).toBe(9000);
+  });
+});
+
 describe("sign-in limits", () => {
   /** A fresh server where someone was invited: people who aren't the owner can try too. */
   async function openServer(): Promise<void> {

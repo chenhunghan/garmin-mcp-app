@@ -115,6 +115,12 @@ export class GarminVault extends DurableObject<Env> {
   moveTo(account: NonNullable<SignInTransaction["switchTo"]>) {
     return this.vault.moveTo(account);
   }
+  ownerGrantStands(by?: string) {
+    return this.vault.ownerGrantStands(by);
+  }
+  endOldGrants() {
+    return this.vault.endOldGrants();
+  }
   getSettings() {
     return this.vault.getSettings();
   }

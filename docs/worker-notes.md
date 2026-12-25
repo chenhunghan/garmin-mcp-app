@@ -94,6 +94,7 @@ the stdio bundle contains nothing from `src/worker/`.
   (`moveTo`) and keeping any sign-in (`keepAccount`) are one Durable Object call
   each, so the server never says one account and reads another's data, and each
   looks again for a member with that account: the page may have been open for minutes.
+  Assistants connected with the old account's Garmin login alone (Household) end with it.
 - **A changed TOKEN_ENCRYPTION_KEY** makes the sealed records unreadable: they're
   dropped (sign in to Garmin again), while a short key fails loudly and the
   `/` says so.
@@ -105,7 +106,12 @@ the stdio bundle contains nothing from `src/worker/`.
   reads a secret too.
 - **Household:** grants carry `props.person` ("owner" or a member id, also the
   grant's `userId`); grants from before households have no props and are the
-  owner's. A member joins with a one-time invite (8 characters, 40 bits, a week,
+  owner's: they took the password. The owner's also say how they were made
+  (`props.by`): with the password, or with the Garmin account that was the owner's
+  then. The latter count only while it still is, checked on every request and
+  renewal. 0.13 to 0.17 didn't say: those count until the next switch, or until the
+  owner chooses Your Garmin → Disconnect all assistants in the settings, which also
+  helps where the server was switched before the update. A member joins with a one-time invite (8 characters, 40 bits, a week,
   sealed at rest; wrong codes count toward the per-IP passphrase lockout) and is
   recognized afterwards by their Garmin account, so they have no password. The
   owner's Garmin account on the member path is the owner (Garmin credentials

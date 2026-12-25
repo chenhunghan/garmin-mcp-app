@@ -176,27 +176,42 @@ export async function startAuthorize(
   return { browser, verifier, res };
 }
 
-export async function exchangeCode(
+const askForToken = (fields: Record<string, string>) =>
+  fetchWorker("/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ resource: `${ORIGIN}/mcp`, ...fields }),
+  });
+
+/** What an app gets for its code: a token, and how it asks for the next one. */
+export async function exchangeTokens(
   clientId: string,
   location: string,
   verifier: string,
   redirect = REDIRECT,
 ) {
-  const code = new URL(location).searchParams.get("code")!;
-  const res = await fetchWorker("/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: clientId,
-      redirect_uri: redirect,
-      resource: `${ORIGIN}/mcp`,
-    }),
+  const res = await askForToken({
+    grant_type: "authorization_code",
+    code: new URL(location).searchParams.get("code")!,
+    code_verifier: verifier,
+    client_id: clientId,
+    redirect_uri: redirect,
   });
   expect(res.status).toBe(200);
-  return ((await res.json()) as { access_token: string }).access_token;
+  const got = (await res.json()) as { access_token: string; refresh_token: string };
+  return {
+    token: got.access_token,
+    renew: () =>
+      askForToken({
+        grant_type: "refresh_token",
+        refresh_token: got.refresh_token,
+        client_id: clientId,
+      }),
+  };
+}
+
+export async function exchangeCode(...args: Parameters<typeof exchangeTokens>): Promise<string> {
+  return (await exchangeTokens(...args)).token;
 }
 
 export async function mcpClient(

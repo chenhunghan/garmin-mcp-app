@@ -5,8 +5,9 @@
  * which is where Cloudflare lets other requests in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleAuthorize } from "../src/worker/authorize.ts";
+import { handleAuthorize, personOf, type GrantProps } from "../src/worker/authorize.ts";
 import type { Env } from "../src/worker/env.ts";
+import { handleOwner } from "../src/worker/owner.ts";
 import { Vault, type VaultStorage } from "../src/worker/vault.ts";
 import { FakeGarmin } from "./support/garmin.ts";
 
@@ -44,7 +45,7 @@ function mapStorage(): VaultStorage & { map: Map<string, unknown> } {
   };
 }
 
-type Grant = { userId: string; props: { person: string } };
+type Grant = { id: string; userId: string; props: GrantProps };
 
 class Server {
   private vaults = new Map<string, { vault: Vault; stored: Map<string, unknown> }>();
@@ -72,8 +73,14 @@ class Server {
       parseAuthRequest: async () => ({ redirectUri: "https://claude.ai/api/mcp/auth_callback" }),
       describeConsent: async () => ({ redirectHost: "claude.ai", redirectIsLoopback: false }),
       completeAuthorization: async ({ userId, props }: Grant) => {
-        this.grants.push({ userId, props });
+        this.grants.push({ id: `grant-${this.grants.length}`, userId, props });
         return { redirectTo: "https://claude.ai/api/mcp/auth_callback?code=x" };
+      },
+      listUserGrants: async (userId: string) => ({
+        items: this.grants.filter((g) => g.userId === userId),
+      }),
+      revokeGrant: async (id: string) => {
+        this.grants = this.grants.filter((g) => g.id !== id);
       },
     },
   } as unknown as Env;
@@ -103,6 +110,19 @@ class Server {
   }
   async invite(): Promise<string> {
     return (await this.vault().createInvite())!.code;
+  }
+  /** A button in the owner's settings */
+  async press(fields: Record<string, string>): Promise<Response> {
+    const Cookie = `__Host-rc-owner=${await this.vault().createSession()}`;
+    const settings = (init?: RequestInit) =>
+      handleOwner(
+        new Request("https://garmin.example/owner", { headers: { Cookie }, ...init }),
+        this.env,
+        "1.0.0",
+        () => undefined,
+      );
+    const csrf = /name="csrf" value="([^"]+)"/.exec(await (await settings()).text())![1]!;
+    return settings({ method: "POST", body: new URLSearchParams({ csrf, ...fields }) });
   }
   /** Whose Garmin the server says it has, and whose data it reads */
   async linked() {
@@ -240,5 +260,39 @@ describe("the owner moves the server to another Garmin account", () => {
 
     await server.connect("member", PARTNER);
     expect(server.grants.at(-1)!.props.person).toBe(partner!.id);
+  });
+});
+
+describe("whose data an assistant gets", () => {
+  /** What versions 0.13 to 0.17 wrote for the owner, with the password or without */
+  const OLD = { person: "owner" };
+
+  it("one connected as the owner by their Garmin alone ends when the server moves on from it", async () => {
+    const server = new Server();
+    await server.connect("owner", OWNER);
+    await server.invite();
+    await server.connect("member", OWNER);
+    const [withPassword, withGarmin] = server.grants.map((g) => g.props);
+    const people = async () => [
+      await personOf(server.env, withPassword!),
+      await personOf(server.env, withGarmin!),
+      await personOf(server.env, OLD),
+      // From before households
+      await personOf(server.env, {}),
+    ];
+    expect(await people()).toEqual(["owner", "owner", "owner", "owner"]);
+
+    const tokens = (await server.vault().loadTokens())!;
+    await server.vault().moveTo({ garminId: "2", tokens });
+    expect(await people()).toEqual(["owner", null, null, "owner"]);
+  });
+
+  it("the settings end those that don't say how they were connected", async () => {
+    const server = new Server();
+    await server.connect("owner", OWNER);
+    expect(await personOf(server.env, OLD)).toBe("owner");
+    await server.press({ action: "disconnect" });
+    expect(await personOf(server.env, OLD)).toBeNull();
+    expect(server.grants).toEqual([]);
   });
 });

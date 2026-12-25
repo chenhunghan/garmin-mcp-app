@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { type App, useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { StepsChart } from "./steps-chart.tsx";
 import { ActivitiesChart } from "./activities-chart.tsx";
@@ -418,42 +418,46 @@ export function GarminApp() {
                 {loading ? "Logging out..." : "Log out"}
               </Button>
             </div>
-            {visibleCharts?.has("run-planner") && (
-              <RunPlanner
-                key={JSON.stringify(toolArgs ?? null)}
-                callTool={callTool}
-                args={toolArgs}
-              />
-            )}
-            {visibleCharts?.has("steps") && <StepsChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("activities") && (
-              <ActivitiesChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("heart-rate") && (
-              <HeartRateChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("sleep") && <SleepChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("training") && (
-              <TrainingChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("race-predictions") && (
-              <RacePredictionsChart callTool={callTool} args={toolArgs} />
-            )}
-            {visibleCharts?.has("hr-zones") && <HrZonesChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("stress") && <StressChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("splits") && <SplitsChart callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("workouts") && <WorkoutsView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("briefing") && <BriefingView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("week") && <TrainingWeekView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("replay") && <RunReplayView callTool={callTool} args={toolArgs} />}
-            {visibleCharts?.has("dashboard") && (
-              <DashboardView
-                key={JSON.stringify(toolArgs ?? null)}
-                callTool={callTool}
-                args={toolArgs}
-                data={toolData}
-              />
-            )}
+            {/* Another tool call starts its view over: nothing of the one before stays */}
+            <Fragment key={JSON.stringify(toolArgs ?? null)}>
+              {visibleCharts?.has("run-planner") && (
+                <RunPlanner callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("steps") && <StepsChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("activities") && (
+                <ActivitiesChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("heart-rate") && (
+                <HeartRateChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("sleep") && <SleepChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("training") && (
+                <TrainingChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("race-predictions") && (
+                <RacePredictionsChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("hr-zones") && (
+                <HrZonesChart callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("stress") && <StressChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("splits") && <SplitsChart callTool={callTool} args={toolArgs} />}
+              {visibleCharts?.has("workouts") && (
+                <WorkoutsView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("briefing") && (
+                <BriefingView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("week") && (
+                <TrainingWeekView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("replay") && (
+                <RunReplayView callTool={callTool} args={toolArgs} />
+              )}
+              {visibleCharts?.has("dashboard") && (
+                <DashboardView callTool={callTool} args={toolArgs} data={toolData} />
+              )}
+            </Fragment>
           </div>
         </AppActionsContext.Provider>
       );

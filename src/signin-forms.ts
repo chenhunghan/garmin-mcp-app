@@ -150,6 +150,9 @@ export const lowerFirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 /** How to start over from a one-time link, as a sentence. */
 export const NEW_LINK = "Ask in your chat for a new link.";
 
+export const SIGNED_OUT_MEANWHILE =
+  "You logged out while this login was running, so it wasn't kept. Log in again.";
+
 export function garminError(err: unknown, code: boolean): Shown {
   const details = err instanceof Error ? err.message : String(err);
   if (err instanceof GarminRefusedError) {

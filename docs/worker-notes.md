@@ -132,7 +132,9 @@ the stdio bundle contains nothing from `src/worker/`.
   while they were decrypted, so no read hands out tokens deleted or replaced
   meanwhile. When the vault refuses a client's refresh because its account was
   signed out or replaced, the client drops its tokens and the request fails
-  instead of carrying on with that account.
+  instead of carrying on with that account. A logout also ends a login or code
+  that's still at Garmin: `clearTokens` notes the time, and `keepAccount` refuses
+  what was sent before it.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): daily, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), merges

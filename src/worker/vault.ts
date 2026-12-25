@@ -370,6 +370,8 @@ export class Vault {
   async clearTokens(): Promise<void> {
     this.tokenGeneration++;
     await this.storage.delete("tokens");
+    // Ends a login that's still at Garmin too (keepAccount)
+    if (!(await this.isRemoved())) await this.storage.put("signed-out", this.now());
   }
 
   /**
@@ -424,12 +426,20 @@ export class Vault {
 
   /**
    * Keeps a sign-in: account, tokens and name in one step, so neither a move to
-   * another account nor a removal can come in between.
+   * another account nor a removal can come in between. A logout since it started
+   * wins over it.
    */
-  async keepAccount({ garminId, tokens, name }: SignedIn): Promise<"kept" | "other" | "removed"> {
+  async keepAccount({
+    garminId,
+    tokens,
+    name,
+    startedAt,
+  }: SignedIn): Promise<"kept" | "other" | "removed" | "signed-out"> {
     const sealed = await this.sealer.seal("tokens", tokens);
     // Only storage calls from here on, so no other request runs in between
     if (await this.isRemoved()) return "removed";
+    const signedOut = await this.storage.get<number>("signed-out");
+    if (signedOut !== undefined && signedOut > startedAt) return "signed-out";
     if (!(await this.bindOwner(garminId))) return "other";
     this.tokenGeneration++;
     await this.storage.put("tokens", sealed);

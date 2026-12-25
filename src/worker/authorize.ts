@@ -51,6 +51,7 @@ import {
 import { checkSignInLink } from "./signin-link.js";
 import {
   MemberRemovedError,
+  SignedOutError,
   WrongAccountError,
   garminLogin,
   garminMfa,
@@ -415,6 +416,11 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       if (err instanceof MemberRemovedError) {
         return {
           refused: ["You were removed", "Ask the person who invited you for a new invitation."],
+        };
+      }
+      if (err instanceof SignedOutError) {
+        return {
+          refused: ["You logged out meanwhile", `This login wasn't saved. ${again(tx)}`],
         };
       }
       if (!(err instanceof WrongAccountError)) throw err;

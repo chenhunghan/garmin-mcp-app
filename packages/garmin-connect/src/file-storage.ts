@@ -12,6 +12,8 @@ const OAUTH1 = "oauth1_token.json";
 const OAUTH2 = "oauth2_token.json";
 const LOCK = "garmin-mcp-app.lock";
 const LEFTOVER = /^oauth[12]_token\.json\..+\.tmp$/;
+/** There while a sign-in is at Garmin. Every logout deletes it with the leftovers, also one by an older version. */
+const SIGNING_IN = `${OAUTH1}.signing-in.tmp`;
 
 /** Long enough for any program that writes the files in place to finish */
 const READ_TRIES = 10;
@@ -51,6 +53,23 @@ export class FileTokenStorage implements TokenStorage {
 
   async save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<void> {
     await this.changing(() => this.write(oauth1, oauth2));
+  }
+
+  /** Before a sign-in at Garmin, whose tokens then go to saveSignIn(). */
+  async startSignIn(): Promise<void> {
+    await this.changing(() => writeFile(join(this.dirPath, SIGNING_IN), "", { mode: 0o600 }));
+  }
+
+  /** Like save(), but false when someone logged out since startSignIn(), also in another process. */
+  async saveSignIn(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<boolean> {
+    return this.changing(async () => {
+      // Another sign-in that was saved meanwhile took the mark away too
+      const files = [SIGNING_IN, OAUTH1].map((name) => join(this.dirPath, name));
+      if (!files.some((file) => existsSync(file))) return false;
+      await this.write(oauth1, oauth2);
+      await rm(files[0]!, { force: true });
+      return true;
+    });
   }
 
   async saveRefreshed(

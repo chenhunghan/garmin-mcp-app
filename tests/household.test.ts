@@ -4,6 +4,8 @@
  * person does can run before any call to a vault that another's request makes,
  * which is where Cloudflare lets other requests in.
  */
+import { constants, createPublicKey, publicEncrypt } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkGrant,
@@ -11,6 +13,7 @@ import {
   personOf,
   type GrantProps,
 } from "../src/worker/authorize.ts";
+import { remoteDeps } from "../src/worker/deps.ts";
 import type { Env } from "../src/worker/env.ts";
 import { handleOwner } from "../src/worker/owner.ts";
 import { Vault, type VaultStorage } from "../src/worker/vault.ts";
@@ -32,14 +35,20 @@ const PARTNER = "partner@example.com";
 const ACCOUNTS: Record<string, { profileId: number; fullName: string }> = {
   [OWNER]: { profileId: 1, fullName: "Owner Runner" },
   [PARTNER]: { profileId: 2, fullName: "Partner Runner" },
+  "mfa@example.com": { profileId: 2, fullName: "Partner Runner" },
 };
 const MOVE = "Use this Garmin account instead?";
 
+/** Runs when Garmin is asked who just logged in */
+let atGarmin: () => Promise<unknown>;
+
 beforeEach(() => {
+  atGarmin = async () => undefined;
   const garmin = new FakeGarmin();
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const request = new Request(input, init);
     if (!request.url.endsWith("/socialProfile")) return garmin.answer(request);
+    await atGarmin();
     return Response.json(ACCOUNTS[request.headers.get("Authorization")!.slice("Bearer acc-".length)]);
   });
 });
@@ -272,6 +281,58 @@ describe("the owner moves the server to another Garmin account", () => {
 
     await server.connect("member", PARTNER);
     expect(server.grants.at(-1)!.props.person).toBe(partner!.id);
+  });
+});
+
+describe("a logout while a login is still at Garmin", () => {
+  const logOut = (server: Server, person = "owner") => async () => {
+    // A login takes seconds; here it's over within one tick of the clock
+    await sleep(5);
+    await server.vault(person).clearTokens();
+  };
+
+  it("on the page: the login isn't kept, and the next one is", async () => {
+    const server = new Server();
+    await server.connect("owner", OWNER);
+    await logOut(server)();
+    await sleep(5);
+    atGarmin = logOut(server);
+    const page = await server.connect("owner", OWNER);
+    expect(page.html).toContain("You logged out meanwhile");
+    expect(await server.vault().loadTokens()).toBeNull();
+    expect(server.grants).toHaveLength(1);
+
+    atGarmin = async () => undefined;
+    await sleep(5);
+    await server.connect("owner", OWNER);
+    expect(await server.linked()).toEqual({ account: "1", reads: "1" });
+  });
+
+  it("in the app, a member's login or code: it isn't kept", async () => {
+    const server = new Server();
+    await server.connect("owner", OWNER);
+    await server.connect("member", PARTNER, await server.invite());
+    const [partner] = await server.vault().listMembers();
+    const vault = server.vault(`member:${partner!.id}`);
+    const { auth } = await remoteDeps(server.env, "https://garmin.example", partner!.id);
+    const logIn = async (email: string) => {
+      const key = createPublicKey({
+        key: Buffer.from(await auth.issueLoginKey(), "base64"),
+        format: "der",
+        type: "spki",
+      });
+      const padding = constants.RSA_PKCS1_OAEP_PADDING;
+      const password = publicEncrypt({ key, padding, oaepHash: "sha256" }, Buffer.from("x"));
+      return auth.login(email, password.toString("base64"));
+    };
+
+    atGarmin = logOut(server, `member:${partner!.id}`);
+    await expect(logIn(PARTNER)).rejects.toThrow("You logged out while this login was running");
+    expect(await vault.loadTokens()).toBeNull();
+
+    expect(await logIn("mfa@example.com")).toEqual({ status: "needs_mfa" });
+    await expect(auth.submitMfa("123456")).rejects.toThrow("You logged out while");
+    expect(await vault.loadTokens()).toBeNull();
   });
 });
 

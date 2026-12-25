@@ -264,6 +264,21 @@ describe("files that aren't all there", () => {
   });
 });
 
+it("a sign-in counts unless someone logged out since it started and didn't sign in again", async () => {
+  const [here, elsewhere] = [new FileTokenStorage(dir), new FileTokenStorage(dir)];
+  await here.startSignIn();
+  await elsewhere.clear();
+  expect(await here.saveSignIn(oauth1("A"), oauth2("A"))).toBe(false);
+  expect(readdirSync(dir)).toEqual([]);
+
+  await here.startSignIn();
+  await elsewhere.startSignIn();
+  expect(await elsewhere.saveSignIn(oauth1("B"), oauth2("B"))).toBe(true);
+  expect(await here.saveSignIn(oauth1("A"), oauth2("A"))).toBe(true);
+  expect(await here.load()).toEqual({ oauth1: oauth1("A"), oauth2: oauth2("A") });
+  expect(readdirSync(dir).sort()).toEqual(["oauth1_token.json", "oauth2_token.json"]);
+});
+
 describe("several waiting for a process that ended during its turn", () => {
   const lock = () => join(dir, "garmin-mcp-app.lock");
   beforeEach(() => {

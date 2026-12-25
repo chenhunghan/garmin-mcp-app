@@ -574,6 +574,24 @@ describe("a new link to log in to Garmin", () => {
     expect(res.status).toBe(403);
     await seePage(res, flow, "Removed");
   });
+
+  it("tells someone who logged out meanwhile", async () => {
+    const token = await connectOwner();
+    const me = new Browser(ip());
+    await me.send(await signInLink(token));
+    const hold = holdProfile("owner@example.com");
+    const late = me.post("/signin", { email: "owner@example.com", password: "x" });
+    await hold.waiting(1);
+    const link = await signInLink(token);
+    hold.release();
+    const res = await late;
+    expect(res.status).toBe(403);
+    expect(await seePage(res, flow, "Logged out meanwhile")).toContain("logged out meanwhile");
+    // Logging in after it works
+    await me.send(link);
+    const again = await me.post("/signin", { email: "owner@example.com", password: "x" });
+    expect(await again.text()).toContain("Done. Go back to your chat.");
+  });
 });
 
 describe("settings", () => {

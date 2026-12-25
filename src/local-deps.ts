@@ -8,7 +8,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MfaState } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "./deps.js";
-import { getClient, newClient } from "./garmin.js";
+import { getClient, signInClient } from "./garmin.js";
 import { readSettings, updateSettings } from "./settings.js";
 import { cachedFetch } from "./geo/fetch.js";
 import { readAsset } from "./asset-store.js";
@@ -18,8 +18,7 @@ import { SignInPage } from "./signin-page.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// A sign-in gets its own client: the tools' one reads what it saved on the next call
-const signInPage = new SignInPage(newClient);
+const signInPage = new SignInPage(signInClient);
 /** The app's sign-in that waits for a code (one at a time), until a code is accepted */
 let appMfa: { state: MfaState; expiresAt: number } | undefined;
 
@@ -33,7 +32,8 @@ export function localDeps(): ServerDeps {
     auth: {
       issueLoginKey: async () => issueLoginKey(),
       login: async (email, encryptedPassword) => {
-        const result = await newClient().login(email, decryptWithLoginKey(encryptedPassword));
+        const password = decryptWithLoginKey(encryptedPassword);
+        const result = await (await signInClient()).login(email, password);
         if (result.status === "needs_mfa") {
           appMfa = { state: result.mfaState, expiresAt: Date.now() + SIGN_IN_LIMITS.signInMs };
         }
@@ -43,7 +43,7 @@ export function localDeps(): ServerDeps {
         if (!appMfa || appMfa.expiresAt <= Date.now()) {
           throw new Error("The sign-in expired, please start again");
         }
-        await newClient().submitMfa(code, appMfa.state);
+        await (await signInClient()).submitMfa(code, appMfa.state);
         appMfa = undefined;
       },
       signInRequired: async () => {

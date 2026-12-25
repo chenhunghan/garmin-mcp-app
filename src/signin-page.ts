@@ -50,11 +50,14 @@ export class SignInPage {
   private logins: number[] = [];
   /** One form at a time: a double click is one login, and each counts before the next */
   private queue: Promise<unknown> = Promise.resolve();
-  private newClient: () => GarminClient;
+  private newClient: () => GarminClient | Promise<GarminClient>;
   private validMs: number;
 
   /** `newClient`: a client that saves the sign-in where the tools read it. */
-  constructor(newClient: () => GarminClient, validMs: number = SIGN_IN_LIMITS.signInMs) {
+  constructor(
+    newClient: () => GarminClient | Promise<GarminClient>,
+    validMs: number = SIGN_IN_LIMITS.signInMs,
+  ) {
     this.newClient = newClient;
     this.validMs = validMs;
   }
@@ -168,7 +171,7 @@ export class SignInPage {
     const refused = this.reserveLogin(link);
     if (refused) return tooManyLoginsPage(refused, NEW_LINK);
     try {
-      const client = this.newClient();
+      const client = await this.newClient();
       if (mfa) {
         await client.submitMfa(field("code"), mfa.state);
       } else {

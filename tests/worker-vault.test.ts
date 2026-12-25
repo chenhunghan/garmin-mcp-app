@@ -641,8 +641,8 @@ describe("household", () => {
       });
     }
     const [mine, theirs] = [
-      { garminId: "g1", tokens: tokens(2e9), name: "Alex" },
-      { garminId: "g2", tokens: accountB },
+      { garminId: "g1", tokens: tokens(2e9), name: "Alex", startedAt: 0 },
+      { garminId: "g2", tokens: accountB, startedAt: 0 },
     ];
 
     it("a removal: nothing is kept", async () => {

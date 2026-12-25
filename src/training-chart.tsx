@@ -120,16 +120,23 @@ export function TrainingChart({
       try {
         const dates = daysUpTo(anchorDate(args), RANGES[r].days);
 
+        // What can't be loaded is a gap, but not when there's nothing else to show
+        let failure: unknown;
+        const gap = (err: unknown) => {
+          failure ??= err;
+          return null;
+        };
+
         // Fetch training readiness for each day individually
         const readinessPromises = dates.map((date) =>
-          callTool("get-training-readiness", { date }).catch(() => null),
+          callTool("get-training-readiness", { date }).catch(gap),
         );
 
         // Fetch HRV for the entire range in one call
         const hrvPromise = callTool("get-hrv", {
           startDate: dates[0],
           endDate: dates.at(-1),
-        }).catch(() => null);
+        }).catch(gap);
 
         const [readinessResults, hrvResult] = await Promise.all([
           Promise.all(readinessPromises),
@@ -166,6 +173,7 @@ export function TrainingChart({
           }
         }
         setHrvRaw(hrvEntries);
+        if (failure && !readinessEntries.length && !hrvEntries.length) throw failure;
       } catch (err) {
         if (isNewest())
           setError(err instanceof Error ? err.message : "Failed to load training data");

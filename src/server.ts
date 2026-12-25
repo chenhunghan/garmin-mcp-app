@@ -15,6 +15,15 @@ import { registerSkills, SKILLS_CAPABILITIES } from "./skills.js";
 import { withRequestIdentity } from "./tools/view.js";
 import { today } from "./today.js";
 
+/** Sent to the assistant in every conversation, so kept short. */
+const INSTRUCTIONS = [
+  "Be proactive: use the tools that only read without asking first, and tell the user what matters without waiting to be asked, such as HRV below baseline for several days.",
+  "Offer a routine: a morning briefing or a weekly review.",
+  "Data is as new as the watch's last sync: say when last night's sleep isn't there yet.",
+  "Change workouts or the calendar only with the user's yes.",
+  "Never diagnose.",
+].join(" ");
+
 /**
  * The MCP server, with `deps` for where it runs: `localDeps()` for the stdio
  * build (src/local-deps.ts).
@@ -27,7 +36,7 @@ export function createServer(version: string, deps: ServerDeps) {
       version,
       icons: GARMIN_ICONS,
     },
-    { capabilities: SKILLS_CAPABILITIES },
+    { capabilities: SKILLS_CAPABILITIES, instructions: INSTRUCTIONS },
   );
 
   // Capture each tool call's client identity (per-request envelope on

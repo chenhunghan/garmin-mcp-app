@@ -159,7 +159,7 @@ and tests it with your daily briefing. Then ask “How am I today?”
 
 Ask Claude about your health, training, and fitness — it reads your Garmin data and shows interactive charts right in the conversation.
 
-- **Start your day** — a morning briefing: readiness, sleep, HRV, body battery and resting HR against your own baselines, with Claude's suggestions
+- **Start your day** — a morning briefing: readiness, sleep, HRV, body battery and resting HR against your own baselines, with Claude's suggestions. If your assistant has routines, ask it to send you this every morning
 - **See your trends** — compare up to 4 metrics over 4 weeks to a year, and ask Claude what changed
 - **Plan your week** — Claude designs a week of training from your data, then creates and schedules the workouts on your Garmin calendar
 - **Analyze your workouts** — per-km splits (even for single-lap runs), HR zones, and training effect
@@ -234,7 +234,7 @@ Visualize training readiness
 **On your computer** (`.mcpb`, ChatGPT desktop plugin, `npx`):
 
 - **Your credentials stay private.** You sign in through a secure login form rendered inside Claude Desktop, or on a page of your own computer (below). The login and MFA tools are marked as app-only (`visibility: ["app"]`), meaning Claude (the LLM) cannot call them and **never sees your email, password, or MFA code**.
-- **Claude doesn't know who you are.** The LLM only receives the health/fitness data you ask for (steps, sleep, etc.) — it has no access to your Garmin account credentials, OAuth tokens, or profile (name, email, location).
+- **Claude doesn't know who you are.** The LLM only receives the health/fitness data that it asks for (steps, sleep, etc.) — it has no access to your Garmin account credentials, OAuth tokens, or profile (name, email, location).
 - **Your password is never sent in plain text.** The login form encrypts it with a single-use key before it passes through Claude Desktop, so it can't leak into host logs.
 - **The sign-in page is yours alone.** Where the app can't show its form, the answer has a link to a page that only your computer can open (`127.0.0.1`). It needs the link's one-time address, refuses requests from websites, and closes once you've signed in, or after 10 minutes. Your password goes from that page to Garmin, never through the chat, and nothing is logged.
 - **Tokens are stored locally.** OAuth tokens are saved on your machine at `~/.garminconnect/` with restrictive file permissions (`0600`). They are never sent anywhere other than the Garmin Connect API.
@@ -248,7 +248,9 @@ Visualize training readiness
 - **Claude and ChatGPT never see your Garmin password.** You type it on your Worker's own sign-in page or in the app's encrypted form; it's used once and never stored.
 - **No stored logs.** Production keeps Cloudflare's logs off; nothing logs requests, tool calls or results. Your data passes through your Cloudflare account.
 
-**Either way:** garmin-mcp-app uses Garmin Connect's unofficial API, which can change or break, and using it may conflict with Garmin's terms.
+**Either way:** the server never asks Garmin by itself, only when you or your assistant use it. That can be in a routine you've set up, such as a briefing every morning.
+
+garmin-mcp-app uses Garmin Connect's unofficial API, which can change or break, and using it may conflict with Garmin's terms.
 
 </details>
 

@@ -1,6 +1,6 @@
 ---
 name: training-review
-description: Review the user's recent running training from Garmin data — weekly volume, intensity balance, long-run progression, and load trend — and give a grounded assessment with one clear next step. Use when the user asks how their training is going, for a weekly review, or whether they are progressing toward a race.
+description: Review the user's recent running training from Garmin data — weekly volume, intensity balance, long-run progression, and load trend — and give a grounded assessment with one clear next step. Use when the user asks how their training is going, for a weekly review, or whether they are progressing toward a race, or in a weekly routine.
 ---
 
 # Training review

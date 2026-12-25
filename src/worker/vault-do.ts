@@ -8,6 +8,7 @@ import type { MfaState } from "garmin-connect";
 import type { Settings } from "../deps.js";
 import { randomKeyHex } from "./crypto.js";
 import { encryptionKey, type Env } from "./env.js";
+import type { SignedIn } from "./signin.js";
 import { Vault, type SignInTransaction, type Tokens } from "./vault.js";
 
 export class GarminVault extends DurableObject<Env> {
@@ -40,9 +41,6 @@ export class GarminVault extends DurableObject<Env> {
   }
   getName() {
     return this.vault.getName();
-  }
-  setName(name: string) {
-    return this.vault.setName(name);
   }
   wipe() {
     return this.vault.wipe();
@@ -105,20 +103,17 @@ export class GarminVault extends DurableObject<Env> {
   freshTokens() {
     return this.vault.freshTokens();
   }
-  saveTokens(tokens: Tokens) {
-    return this.vault.saveTokens(tokens);
-  }
   saveRefreshedTokens(tokens: Tokens) {
     return this.vault.saveRefreshedTokens(tokens);
   }
   clearTokens() {
     return this.vault.clearTokens();
   }
-  bindOwner(garminId: string) {
-    return this.vault.bindOwner(garminId);
+  keepAccount(signedIn: SignedIn) {
+    return this.vault.keepAccount(signedIn);
   }
-  setOwner(garminId: string, name?: string) {
-    return this.vault.setOwner(garminId, name);
+  moveTo(account: NonNullable<SignInTransaction["switchTo"]>) {
+    return this.vault.moveTo(account);
   }
   getSettings() {
     return this.vault.getSettings();

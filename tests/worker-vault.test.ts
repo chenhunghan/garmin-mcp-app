@@ -346,7 +346,7 @@ describe("Vault", () => {
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("456")).toBe(false);
     await vault.setName("First");
-    await vault.setOwner("456", "Second");
+    await vault.moveTo({ garminId: "456", tokens: tokens(2e9), name: "Second" });
     expect(await vault.getName()).toBe("Second");
     expect(await vault.bindOwner("456")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(false);
@@ -590,6 +590,51 @@ describe("household", () => {
     expect([...storage.map.keys()]).toEqual(["removed"]);
   });
 
+  describe("while a sign-in's tokens are sealed, other requests come in", () => {
+    afterEach(() => vi.restoreAllMocks());
+    /** Runs once, during the next seal */
+    function duringSeal(run: () => Promise<unknown>) {
+      const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+      vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
+        await run();
+        return encrypt(...args);
+      });
+    }
+    const [mine, theirs] = [
+      { garminId: "g1", tokens: tokens(2e9), name: "Alex" },
+      { garminId: "g2", tokens: accountB },
+    ];
+
+    it("a removal: nothing is kept", async () => {
+      const { vault, storage } = setup();
+      duringSeal(() => vault.wipe());
+      expect(await vault.keepAccount(mine)).toBe("removed");
+      expect([...storage.map.keys()]).toEqual(["removed"]);
+    });
+
+    it("a move to another account: that one stays", async () => {
+      const { vault } = setup();
+      await vault.keepAccount(mine);
+      duringSeal(() => vault.moveTo(theirs));
+      expect(await vault.keepAccount(mine)).toBe("other");
+      expect(await vault.getOwner()).toBe("g2");
+      expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+      expect(await vault.getName()).toBeUndefined();
+    });
+
+    it("someone joins: their account doesn't become the owner's", async () => {
+      const { vault } = setup();
+      const invite = (await vault.createInvite())!;
+      duringSeal(() => vault.joinWithInvite(invite.code, "g2"));
+      expect(await vault.keepAccount(theirs)).toBe("other");
+      expect(await vault.getOwner()).toBeUndefined();
+      await vault.keepAccount(mine);
+      expect(await vault.moveTo(theirs)).toMatchObject({ garminId: "g2" });
+      expect(await vault.getOwner()).toBe("g1");
+      expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t1");
+    });
+  });
+
   it("joining with an invite adds the member and uses the invite up", async () => {
     const { vault } = setup();
     const invite = (await vault.createInvite())!;
@@ -708,8 +753,7 @@ describe("token refreshes racing a logout or an account switch", () => {
 
     const call = client.connectapi("/usersummary-service/x");
     await garmin.started;
-    await vault.setOwner("account-b");
-    await vault.saveTokens(accountB);
+    await vault.moveTo({ garminId: "account-b", tokens: accountB });
     garmin.release();
 
     // The request doesn't go on reading the previous account's data

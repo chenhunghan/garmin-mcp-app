@@ -90,7 +90,10 @@ the stdio bundle contains nothing from `src/worker/`.
   can't both finish with one link.
 - **Switching the Garmin account:** the first account to sign in becomes the
   owner. On `/authorize` (passphrase already checked) signing in with another
-  account offers to switch to it; a one-time link refuses it.
+  account offers to switch to it; a one-time link refuses it. The switch
+  (`moveTo`) and keeping any sign-in (`keepAccount`) are one Durable Object call
+  each, so the server never says one account and reads another's data, and each
+  looks again for a member with that account: the page may have been open for minutes.
 - **A changed TOKEN_ENCRYPTION_KEY** makes the sealed records unreadable: they're
   dropped (sign in to Garmin again), while a short key fails loudly and the
   `/` says so.

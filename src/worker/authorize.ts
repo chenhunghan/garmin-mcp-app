@@ -277,9 +277,11 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // asked about another account: ask again
     if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
-      await vault.setOwner(tx.switchTo.garminId, tx.switchTo.name);
-      await vault.saveTokens(tx.switchTo.tokens);
-      return finish(env, "owner", id, tx);
+      const member = await vault.moveTo(tx.switchTo);
+      if (!member) return finish(env, "owner", id, tx);
+      // They joined with it while this page was open
+      await vault.deleteSignIn(id);
+      return stopPage(...membersAccount(tx, member.name).refused, 403);
     }
     tx.stage = "garmin";
     delete tx.switchTo;
@@ -355,9 +357,11 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   return finish(env, placed.person, id, tx);
 }
 
+type Refused = { refused: [title: string, next: string] };
+
 type Placement =
   | { person: Person }
-  | { refused: [title: string, next: string] }
+  | Refused
   | { switchTo: NonNullable<SignInTransaction["switchTo"]> };
 
 /**
@@ -379,7 +383,7 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
         };
       }
       if (!(err instanceof WrongAccountError)) throw err;
-      if (tx.kind === "authorize" && person === "owner") {
+      if (tx.role === "owner") {
         const { name } = signedIn;
         return {
           switchTo: { garminId: err.garminId, tokens: err.tokens, ...(name && { name }) },
@@ -388,34 +392,29 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       return {
         refused: [
           "That's another Garmin account",
-          "Open the link in your chat again, and log in with the account you used before.",
+          tx.kind === "signin"
+            ? "Open the link in your chat again, and log in with the account you used before."
+            : again(tx),
         ],
       };
     }
   };
-  /** A member's Garmin account can't become the owner's */
-  const membersAccount = (name: string | undefined): Placement => ({
-    refused: [
-      name ? `That Garmin belongs to ${shortName(name)}` : "That Garmin belongs to someone else",
-      `Log in with your own. ${tx.kind === "signin" ? "Open the link in your chat again." : again(tx)}`,
-    ],
-  });
   const member = await site.findMemberByGarmin(signedIn.garminId);
 
   if (tx.kind === "signin") {
     const person = tx.person ?? "owner";
-    if (person === "owner" && member) return membersAccount(member.name);
+    if (person === "owner" && member) return membersAccount(tx, member.name);
     return keepIn(person);
   }
 
   if (tx.role === "owner") {
-    if (member) return membersAccount(member.name);
+    if (member) return membersAccount(tx, member.name);
     return keepIn("owner");
   }
 
   // Household member: their Garmin account says who they are
-  if ((await site.getOwner()) === signedIn.garminId) return keepIn("owner");
   if (member) return keepIn(member.id);
+  if ((await site.getOwner()) === signedIn.garminId) return keepIn("owner");
   if (!tx.invite) {
     return {
       refused: [
@@ -425,6 +424,7 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
     };
   }
   const joined = await site.joinWithInvite(tx.invite, signedIn.garminId, signedIn.name);
+  if (joined === "owner") return keepIn("owner");
   if (joined === "invite") {
     return {
       refused: [
@@ -442,6 +442,16 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
     };
   }
   return keepIn(joined.id);
+}
+
+/** A member's Garmin account can't become the owner's */
+function membersAccount(tx: SignInTransaction, name: string | undefined): Refused {
+  return {
+    refused: [
+      name ? `That Garmin belongs to ${shortName(name)}` : "That Garmin belongs to someone else",
+      `Log in with your own. ${tx.kind === "signin" ? "Open the link in your chat again." : again(tx)}`,
+    ],
+  };
 }
 
 /** Names go into plain-text messages that pages escape; keep them short. */

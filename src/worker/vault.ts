@@ -21,6 +21,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import type { Settings } from "../deps.js";
 import { SIGN_IN_LIMITS } from "../signin-forms.js";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
+import type { SignedIn } from "./signin.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
 export interface VaultStorage {
@@ -399,16 +400,29 @@ export class Vault {
   }
 
   /**
+   * Keeps a sign-in: account, tokens and name in one step, so neither a move to
+   * another account nor a removal can come in between.
+   */
+  async keepAccount({ garminId, tokens, name }: SignedIn): Promise<"kept" | "other" | "removed"> {
+    const sealed = await this.sealer.seal("tokens", tokens);
+    // Only storage calls from here on, so no other request runs in between
+    if (await this.isRemoved()) return "removed";
+    if (!(await this.bindOwner(garminId))) return "other";
+    this.tokenGeneration++;
+    await this.storage.put("tokens", sealed);
+    if (name) await this.storage.put("name", name);
+    return "kept";
+  }
+
+  /**
    * Records the Garmin account on the first sign-in; afterwards only that
-   * account may sign in. False when `garminId` is another account.
+   * account may sign in. False when `garminId` is another account, or a member's.
    */
   async bindOwner(garminId: string): Promise<boolean> {
-    const owner = await this.storage.get<string>("owner");
-    if (owner === undefined) {
-      await this.storage.put("owner", garminId);
-      return true;
-    }
-    return owner === garminId;
+    const owner = await this.getOwner();
+    if (owner !== undefined || (await this.findMemberByGarmin(garminId))) return owner === garminId;
+    await this.storage.put("owner", garminId);
+    return true;
   }
 
   /** The Garmin account this vault belongs to, once someone signed in. */
@@ -417,13 +431,26 @@ export class Vault {
   }
 
   /**
-   * Links this server to another Garmin account (the owner confirmed it with the
-   * passphrase), under its own name: the old account's is forgotten.
+   * Moves this server to another Garmin account (the owner confirmed it with the
+   * passphrase), under its own name: the old account's is forgotten. All in one
+   * step, so the server never has one account's name and another's data. When a
+   * member has this account by now, nothing changes and the member is returned.
    */
-  async setOwner(garminId: string, name?: string): Promise<void> {
+  async moveTo({
+    garminId,
+    tokens,
+    name,
+  }: NonNullable<SignInTransaction["switchTo"]>): Promise<Member | null> {
+    const sealed = await this.sealer.seal("tokens", tokens);
+    // Only storage calls from here on, so no other request runs in between
+    const member = await this.findMemberByGarmin(garminId);
+    if (member) return member;
+    this.tokenGeneration++;
     await this.storage.put("owner", garminId);
+    await this.storage.put("tokens", sealed);
     if (name) await this.storage.put("name", name);
     else await this.storage.delete("name");
+    return null;
   }
 
   // ── Settings ──────────────────────────────────────
@@ -541,20 +568,21 @@ export class Vault {
   /**
    * Adds a member for a Garmin account with an open invite and uses the
    * invite up, in one request: two people can't both join with one invite.
-   * "invite" when it isn't open; "full" when the household is (the invite
-   * stays open).
+   * "invite" when it isn't open; "owner" when the account is the owner's, and
+   * "full" when the household is (the invite stays open).
    */
   async joinWithInvite(
     input: string,
     garminId: string,
     name?: string,
-  ): Promise<Member | "invite" | "full"> {
+  ): Promise<Member | "invite" | "owner" | "full"> {
     const code = normalizeInviteCode(input);
     if (code.length !== 8) return "invite";
     const id = (await sha256Hex(code)).slice(0, 16);
     // Only storage calls from here on, so no other request runs in between
     const rec = await this.storage.get<{ exp: number }>(`invite:${id}`);
     if (!rec || rec.exp <= this.now()) return "invite";
+    if ((await this.getOwner()) === garminId) return "owner";
     const member = await this.addMember(garminId, name);
     if (!member) return "full";
     await this.storage.delete(`invite:${id}`);

@@ -9,9 +9,7 @@ import { GarminClient, type MfaState } from "garmin-connect";
 import { memoryTokenStorage, type Tokens } from "./vault.js";
 
 export interface SignInVault {
-  bindOwner(garminId: string): Promise<boolean>;
-  saveTokens(tokens: Tokens): Promise<boolean>;
-  setName(name: string): Promise<void>;
+  keepAccount(signedIn: SignedIn): Promise<"kept" | "other" | "removed">;
 }
 
 /** A Garmin account that just signed in, not kept anywhere yet. */
@@ -67,11 +65,9 @@ export async function garminMfa(code: string, mfaState: MfaState): Promise<Signe
  * another account, MemberRemovedError if its member was removed.
  */
 export async function keep(vault: SignInVault, signedIn: SignedIn): Promise<void> {
-  if (!(await vault.bindOwner(signedIn.garminId))) {
-    throw new WrongAccountError(signedIn.garminId, signedIn.tokens);
-  }
-  if (!(await vault.saveTokens(signedIn.tokens))) throw new MemberRemovedError();
-  if (signedIn.name) await vault.setName(signedIn.name);
+  const kept = await vault.keepAccount(signedIn);
+  if (kept === "other") throw new WrongAccountError(signedIn.garminId, signedIn.tokens);
+  if (kept === "removed") throw new MemberRemovedError();
 }
 
 async function account(client: GarminClient, tokens: Tokens | null): Promise<SignedIn> {

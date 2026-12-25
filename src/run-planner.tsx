@@ -4,6 +4,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { formatDate } from "@/lib/dates.ts";
+import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type CallToolFn = (
   name: string,
@@ -148,7 +149,7 @@ function MetricCard({ title, children }: { title: string; children: React.ReactN
 
 // --- Main component ---
 
-export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
+export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: ToolArgs }) {
   const [data, setData] = useState<TrainingContext | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,8 +158,8 @@ export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
     setLoading(true);
     setError(null);
     try {
-      const today = formatDate(new Date());
-      const result = await callTool("get-training-context", { date: today });
+      const date = formatDate(anchorDate(args));
+      const result = await callTool("get-training-context", { date });
       if (result) {
         setData(result as unknown as TrainingContext);
       } else {
@@ -169,7 +170,7 @@ export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
     } finally {
       setLoading(false);
     }
-  }, [callTool]);
+  }, [callTool, args]);
 
   useEffect(() => {
     fetchData();
@@ -287,7 +288,7 @@ export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
       {/* Header */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Run Planner</CardTitle>
+          <CardTitle className="text-sm">Run Planner{anchorSuffix(args, "day")}</CardTitle>
         </CardHeader>
       </Card>
 
@@ -409,7 +410,9 @@ export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
         <Card>
           <CardHeader className="flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm">HRV Trend</CardTitle>
-            <span className="text-[11px] text-muted-foreground">Last 14 days</span>
+            <span className="text-[11px] text-muted-foreground">
+              {rangeLabel("Last 14 days", args)}
+            </span>
           </CardHeader>
           <CardContent>
             {hrvData.length === 0 ? (
@@ -448,7 +451,9 @@ export function RunPlanner({ callTool }: { callTool: CallToolFn }) {
         <Card>
           <CardHeader className="flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm">Body Battery Trend</CardTitle>
-            <span className="text-[11px] text-muted-foreground">Last 7 days</span>
+            <span className="text-[11px] text-muted-foreground">
+              {rangeLabel("Last 7 days", args)}
+            </span>
           </CardHeader>
           <CardContent>
             {bodyBatteryData.length === 0 ? (

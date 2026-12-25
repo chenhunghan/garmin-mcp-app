@@ -147,6 +147,7 @@ After I confirm the plan:
 1. Call "create-workout" with the structured workout
 2. Ask if I want to schedule it for a specific date
 3. If yes, call "schedule-workout"
+If an answer says that a change may have gone through, look where it says before you do it again.
 
 ## Important Training Principles
 - Hard sessions need 48+ hours recovery
@@ -249,7 +250,7 @@ Also ask, unless I already said: which days I can train and how long on each day
 Present the week as a compact table (day, session, duration/distance, target) with one line on why it fits my data. Ask me to confirm or adjust. Don't create anything before I confirm.
 
 ## Step 5: Create and schedule
-For each session, call "create-structured-workout" with its steps and scheduleDate set to its day. Use warmup / run / recovery / cooldown steps, HR-zone targets for easy running and pace targets for quality work.
+For each session, call "create-structured-workout" with its steps and scheduleDate set to its day. Use warmup / run / recovery / cooldown steps, HR-zone targets for easy running and pace targets for quality work. If an answer says that something is saved or may have gone through, don't create it again: do what the answer says.
 
 ## Step 6: Show the week
 Finish with "show-training-week" (startDate "${weekStart}") so I can see the plan, and summarise it in two or three sentences.`,

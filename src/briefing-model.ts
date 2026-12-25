@@ -85,7 +85,7 @@ export interface Briefing {
     acwrStatus: string | null;
   } | null;
   lastActivity: LastActivity | null;
-  /** Activities in the 7 days ending on `date` (from the 20 most recent) */
+  /** Activities in the 7 days ending on `date` */
   last7Days: {
     activities: number;
     distanceKm: number;

@@ -71,6 +71,17 @@ export class GarminNetworkError extends GarminError {
   }
 }
 
+/**
+ * A change was sent, and whether Garmin made it isn't known. Refusals are
+ * GarminApiErrors and GarminRateLimitErrors: only those can be sent again.
+ */
+export class GarminUnconfirmedError extends GarminError {
+  constructor(reason: string) {
+    super(`Garmin didn't confirm this change (${reason.trim()}).`);
+    this.name = "GarminUnconfirmedError";
+  }
+}
+
 export class GarminTokenExpiredError extends GarminError {
   constructor(message: string = "OAuth1 token expired, re-login required") {
     super(message);

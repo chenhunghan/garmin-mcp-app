@@ -1,9 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import { buildWorkout, type GarminClient, type WorkoutSpec } from "garmin-connect";
+import {
+  GarminApiError,
+  GarminUnconfirmedError,
+  buildWorkout,
+  type GarminClient,
+  type WorkoutSpec,
+} from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
-import { notAuthenticated, signedIn } from "./data.js";
+import { needsSignIn, notAuthenticated, signedIn } from "./data.js";
 import { rendersViews } from "./view.js";
 
 type ToolResult = {
@@ -38,6 +44,63 @@ async function workoutResult(
     if (err instanceof SignInRequiredError) return notAuthenticated(err);
     throw err;
   }
+}
+
+/**
+ * One change on Garmin. It's never repeated here, and when Garmin's answer is
+ * lost, neither should the assistant before it has looked: `look` says where.
+ * `gone` is for removing something Garmin doesn't have.
+ */
+async function change(
+  request: Promise<unknown>,
+  { look, gone }: { look: string; gone?: string },
+): Promise<unknown> {
+  try {
+    return await request;
+  } catch (err) {
+    if (err instanceof GarminUnconfirmedError) {
+      throw new Error(`${err.message} It may have gone through: don't do it again. ${look}`);
+    }
+    if (gone && err instanceof GarminApiError && err.status === 404) {
+      throw new Error(`${err.message.trim()}. ${gone}`);
+    }
+    throw err;
+  }
+}
+
+const lookFor = (name: string) => `Look for "${name}" with list-workouts first.`;
+
+/** Why a workout that was just saved isn't on the calendar, and how to go on without saving it twice. */
+async function notOnCalendar(deps: ServerDeps, err: unknown, date: string): Promise<string> {
+  const saved = "The workout is saved: don't create it again.";
+  const schedule = "call schedule-workout with this workoutId";
+  if (err instanceof GarminUnconfirmedError) {
+    return `${saved} ${err.message} It may be on the calendar too: look at ${date} with show-training-week first. If it isn't there, ${schedule}.`;
+  }
+  if (needsSignIn(err)) {
+    const signIn = await deps.auth
+      .signInRequired()
+      .catch(() => new SignInRequiredError(undefined, 0));
+    return `${saved} It isn't on the calendar, because the sign-in at Garmin ended. ${signIn.howTo}, then ${schedule}.`;
+  }
+  const reason = err instanceof Error ? err.message.trim() : String(err);
+  return `${saved} It isn't on the calendar (${reason}). To put it there, ${schedule}.`;
+}
+
+/** For a search by name: this many at a time, in at most this many requests. */
+const PAGE = 100;
+const MOST_PAGES = 5;
+
+/** The saved workouts, and whether that's all of them. */
+async function savedWorkouts(client: GarminClient): Promise<{ all: boolean; list: unknown[] }> {
+  const list: unknown[] = [];
+  for (let i = 0; i < MOST_PAGES; i++) {
+    const page = await client.getWorkouts(list.length, PAGE);
+    if (Array.isArray(page)) list.push(...page);
+    // Garmin may send less at once than it was asked for, but it does send 20
+    if (!Array.isArray(page) || page.length < 20) return { all: true, list };
+  }
+  return { all: false, list };
 }
 
 const workoutIdSchema = {
@@ -172,12 +235,18 @@ export function registerWorkoutTools(server: McpServer, resourceUri: string, dep
     },
     async ({ name, start, limit }) =>
       withAuth(async (client) => {
-        const workouts = await client.getWorkouts(start ?? 0, limit ?? 20);
-        if (!name || !Array.isArray(workouts)) return workouts;
+        const [from, most] = [start ?? 0, limit ?? 20];
+        if (!name) return client.getWorkouts(from, most);
+        const { all, list } = await savedWorkouts(client);
         const needle = name.toLowerCase();
-        return workouts.filter((w: { workoutName?: string }) =>
-          w.workoutName?.toLowerCase().includes(needle),
-        );
+        const workouts = list
+          .filter((w) =>
+            (w as { workoutName?: string }).workoutName?.toLowerCase().includes(needle),
+          )
+          .slice(from, from + most);
+        return all
+          ? workouts
+          : { workouts, note: `Only ${list.length} of the saved workouts were searched.` };
       }),
   );
 
@@ -222,7 +291,10 @@ Example - 5x1000m intervals:
     },
     async ({ workout }) =>
       withAuth(
-        (client) => client.createWorkout(workout as Record<string, unknown>),
+        (client) =>
+          change(client.createWorkout(workout as Record<string, unknown>), {
+            look: lookFor(workout.workoutName),
+          }),
         { action: "created" },
         (data) => ({ workoutId: (data as { workoutId?: number } | null)?.workoutId }),
       ),
@@ -265,8 +337,15 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       }
       return withAuth(
         async (client) => {
-          const created = (await client.createWorkout(
-            workout as unknown as Record<string, unknown>,
+          const created = (await change(
+            client.createWorkout(workout as unknown as Record<string, unknown>),
+            {
+              look:
+                lookFor(spec.name) +
+                (scheduleDate
+                  ? " If it's there, use schedule-workout to put it on the calendar."
+                  : ""),
+            },
           )) as {
             workoutId?: number;
             workoutName?: string;
@@ -284,7 +363,12 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
             estimatedDistanceInMeters:
               created?.estimatedDistanceInMeters ?? workout.estimatedDistanceInMeters ?? null,
           };
-          if (scheduleDate && workoutId !== undefined) {
+          if (workoutId === undefined) {
+            const problem = `The workout is saved, but Garmin didn't say its ID: don't create it again. ${lookFor(spec.name)}`;
+            return { problem, ...result };
+          }
+          if (!scheduleDate) return result;
+          try {
             const scheduled = (await client.scheduleWorkout(workoutId, scheduleDate)) as {
               workoutScheduleId?: number;
             } | null;
@@ -292,11 +376,19 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
               date: scheduleDate,
               workoutScheduleId: scheduled?.workoutScheduleId ?? null,
             };
+            return result;
+          } catch (err) {
+            // An error alone would hide that the workout exists, and get it saved twice
+            return { problem: await notOnCalendar(deps, err, scheduleDate), ...result };
           }
-          return result;
         },
-        scheduleDate ? { action: "scheduled", date: scheduleDate } : { action: "created" },
-        (data) => ({ workoutId: (data as { workoutId?: number } | null)?.workoutId }),
+        {},
+        (data) => {
+          const { workoutId, scheduled } = data as { workoutId?: number; scheduled?: object };
+          return scheduled
+            ? { action: "scheduled", date: scheduleDate, workoutId }
+            : { action: "created", workoutId };
+        },
       );
     },
   );
@@ -311,10 +403,13 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId, workout }) =>
-      withAuth((client) => client.updateWorkout(workoutId, workout as Record<string, unknown>), {
-        workoutId,
-        action: "updated",
-      }),
+      withAuth(
+        (client) =>
+          change(client.updateWorkout(workoutId, workout as Record<string, unknown>), {
+            look: "Look at it with get-workout first.",
+          }),
+        { workoutId, action: "updated" },
+      ),
   );
 
   registerAppTool(
@@ -328,7 +423,14 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId }) =>
-      withAuth((client) => client.deleteWorkout(workoutId), { action: "deleted" }),
+      withAuth(
+        (client) =>
+          change(client.deleteWorkout(workoutId), {
+            look: "Look with list-workouts first.",
+            gone: "Garmin has no workout with this ID: it's deleted already, or the ID is wrong. Look with list-workouts.",
+          }),
+        { action: "deleted" },
+      ),
   );
 
   registerAppTool(
@@ -344,11 +446,13 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ workoutId, date }) =>
-      withAuth((client) => client.scheduleWorkout(workoutId, date), {
-        workoutId,
-        date,
-        action: "scheduled",
-      }),
+      withAuth(
+        (client) =>
+          change(client.scheduleWorkout(workoutId, date), {
+            look: `Look at ${date} with show-training-week first.`,
+          }),
+        { workoutId, date, action: "scheduled" },
+      ),
   );
 
   registerAppTool(
@@ -366,6 +470,13 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
       _meta: { ui: { resourceUri } },
     },
     async ({ scheduleId }) =>
-      withAuth((client) => client.unscheduleWorkout(scheduleId), { action: "unscheduled" }),
+      withAuth(
+        (client) =>
+          change(client.unscheduleWorkout(scheduleId), {
+            look: "Look with show-training-week first.",
+            gone: "The calendar has no entry with this ID: it's removed already, or the ID is wrong. Look with show-training-week.",
+          }),
+        { action: "unscheduled" },
+      ),
   );
 }

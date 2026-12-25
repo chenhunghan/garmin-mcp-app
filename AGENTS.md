@@ -74,6 +74,7 @@ Key gotchas:
 - IDs are numbers in most responses (`activityId`, `workoutId`) but `deviceId` is a string inside activity details — tool input schemas accept `string | number` for IDs
 - `/device-service/deviceregistration/devices/usage` was retired (404); last-used device is `/device-service/deviceservice/mylastused`
 - 429 → `GarminRateLimitError`; other non-2xx → `GarminApiError` with `.status`
+- A change (POST, PUT, DELETE) that was sent without a clear answer (5xx, 408, lost connection, unreadable body) → `GarminUnconfirmedError`: Garmin may have made it, so nothing repeats it and the tool says where to look first (`change()` in `src/tools/workouts.ts`). When one of two changes was made, the answer names what exists. `fetch` repeats a change by itself only in Node after a 421 (a refusal) and on Workers for a DELETE when a used connection breaks off (so a 404 to one says "already gone")
 
 ## Testing
 

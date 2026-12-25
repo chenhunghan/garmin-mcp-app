@@ -21,6 +21,7 @@ export const toolArgs: Record<string, Record<string, unknown>> = {
   "get-vo2-max": { startDate: ctx.monthAgo, endDate: ctx.date },
   "get-race-predictions": {},
   "get-user-settings": {},
+  // Its 7 and 14 days: trainingContext.json, from bodyBattery.json and hrv.json
   "get-training-context": { date: ctx.date },
   "get-daily-briefing": { date: ctx.date },
   "list-workouts": { start: 0, limit: 5 },

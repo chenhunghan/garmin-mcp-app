@@ -10,14 +10,15 @@ import {
   type Briefing,
   type BriefingSources,
 } from "../briefing-model.js";
+import { activitiesUntil } from "../lib/recent-activities.js";
 import { entrypointIcons, openaiEntrypoint } from "./openai.js";
 import { today } from "../today.js";
 
 /**
  * Six requests in parallel. The daily summary covers steps, resting HR (with
  * Garmin's 7-day average), stress and body battery in one call; HRV over 14
- * nights gives the baseline band and a trend; the 20 latest activities give
- * the last activity and the past week's volume.
+ * nights gives the baseline band and a trend; the activities give the last one
+ * and the past week's volume (one request more when those are further back).
  */
 async function fetchBriefing(
   client: GarminClient,
@@ -29,7 +30,7 @@ async function fetchBriefing(
     client.getSleepData(date),
     client.getHrvData(shiftDate(date, 14), date),
     client.getUserSummary(date),
-    client.getActivities(0, 20),
+    activitiesUntil(client, date, shiftDate(date, 6)),
     client.getTrainingStatus(date),
   ]);
   // Expired sign-in: let withAuth show the sign-in form instead of an empty briefing

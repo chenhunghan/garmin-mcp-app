@@ -87,7 +87,11 @@ export class Sealer {
         ),
       ]);
       return { aes, hmac };
-    })();
+    })().catch((err: unknown) => {
+      // Not kept: the key may only have been out of reach for a moment
+      this.keys = undefined;
+      throw err;
+    });
     return this.keys;
   }
 

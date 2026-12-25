@@ -215,6 +215,35 @@ describe("Vault", () => {
     expect(await vault.reserveGarminLogin("late", "known")).toEqual({ ok: true });
   });
 
+  it("allows 20 Garmin logins in any 15 minutes, also across the end of the first ones", async () => {
+    const { vault, advance } = setup();
+    let page = 0;
+    const logIn = () => vault.reserveGarminLogin(`page-${page++}`, "known");
+    expect(await logIn()).toEqual({ ok: true });
+    advance(LIMITS.loginWindowMs - 1000);
+    for (let i = 1; i < 20; i++) expect(await logIn()).toEqual({ ok: true });
+    advance(1000);
+    // The first one is 15 minutes old: one more, then the wait is for the other 19
+    expect(await logIn()).toEqual({ ok: true });
+    expect(await logIn()).toEqual({
+      ok: false,
+      scope: "server",
+      retryAfterMs: LIMITS.loginWindowMs - 1000,
+    });
+  });
+
+  it("still counts the logins that 0.17 stored as a number", async () => {
+    const { vault, storage, advance, now } = setup();
+    storage.map.set("rate:login:known", { count: 20, exp: now() + 60_000 });
+    expect(await vault.reserveGarminLogin("a", "known")).toEqual({
+      ok: false,
+      scope: "server",
+      retryAfterMs: 60_000,
+    });
+    advance(60_000);
+    expect(await vault.reserveGarminLogin("a", "known")).toEqual({ ok: true });
+  });
+
   it("a sign-in that ended isn't brought back by a step still running", async () => {
     const { vault } = setup();
     const tx = { kind: "signin", browser: "h", stage: "garmin" } as const;
@@ -346,7 +375,7 @@ describe("Vault", () => {
     expect(await vault.bindOwner("123")).toBe(true);
     expect(await vault.bindOwner("456")).toBe(false);
     await vault.setName("First");
-    await vault.setOwner("456", "Second");
+    await vault.moveTo({ garminId: "456", tokens: tokens(2e9), name: "Second" });
     expect(await vault.getName()).toBe("Second");
     expect(await vault.bindOwner("456")).toBe(true);
     expect(await vault.bindOwner("123")).toBe(false);
@@ -549,6 +578,17 @@ describe("household", () => {
     expect((await vault.checkInvite(invite.code, "other-ip")).ok).toBe(true);
   });
 
+  it("a right invite code doesn't give more tries at the password", async () => {
+    const { vault } = setup();
+    const invite = (await vault.createInvite())!;
+    for (let i = 1; i < LIMITS.maxFailures; i++) await vault.checkPassphrase("wrong", "ip");
+    expect(await vault.checkInvite(invite.code, "ip")).toEqual({ ok: true });
+    expect(await vault.checkPassphrase("wrong", "ip")).toEqual({
+      ok: false,
+      retryAfterMs: LIMITS.lockoutMs,
+    });
+  });
+
   it("adds members once per Garmin account, up to the limit", async () => {
     const { vault } = setup();
     const a = (await vault.addMember("g1", "Alex"))!;
@@ -588,6 +628,61 @@ describe("household", () => {
     await vault.setName("Alex");
     await vault.setTimeZone("Europe/Helsinki");
     expect([...storage.map.keys()]).toEqual(["removed"]);
+  });
+
+  describe("while a sign-in's tokens are sealed, other requests come in", () => {
+    afterEach(() => vi.restoreAllMocks());
+    /** Runs once, during the next seal */
+    function duringSeal(run: () => Promise<unknown>) {
+      const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+      vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
+        await run();
+        return encrypt(...args);
+      });
+    }
+    const [mine, theirs] = [
+      { garminId: "g1", tokens: tokens(2e9), name: "Alex", startedAt: 0 },
+      { garminId: "g2", tokens: accountB, startedAt: 0 },
+    ];
+
+    it("a removal: nothing is kept", async () => {
+      const { vault, storage } = setup();
+      duringSeal(() => vault.wipe());
+      expect(await vault.keepAccount(mine)).toBe("removed");
+      expect([...storage.map.keys()]).toEqual(["removed"]);
+      // Nor what a sign-in in the assistant needs until its code is entered
+      for (const step of [
+        () => vault.putAppMfa({ signinParams: {}, cookies: "{}", csrfToken: "c" }),
+        () => vault.issueLoginKey(),
+      ]) {
+        storage.map.clear();
+        duringSeal(() => vault.wipe());
+        await step();
+        expect([...storage.map.keys()]).toEqual(["removed"]);
+      }
+    });
+
+    it("a move to another account: that one stays", async () => {
+      const { vault } = setup();
+      await vault.keepAccount(mine);
+      duringSeal(() => vault.moveTo(theirs));
+      expect(await vault.keepAccount(mine)).toBe("other");
+      expect(await vault.getOwner()).toBe("g2");
+      expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t2");
+      expect(await vault.getName()).toBeUndefined();
+    });
+
+    it("someone joins: their account doesn't become the owner's", async () => {
+      const { vault } = setup();
+      const invite = (await vault.createInvite())!;
+      duringSeal(() => vault.joinWithInvite(invite.code, "g2"));
+      expect(await vault.keepAccount(theirs)).toBe("other");
+      expect(await vault.getOwner()).toBeUndefined();
+      await vault.keepAccount(mine);
+      expect(await vault.moveTo(theirs)).toMatchObject({ garminId: "g2" });
+      expect(await vault.getOwner()).toBe("g1");
+      expect((await vault.loadTokens())?.oauth1.oauth_token).toBe("t1");
+    });
   });
 
   it("joining with an invite adds the member and uses the invite up", async () => {
@@ -640,6 +735,15 @@ describe("household", () => {
     expect(loads).toBe(1);
     expect(await new Sealer(loader).open("x", await new Sealer(KEY).seal("x", 1))).toBe(1);
   });
+});
+
+it("loads the key again after the first try failed", async () => {
+  const load = vi.fn(async () => KEY).mockRejectedValueOnce(new Error("Network connection lost"));
+  const vault = new Vault(mapStorage(), { encryptionKey: load });
+  await expect(vault.saveTokens(tokens(2e9))).rejects.toThrow("Network connection lost");
+  expect(await vault.saveTokens(tokens(2e9))).toBe(true);
+  expect(await vault.loadTokens()).not.toBeNull();
+  expect(load).toHaveBeenCalledTimes(2);
 });
 
 describe("token refreshes racing a logout or an account switch", () => {
@@ -708,8 +812,7 @@ describe("token refreshes racing a logout or an account switch", () => {
 
     const call = client.connectapi("/usersummary-service/x");
     await garmin.started;
-    await vault.setOwner("account-b");
-    await vault.saveTokens(accountB);
+    await vault.moveTo({ garminId: "account-b", tokens: accountB });
     garmin.release();
 
     // The request doesn't go on reading the previous account's data

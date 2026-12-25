@@ -70,7 +70,7 @@ the stdio bundle contains nothing from `src/worker/`.
   allows 1,000 writes a day that token refreshes also need).
 - **Garmin logins are reserved before they're made** (`reserveGarminLogin`), so
   guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
-  across every tab that opens it, and 20 per 15 minutes for the server. A login
+  across every tab that opens it, and 20 in any 15 minutes for the server. A login
   over the limit is refused without ending the sign-in or the link, since one made
   before it may still finish. The member path asks for no password, so anyone can
   reach the Garmin step there: those logins have their own 20, so strangers can't use
@@ -90,7 +90,11 @@ the stdio bundle contains nothing from `src/worker/`.
   can't both finish with one link.
 - **Switching the Garmin account:** the first account to sign in becomes the
   owner. On `/authorize` (passphrase already checked) signing in with another
-  account offers to switch to it; a one-time link refuses it.
+  account offers to switch to it; a one-time link refuses it. The switch
+  (`moveTo`) and keeping any sign-in (`keepAccount`) are one Durable Object call
+  each, so the server never says one account and reads another's data, and each
+  looks again for a member with that account: the page may have been open for minutes.
+  Assistants connected with the old account's Garmin login alone (Household) end with it.
 - **A changed TOKEN_ENCRYPTION_KEY** makes the sealed records unreadable: they're
   dropped (sign in to Garmin again), while a short key fails loudly and the
   `/` says so.
@@ -102,15 +106,20 @@ the stdio bundle contains nothing from `src/worker/`.
   reads a secret too.
 - **Household:** grants carry `props.person` ("owner" or a member id, also the
   grant's `userId`); grants from before households have no props and are the
-  owner's. A member joins with a one-time invite (8 characters, 40 bits, a week,
+  owner's: they took the password. The owner's also say how they were made
+  (`props.by`): with the password, or with the Garmin account that was the owner's
+  then. The latter count only while it still is, checked on every renewal and every
+  request, there once more after reading the tokens (the server may move in between). 0.13 to 0.17 didn't say: those count until the next switch, or until the
+  owner chooses Your Garmin → Disconnect all assistants in the settings, which also
+  helps where the server was switched before the update. A member joins with a one-time invite (8 characters, 40 bits, a week,
   sealed at rest; wrong codes count toward the per-IP passphrase lockout) and is
   recognized afterwards by their Garmin account, so they have no password. The
   owner's Garmin account on the member path is the owner (Garmin credentials
   already give its data); a member's account can't become the owner's or
-  another member's. Removing a member takes them off the list first (the MCP
-  handler refuses tokens of people not on it), wipes their vault and revokes
-  their grants. The wiped vault keeps a "removed" marker, so a sign-in still
-  running can't store tokens, name or time zone in it. Joining checks the
+  another member's. Removing a member wipes their vault, revokes their grants and
+  takes them off the list last (the MCP handler refuses tokens of people not on
+  it), so a removal that stopped halfway can be done again from Family. The wiped vault keeps a "removed" marker, so a sign-in still
+  running can't store anything in it. Joining checks the
   invite, adds the member and uses the invite up in one Durable Object call
   (`joinWithInvite`), so two people can't join with one invite. At most 8
   members and 5 open invites.
@@ -123,7 +132,9 @@ the stdio bundle contains nothing from `src/worker/`.
   while they were decrypted, so no read hands out tokens deleted or replaced
   meanwhile. When the vault refuses a client's refresh because its account was
   signed out or replaced, the client drops its tokens and the request fails
-  instead of carrying on with that account.
+  instead of carrying on with that account. A logout also ends a login or code
+  that's still at Garmin: `clearTokens` notes the time, and `keepAccount` refuses
+  what was sent before it.
 - **Updates:** `.github/workflows/update-garmin-mcp-app.yml` runs in copies only
   (`github.repository` check): daily, it copies the latest release tag over the
   copy (not `.github/`, since `GITHUB_TOKEN` can't change workflows), merges

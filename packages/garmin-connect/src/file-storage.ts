@@ -53,6 +53,29 @@ export class FileTokenStorage implements TokenStorage {
     await this.changing(() => this.write(oauth1, oauth2));
   }
 
+  /**
+   * Before a sign-in at Garmin. Its save() is like the one above, but false when
+   * someone logged out meanwhile, also in another process. end() goes after it,
+   * however it went.
+   */
+  async startSignIn(): Promise<{
+    save(oauth1: OAuth1Token, oauth2: OAuth2Token): Promise<boolean>;
+    end(): Promise<void>;
+  }> {
+    // Its own: every logout deletes it with the leftovers, also one by an older version
+    const mark = join(this.dirPath, `${OAUTH1}.${randomUUID()}.tmp`);
+    await this.changing(() => writeFile(mark, "", { mode: 0o600 }));
+    return {
+      save: (oauth1, oauth2) =>
+        this.changing(async () => {
+          if (!existsSync(mark)) return false;
+          await this.write(oauth1, oauth2);
+          return true;
+        }),
+      end: () => rm(mark, { force: true }),
+    };
+  }
+
   async saveRefreshed(
     oauth1: OAuth1Token,
     oauth2: OAuth2Token,

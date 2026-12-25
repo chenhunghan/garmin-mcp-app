@@ -14,7 +14,11 @@
  * is right. Starting sign-ins is rate-limited per IP, and every Garmin login is
  * counted before it's made.
  */
-import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
+import {
+  AuthorizationError,
+  OAuthError,
+  type AuthRequest,
+} from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
 import {
@@ -47,6 +51,7 @@ import {
 import { checkSignInLink } from "./signin-link.js";
 import {
   MemberRemovedError,
+  SignedOutError,
   WrongAccountError,
   garminLogin,
   garminMfa,
@@ -54,6 +59,37 @@ import {
   type SignedIn,
 } from "./signin.js";
 import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js";
+
+/** What an assistant's grant says about who connected it. */
+export interface GrantProps {
+  person?: Person;
+  /** The owner's: "password", or the Garmin account that was the owner's when they signed in with it */
+  by?: string;
+}
+
+/**
+ * Whose data a grant gives; null when it ended: a member was removed, or the
+ * server moved on from the Garmin account it was made with. Grants from before
+ * households say nothing: they took the password.
+ */
+export async function personOf(env: Env, { person, by }: GrantProps): Promise<Person | null> {
+  if (!person || (person === "owner" && by === "password")) return "owner";
+  const vault = vaultOf(env);
+  const stands =
+    person === "owner" ? await vault.ownerGrantStands(by) : await vault.getMember(person);
+  return stands ? person : null;
+}
+
+/**
+ * Before an assistant gets a new token: refused when its grant ended, so that
+ * it asks to be connected again. With a token it would only fail.
+ */
+export async function checkGrant(env: Env, props: GrantProps): Promise<void> {
+  if (await personOf(env, props)) return;
+  // 0.17 and before could take a member off the list and leave their login behind
+  if (props.person && props.person !== "owner") await personVault(env, props.person).wipe();
+  throw new OAuthError("invalid_grant", { description: "This connection ended" });
+}
 
 const COOKIE = "__Host-rc-";
 /** The code of the invitation opened in this browser (join.ts), for a day. */
@@ -277,9 +313,11 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     // asked about another account: ask again
     if (!form.has("switch") || form.get("account") !== tx.switchTo?.garminId) return render(id, tx);
     if (form.get("switch") === "yes" && tx.switchTo) {
-      await vault.setOwner(tx.switchTo.garminId, tx.switchTo.name);
-      await vault.saveTokens(tx.switchTo.tokens);
-      return finish(env, "owner", id, tx);
+      const member = await vault.moveTo(tx.switchTo);
+      if (!member) return finish(env, "owner", id, tx);
+      // They joined with it while this page was open
+      await vault.deleteSignIn(id);
+      return stopPage(...membersAccount(tx, member.name).refused, 403);
     }
     tx.stage = "garmin";
     delete tx.switchTo;
@@ -352,12 +390,14 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     delete tx.mfaState;
     return show();
   }
-  return finish(env, placed.person, id, tx);
+  return finish(env, placed.person, id, tx, signedIn.garminId);
 }
+
+type Refused = { refused: [title: string, next: string] };
 
 type Placement =
   | { person: Person }
-  | { refused: [title: string, next: string] }
+  | Refused
   | { switchTo: NonNullable<SignInTransaction["switchTo"]> };
 
 /**
@@ -378,8 +418,13 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
           refused: ["You were removed", "Ask the person who invited you for a new invitation."],
         };
       }
+      if (err instanceof SignedOutError) {
+        return {
+          refused: ["You logged out meanwhile", `This login wasn't saved. ${again(tx)}`],
+        };
+      }
       if (!(err instanceof WrongAccountError)) throw err;
-      if (tx.kind === "authorize" && person === "owner") {
+      if (tx.role === "owner") {
         const { name } = signedIn;
         return {
           switchTo: { garminId: err.garminId, tokens: err.tokens, ...(name && { name }) },
@@ -388,34 +433,29 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
       return {
         refused: [
           "That's another Garmin account",
-          "Open the link in your chat again, and log in with the account you used before.",
+          tx.kind === "signin"
+            ? "Open the link in your chat again, and log in with the account you used before."
+            : again(tx),
         ],
       };
     }
   };
-  /** A member's Garmin account can't become the owner's */
-  const membersAccount = (name: string | undefined): Placement => ({
-    refused: [
-      name ? `That Garmin belongs to ${shortName(name)}` : "That Garmin belongs to someone else",
-      `Log in with your own. ${tx.kind === "signin" ? "Open the link in your chat again." : again(tx)}`,
-    ],
-  });
   const member = await site.findMemberByGarmin(signedIn.garminId);
 
   if (tx.kind === "signin") {
     const person = tx.person ?? "owner";
-    if (person === "owner" && member) return membersAccount(member.name);
+    if (person === "owner" && member) return membersAccount(tx, member.name);
     return keepIn(person);
   }
 
   if (tx.role === "owner") {
-    if (member) return membersAccount(member.name);
+    if (member) return membersAccount(tx, member.name);
     return keepIn("owner");
   }
 
   // Household member: their Garmin account says who they are
-  if ((await site.getOwner()) === signedIn.garminId) return keepIn("owner");
   if (member) return keepIn(member.id);
+  if ((await site.getOwner()) === signedIn.garminId) return keepIn("owner");
   if (!tx.invite) {
     return {
       refused: [
@@ -425,6 +465,7 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
     };
   }
   const joined = await site.joinWithInvite(tx.invite, signedIn.garminId, signedIn.name);
+  if (joined === "owner") return keepIn("owner");
   if (joined === "invite") {
     return {
       refused: [
@@ -444,6 +485,16 @@ async function place(env: Env, tx: SignInTransaction, signedIn: SignedIn): Promi
   return keepIn(joined.id);
 }
 
+/** A member's Garmin account can't become the owner's */
+function membersAccount(tx: SignInTransaction, name: string | undefined): Refused {
+  return {
+    refused: [
+      name ? `That Garmin belongs to ${shortName(name)}` : "That Garmin belongs to someone else",
+      `Log in with your own. ${tx.kind === "signin" ? "Open the link in your chat again." : again(tx)}`,
+    ],
+  };
+}
+
 /** Names go into plain-text messages that pages escape; keep them short. */
 export function shortName(name: string): string {
   return name.slice(0, 60);
@@ -454,6 +505,7 @@ async function finish(
   person: Person,
   id: string,
   tx: SignInTransaction,
+  garminId?: string,
 ): Promise<Response> {
   const vault = vaultOf(env);
   await vault.deleteSignIn(id);
@@ -469,14 +521,14 @@ async function finish(
     if (tx.invite) headers.append("Set-Cookie", inviteCookie(""));
     const request = tx.authRequest!;
     // Grants belong to the person (removing a member revokes theirs); each
-    // app (Claude, ChatGPT) gets its own. Grants from before households have
-    // no props: they're the owner's.
+    // app (Claude, ChatGPT) gets its own.
+    const by = tx.role === "owner" ? "password" : garminId;
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request,
       userId: person,
       metadata: {},
       scope: request.scope,
-      props: { person },
+      props: { person, ...(person === "owner" && { by }) } satisfies GrantProps,
     });
     return page({
       title: "Done",
@@ -581,7 +633,7 @@ const STEPS: Record<SignInTransaction["stage"], ShowStep> = {
   mfa: (_tx, form, shown) => codeStep(form, shown),
   switch: (tx, form) => ({
     title: "Use this Garmin account instead?",
-    body: `<p>You used another one before. All your assistants will see this one.</p>${form(
+    body: `<p>You used another one before. All your assistants will see this one. You may have to connect some again.</p>${form(
       "",
       `<input type="hidden" name="account" value="${escapeHtml(tx.switchTo?.garminId ?? "")}">
 <div class="end"><button class="go" name="switch" value="yes">Use this one</button><button class="quiet" name="switch" value="no">Keep the other one</button></div>`,

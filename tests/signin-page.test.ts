@@ -16,7 +16,10 @@ let page: SignInPage;
 const open: SignInPage[] = [];
 
 function newPage(validMs?: number): SignInPage {
-  const made = new SignInPage(() => new GarminClient({ storagePath: dir }), validMs);
+  const made = new SignInPage(
+    (atGarmin) => atGarmin(new GarminClient({ storagePath: dir })),
+    validMs,
+  );
   open.push(made);
   return made;
 }

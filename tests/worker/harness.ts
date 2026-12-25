@@ -11,7 +11,7 @@ import { expect } from "vitest";
 import {
   Browser,
   PASSPHRASE,
-  exchangeCode,
+  exchangeTokens,
   goesTo,
   mcpClient,
   registerClient,
@@ -248,5 +248,5 @@ export async function memberConnect(email: string, invite = "", ip = "203.0.113.
   if (step.status !== 200) return { res: step, browser };
   const res = await browser.post("/authorize", { email, password: "pw-m" });
   if (res.status !== 200) return { res, browser };
-  return { res, browser, token: await exchangeCode(id, goesTo(browser.html), verifier) };
+  return { res, browser, ...(await exchangeTokens(id, goesTo(browser.html), verifier)) };
 }

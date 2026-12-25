@@ -6,7 +6,7 @@
  * member deletes their vault and revokes their apps' grants.
  */
 import { clientKey, ownPasswordError, shortName } from "./authorize.js";
-import { personVault, vaultOf, type Env } from "./env.js";
+import { personVault, vaultOf, type Env, type Person } from "./env.js";
 import {
   OWN_PASSWORD_HINT,
   ask,
@@ -64,6 +64,11 @@ export async function handleOwner(
       case "remove":
         await removeMember(env, id);
         return redirect(FAMILY);
+      case "disconnect":
+        // Revoking takes a while to reach everywhere: this ends the old ones at once
+        await vault.endOldGrants();
+        await revokeGrants(env, "owner");
+        return redirect("/owner?see=disconnected");
     }
     return redirect("/owner");
   }
@@ -90,6 +95,14 @@ export async function handleOwner(
   switch (searchParams.get("see")) {
     case "garmin":
       return garminPage(env);
+    case "disconnect":
+      return disconnectPage(button);
+    case "disconnected":
+      return page({
+        title: "All assistants are disconnected",
+        body: `<p>Connect the ones you use again.</p>
+<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a></div>`,
+      });
     case "family":
       return familyPage(env, searchParams.has("full"), button);
     case "updates":
@@ -155,17 +168,31 @@ async function settings(
 
 async function garminPage(env: Env): Promise<Response> {
   const vault = vaultOf(env);
-  const [tokens, name] = await Promise.all([vault.loadTokens(), vault.getName()]);
+  const [tokens, name, account] = await Promise.all([
+    vault.loadTokens(),
+    vault.getName(),
+    vault.getOwner(),
+  ]);
+  const disconnect = `<a class="quiet" href="/owner?see=disconnect">Disconnect all assistants</a>`;
   return tokens
     ? page({
         title: "Your Garmin is connected",
-        body: `${name ? `<p>As ${escapeHtml(shortName(name))}.</p>` : ""}${ok(`<a class="quiet" href="/">Add another assistant</a>`)}`,
+        body: `${name ? `<p>As ${escapeHtml(shortName(name))}.</p>` : ""}${ok(`<a class="quiet" href="/">Add another assistant</a>${disconnect}`)}`,
       })
     : page({
         title: "Your Garmin isn't connected",
         body: `<p>Add this to your assistant, and you log in to Garmin on the way.</p>
-<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a></div>`,
+<div class="end"><a class="go" href="/">Start</a><a class="quiet" href="/owner">Not now</a>${account ? disconnect : ""}</div>`,
       });
+}
+
+/** Also for whoever connected with a Garmin account that was the owner's once: Family doesn't show them. */
+function disconnectPage(button: Button): Response {
+  return page({
+    title: "Disconnect all assistants?",
+    body: `<p>They can't see your Garmin until you connect them again. Your family's stay connected.</p>
+<div class="end">${button("disconnect", "Disconnect", "go")}<a class="quiet" href="/owner?see=garmin">Keep them</a></div>`,
+  });
 }
 
 async function familyPage(env: Env, full: boolean, button: Button): Promise<Response> {
@@ -252,13 +279,18 @@ async function dayFormat(env: Env): Promise<(ms: number) => string> {
 export async function removeMember(env: Env, id: string): Promise<void> {
   const vault = vaultOf(env);
   if (!(await vault.getMember(id))) return;
-  // Off the list first: from here on their tokens are refused (index.ts)
-  await vault.removeMember(id);
   await personVault(env, id).wipe();
+  await revokeGrants(env, id);
+  // Off the list last: if this stops halfway, Family still has the button to go on
+  await vault.removeMember(id);
+}
+
+/** Ends every connection that a person's assistants have. */
+async function revokeGrants(env: Env, person: Person): Promise<void> {
   let cursor: string | undefined;
   do {
-    const grants = await env.OAUTH_PROVIDER.listUserGrants(id, cursor ? { cursor } : undefined);
-    for (const grant of grants.items) await env.OAUTH_PROVIDER.revokeGrant(grant.id, id);
+    const grants = await env.OAUTH_PROVIDER.listUserGrants(person, cursor ? { cursor } : undefined);
+    for (const grant of grants.items) await env.OAUTH_PROVIDER.revokeGrant(grant.id, person);
     cursor = grants.cursor;
   } while (cursor);
 }

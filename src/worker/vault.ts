@@ -21,6 +21,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import type { Settings } from "../deps.js";
 import { SIGN_IN_LIMITS } from "../signin-forms.js";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
+import type { SignedIn } from "./signin.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
 export interface VaultStorage {
@@ -188,17 +189,22 @@ export class Vault {
 
   /**
    * Whether `code` is an open invite. Wrong codes count toward the same
-   * lockout as wrong passphrases, so guesses can't alternate between them.
+   * lockout as wrong passphrases, so guesses can't alternate between them; a
+   * right one doesn't reset it, or an invited person could guess on.
    */
   checkInvite(code: string, client = ""): Promise<PassphraseResult> {
-    return this.guarded(client, async () => (await this.findInvite(code)) !== null);
+    return this.guarded(client, async () => (await this.findInvite(code)) !== null, false);
   }
 
   /** Runs `test` under the per-client failure count and lockout. */
-  private guarded(client: string, test: () => Promise<boolean>): Promise<PassphraseResult> {
+  private guarded(
+    client: string,
+    test: () => Promise<boolean>,
+    resets = true,
+  ): Promise<PassphraseResult> {
     // The comparison awaits WebCrypto, which lets other requests in between
     // reading the failure count and writing it back.
-    return this.serial(() => this.guardedNow(client, test));
+    return this.serial(() => this.guardedNow(client, test, resets));
   }
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
@@ -210,6 +216,7 @@ export class Vault {
   private async guardedNow(
     client: string,
     test: () => Promise<boolean>,
+    resets: boolean,
   ): Promise<PassphraseResult> {
     const key = `passphrase:${client}`;
     const now = this.now();
@@ -222,7 +229,7 @@ export class Vault {
       return { ok: false, retryAfterMs: state.lockedUntil - now };
     }
     if (await test()) {
-      await this.storage.delete(key);
+      if (resets) await this.storage.delete(key);
       return { ok: true };
     }
     const failures = (state.lockedUntil ? 0 : state.failures) + 1;
@@ -238,13 +245,14 @@ export class Vault {
 
   // ── Rate limits ───────────────────────────────────
 
-  /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
+  /** Counts one event in `bucket`; refused when the last `windowMs` had `limit` of them. */
   rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
     return this.serial(async () => {
-      const current = await this.bucket(bucket, windowMs);
-      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      const times = await this.recent(bucket, windowMs);
+      const retryAfterMs = this.wait(times, limit, windowMs);
+      if (retryAfterMs) return { ok: false, retryAfterMs };
       await this.sweep("rate:");
-      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      await this.record(bucket, times, windowMs);
       return { ok: true };
     });
   }
@@ -252,7 +260,7 @@ export class Vault {
   /**
    * Reserves one Garmin login from a sign-in page before it's made, so guesses
    * sent together can't pass the limits: 5 per sign-in, 5 per one-time link
-   * (across the sign-ins it opens), 20 per 15 minutes in all. `from`: "known"
+   * (across the sign-ins it opens), 20 in any 15 minutes in all. `from`: "known"
    * gave the password, an invite or a link; "open" is anyone (a returning
    * member too, until Garmin answers), counted apart so a stranger can't use up
    * the logins of the others.
@@ -278,24 +286,40 @@ export class Vault {
           scope: "server" as const,
         },
       ];
-      const reserved: { name: string; count: number; exp: number }[] = [];
+      const reserved: { name: string; times: number[]; windowMs: number }[] = [];
       for (const { name, limit, windowMs, scope } of buckets) {
-        const { count, exp } = await this.bucket(name, windowMs);
-        if (count >= limit) return { ok: false, scope, retryAfterMs: exp - this.now() };
-        reserved.push({ name, count: count + 1, exp });
+        const times = await this.recent(name, windowMs);
+        const retryAfterMs = this.wait(times, limit, windowMs);
+        if (retryAfterMs) return { ok: false, scope, retryAfterMs };
+        reserved.push({ name, times, windowMs });
       }
       await this.sweep("rate:");
-      for (const { name, count, exp } of reserved) {
-        await this.storage.put(`rate:${name}`, { count, exp });
-      }
+      for (const { name, times, windowMs } of reserved) await this.record(name, times, windowMs);
       return { ok: true };
     });
   }
 
-  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
+  /** When a bucket's events in the last `windowMs` were, oldest first. */
+  private async recent(name: string, windowMs: number): Promise<number[]> {
+    const rec = await this.storage.get<{ times?: number[]; count: number; exp: number }>(
+      `rate:${name}`,
+    );
+    if (!rec) return [];
+    // 0.17 and before kept how many there were since the window began
+    const times = rec.times ?? Array<number>(rec.count).fill(rec.exp - windowMs);
+    return times.filter((at) => at > this.now() - windowMs);
+  }
+
+  /** How long until another event fits; 0 when it does now. */
+  private wait(times: number[], limit: number, windowMs: number): number {
+    return times.length < limit ? 0 : times.at(-limit)! + windowMs - this.now();
+  }
+
+  private async record(name: string, times: number[], windowMs: number): Promise<void> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
-    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
+    // `count` is what a server set back to an older version reads
+    const rec = { times: [...times, now], count: times.length + 1, exp: now + windowMs };
+    await this.storage.put(`rate:${name}`, rec);
   }
 
   // ── Garmin tokens and owner ───────────────────────
@@ -346,6 +370,8 @@ export class Vault {
   async clearTokens(): Promise<void> {
     this.tokenGeneration++;
     await this.storage.delete("tokens");
+    // Ends a login that's still at Garmin too (keepAccount)
+    if (!(await this.isRemoved())) await this.storage.put("signed-out", this.now());
   }
 
   /**
@@ -399,16 +425,37 @@ export class Vault {
   }
 
   /**
+   * Keeps a sign-in: account, tokens and name in one step, so neither a move to
+   * another account nor a removal can come in between. A logout since it started
+   * wins over it.
+   */
+  async keepAccount({
+    garminId,
+    tokens,
+    name,
+    startedAt,
+  }: SignedIn): Promise<"kept" | "other" | "removed" | "signed-out"> {
+    const sealed = await this.sealer.seal("tokens", tokens);
+    // Only storage calls from here on, so no other request runs in between
+    if (await this.isRemoved()) return "removed";
+    const signedOut = await this.storage.get<number>("signed-out");
+    if (signedOut !== undefined && signedOut > startedAt) return "signed-out";
+    if (!(await this.bindOwner(garminId))) return "other";
+    this.tokenGeneration++;
+    await this.storage.put("tokens", sealed);
+    if (name) await this.storage.put("name", name);
+    return "kept";
+  }
+
+  /**
    * Records the Garmin account on the first sign-in; afterwards only that
-   * account may sign in. False when `garminId` is another account.
+   * account may sign in. False when `garminId` is another account, or a member's.
    */
   async bindOwner(garminId: string): Promise<boolean> {
-    const owner = await this.storage.get<string>("owner");
-    if (owner === undefined) {
-      await this.storage.put("owner", garminId);
-      return true;
-    }
-    return owner === garminId;
+    const owner = await this.getOwner();
+    if (owner !== undefined || (await this.findMemberByGarmin(garminId))) return owner === garminId;
+    await this.storage.put("owner", garminId);
+    return true;
   }
 
   /** The Garmin account this vault belongs to, once someone signed in. */
@@ -417,13 +464,42 @@ export class Vault {
   }
 
   /**
-   * Links this server to another Garmin account (the owner confirmed it with the
-   * passphrase), under its own name: the old account's is forgotten.
+   * Moves this server to another Garmin account (the owner confirmed it with the
+   * passphrase), under its own name: the old account's is forgotten. All in one
+   * step, so the server never has one account's name and another's data. When a
+   * member has this account by now, nothing changes and the member is returned.
    */
-  async setOwner(garminId: string, name?: string): Promise<void> {
+  async moveTo({
+    garminId,
+    tokens,
+    name,
+  }: NonNullable<SignInTransaction["switchTo"]>): Promise<Member | null> {
+    const sealed = await this.sealer.seal("tokens", tokens);
+    // Only storage calls from here on, so no other request runs in between
+    const member = await this.findMemberByGarmin(garminId);
+    if (member) return member;
+    this.tokenGeneration++;
     await this.storage.put("owner", garminId);
+    await this.endOldGrants();
+    await this.storage.put("tokens", sealed);
     if (name) await this.storage.put("name", name);
     else await this.storage.delete("name");
+    return null;
+  }
+
+  /**
+   * Whether an assistant connected as the owner without the password still is:
+   * `by` is the Garmin account it was done with, which has to be the owner's
+   * now. Without `by` it's from 0.17 or before, which didn't say how: those
+   * count until the server moves to another account, or endOldGrants().
+   */
+  async ownerGrantStands(by?: string): Promise<boolean> {
+    if (by === undefined) return !(await this.storage.get<boolean>("old-grants-ended"));
+    return (await this.getOwner()) === by;
+  }
+
+  async endOldGrants(): Promise<void> {
+    await this.storage.put("old-grants-ended", true);
   }
 
   // ── Settings ──────────────────────────────────────
@@ -541,20 +617,21 @@ export class Vault {
   /**
    * Adds a member for a Garmin account with an open invite and uses the
    * invite up, in one request: two people can't both join with one invite.
-   * "invite" when it isn't open; "full" when the household is (the invite
-   * stays open).
+   * "invite" when it isn't open; "owner" when the account is the owner's, and
+   * "full" when the household is (the invite stays open).
    */
   async joinWithInvite(
     input: string,
     garminId: string,
     name?: string,
-  ): Promise<Member | "invite" | "full"> {
+  ): Promise<Member | "invite" | "owner" | "full"> {
     const code = normalizeInviteCode(input);
     if (code.length !== 8) return "invite";
     const id = (await sha256Hex(code)).slice(0, 16);
     // Only storage calls from here on, so no other request runs in between
     const rec = await this.storage.get<{ exp: number }>(`invite:${id}`);
     if (!rec || rec.exp <= this.now()) return "invite";
+    if ((await this.getOwner()) === garminId) return "owner";
     const member = await this.addMember(garminId, name);
     if (!member) return "full";
     await this.storage.delete(`invite:${id}`);
@@ -780,6 +857,7 @@ export class Vault {
   private async putExpiring(key: string, value: unknown, ttlMs: number): Promise<void> {
     await this.sweep(key.startsWith("tx:") ? "tx:" : key);
     const rec: Expiring = { exp: this.now() + ttlMs, sealed: await this.sealer.seal(key, value) };
+    if (await this.isRemoved()) return;
     await this.storage.put(key, rec);
   }
 

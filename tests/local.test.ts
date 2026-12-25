@@ -1,6 +1,6 @@
 /** The stdio build's own parts: saved tokens and signing in, in a temporary folder. */
 import { constants, createPublicKey, publicEncrypt } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
@@ -133,6 +133,41 @@ describe("the app's form", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("doesn't keep a login that was still at Garmin when someone logged out", async () => {
+    let logOut: (() => Promise<unknown>) | undefined;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes("/oauth/exchange/")) await logOut?.();
+      return garminSso.answer(new Request(url, init));
+    });
+    const isSignedIn = async () =>
+      JSON.parse((await call("garmin-check-auth")).text).authenticated as boolean;
+    for (logOut of [
+      () => call("garmin-logout"),
+      // From another assistant
+      () => new FileTokenStorage(dir).clear(),
+      // And then started another login, which waits for its code
+      async () => {
+        await call("garmin-logout");
+        await formLogin("mfa@example.com", "pw");
+      },
+    ]) {
+      const login = await formLogin("runner@example.com", "pw");
+      expect(login.isError).toBe(true);
+      expect(login.text).toContain("You logged out while this login was running");
+      expect(await isSignedIn()).toBe(false);
+
+      await formLogin("mfa@example.com", "pw");
+      expect((await call("garmin-submit-mfa", { code: "123456" })).isError).toBe(true);
+      expect(await isSignedIn()).toBe(false);
+    }
+    logOut = undefined;
+    await formLogin("runner@example.com", "pw");
+    expect(await isSignedIn()).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(["oauth1_token.json", "oauth2_token.json"]);
+    await call("garmin-logout");
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it("signs in with Garmin's code, again after a mistyped one, and the tools then work", async () => {

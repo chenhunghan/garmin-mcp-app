@@ -13,7 +13,15 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../../package.json" with { type: "json" };
 import { createServer } from "../server.js";
-import { clientKey, handleAuthorize, handleSignInLink, noPage } from "./authorize.js";
+import {
+  checkGrant,
+  clientKey,
+  handleAuthorize,
+  handleSignInLink,
+  noPage,
+  personOf,
+  type GrantProps,
+} from "./authorize.js";
 import { remoteDeps } from "./deps.js";
 import { vaultOf, type Env } from "./env.js";
 import { joinPage } from "./join.js";
@@ -71,26 +79,19 @@ async function limitRegistration(request: Request, env: Env): Promise<Response |
 
 const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fetch"]> } = {
   async fetch(request, env, ctx) {
-    const person = personOf(ctx);
-    // A removed member's grants are revoked; this also covers one that slipped through
-    if (person !== "owner" && !(await vaultOf(env).getMember(person))) {
+    const { props } = ctx as ExecutionContext & { props?: GrantProps };
+    if (!(await personOf(env, props ?? {}))) {
       return Response.json(
-        { error: "invalid_token", error_description: "This household member was removed" },
+        { error: "invalid_token", error_description: "This connection ended: connect again" },
         { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
       );
     }
-    const deps = await remoteDeps(env, new URL(request.url).origin, person);
+    const deps = await remoteDeps(env, new URL(request.url).origin, props);
     return createMcpHandler(() => createServer(pkg.version, deps), { logger: QUIET }).fetch(
       request,
     );
   },
 };
-
-/** Whose token this is: grants carry the person; ones from before households are the owner's. */
-function personOf(ctx: ExecutionContext): string {
-  const person = (ctx as ExecutionContext & { props?: { person?: unknown } }).props?.person;
-  return typeof person === "string" && person ? person : "owner";
-}
 
 const site: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
@@ -130,6 +131,7 @@ function providerFor(origin: string): OAuthProvider<Env> {
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
       refreshTokenTTL: GRANT_IDLE_TTL,
       refreshTokenIdleTTL: GRANT_IDLE_TTL,
+      tokenExchangeCallback: ({ props, env }) => checkGrant(env, props ?? {}),
     });
     if (providers.size > 8) providers.clear();
     providers.set(origin, provider);

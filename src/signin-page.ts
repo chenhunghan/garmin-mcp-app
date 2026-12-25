@@ -9,7 +9,8 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { GarminClient, MfaState } from "garmin-connect";
+import type { MfaState } from "garmin-connect";
+import type { SignIn } from "./garmin.js";
 import {
   NEW_LINK,
   SIGN_IN_LIMITS,
@@ -50,15 +51,12 @@ export class SignInPage {
   private logins: number[] = [];
   /** One form at a time: a double click is one login, and each counts before the next */
   private queue: Promise<unknown> = Promise.resolve();
-  private newClient: () => GarminClient | Promise<GarminClient>;
+  private signIn: SignIn;
   private validMs: number;
 
-  /** `newClient`: a client that saves the sign-in where the tools read it. */
-  constructor(
-    newClient: () => GarminClient | Promise<GarminClient>,
-    validMs: number = SIGN_IN_LIMITS.signInMs,
-  ) {
-    this.newClient = newClient;
+  /** `signIn`: gives a client that saves the sign-in where the tools read it. */
+  constructor(signIn: SignIn, validMs: number = SIGN_IN_LIMITS.signInMs) {
+    this.signIn = signIn;
     this.validMs = validMs;
   }
 
@@ -171,11 +169,12 @@ export class SignInPage {
     const refused = this.reserveLogin(link);
     if (refused) return tooManyLoginsPage(refused, NEW_LINK);
     try {
-      const client = await this.newClient();
       if (mfa) {
-        await client.submitMfa(field("code"), mfa.state);
+        await this.signIn((client) => client.submitMfa(field("code"), mfa.state));
       } else {
-        const result = await client.login(field("email"), form.get("password")!);
+        const result = await this.signIn((client) =>
+          client.login(field("email"), form.get("password")!),
+        );
         if (result.status === "needs_mfa") {
           link.mfa = { id: randomUUID(), state: result.mfaState };
           return this.form(link, {}, link.mfa);

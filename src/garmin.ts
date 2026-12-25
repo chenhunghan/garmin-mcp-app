@@ -11,21 +11,26 @@ export function getClient(): GarminClient {
   return (client ??= new GarminClient({ storagePath: storagePath() }));
 }
 
+export type SignIn = <T>(atGarmin: (client: GarminClient) => Promise<T>) => Promise<T>;
+
 /**
- * For one login, or one code: the tools' client reads what it saved on the next
- * call. Nothing is saved when someone logged out meanwhile.
+ * Makes one login, or enters one code, with a client of its own: the tools'
+ * client reads what it saved on the next call. Nothing is saved when someone
+ * logged out meanwhile.
  */
-export async function signInClient(): Promise<GarminClient> {
+export const signIn: SignIn = async (atGarmin) => {
   const files = new FileTokenStorage(storagePath());
-  await files.startSignIn();
-  return new GarminClient({
-    storage: {
-      load: () => files.load(),
-      clear: () => files.clear(),
-      save: async (oauth1, oauth2) => {
-        if (!(await files.saveSignIn(oauth1, oauth2)))
-          throw new GarminStorageError(SIGNED_OUT_MEANWHILE);
-      },
+  const started = await files.startSignIn();
+  const storage = {
+    load: () => files.load(),
+    clear: () => files.clear(),
+    save: async (...tokens: Parameters<typeof started.save>) => {
+      if (!(await started.save(...tokens))) throw new GarminStorageError(SIGNED_OUT_MEANWHILE);
     },
-  });
-}
+  };
+  try {
+    return await atGarmin(new GarminClient({ storage }));
+  } finally {
+    await started.end().catch(() => undefined);
+  }
+};

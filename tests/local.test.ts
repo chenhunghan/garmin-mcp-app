@@ -147,6 +147,11 @@ describe("the app's form", () => {
       () => call("garmin-logout"),
       // From another assistant
       () => new FileTokenStorage(dir).clear(),
+      // And then started another login, which waits for its code
+      async () => {
+        await call("garmin-logout");
+        await formLogin("mfa@example.com", "pw");
+      },
     ]) {
       const login = await formLogin("runner@example.com", "pw");
       expect(login.isError).toBe(true);

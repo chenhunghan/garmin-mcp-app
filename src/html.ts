@@ -202,6 +202,13 @@ export function ownPasswordField(wrong = false): string {
   );
 }
 
+/** For whoever can't use their own password: how to set another, to open. */
+export const newOwnPassword = (question: string, why = ""): string =>
+  ask(
+    question,
+    `${why}In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Change <b>OWNER_PASSPHRASE</b> to a new password. Assistants stay connected.`,
+  );
+
 /** One answer to choose: a link, or a button that sends `name=value`. */
 export function pick(
   label: string,

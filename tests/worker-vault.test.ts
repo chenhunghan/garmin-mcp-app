@@ -22,6 +22,7 @@ import { LIMITS, Vault, type Tokens, type VaultStorage } from "../src/worker/vau
 vi.mock("@cloudflare/workers-oauth-provider", () => ({ AuthorizationError: Error }));
 
 const KEY = "a".repeat(64);
+const OWN = "correct horse battery staple";
 
 function mapStorage(): VaultStorage & { map: Map<string, unknown> } {
   const map = new Map<string, unknown>();
@@ -42,13 +43,15 @@ function setup(
     refresh?: (t: Tokens) => Promise<Tokens>;
     key?: string;
     storage?: ReturnType<typeof mapStorage>;
+    passphrase?: string;
+    now?: number;
   } = {},
 ) {
-  let now = 1_700_000_000_000;
+  let now = opts.now ?? 1_700_000_000_000;
   const storage = opts.storage ?? mapStorage();
   const vault = new Vault(
     storage,
-    { passphrase: "correct horse battery staple", encryptionKey: opts.key ?? KEY },
+    { passphrase: opts.passphrase ?? OWN, encryptionKey: opts.key ?? KEY },
     () => now,
     opts.refresh,
   );
@@ -179,6 +182,118 @@ describe("Vault", () => {
     );
     expect(await vault.checkPassphrase("correct horse battery staple", "owner")).toEqual({
       ok: true,
+    });
+  });
+
+  describe("wrong passwords from everyone", () => {
+    const HOUR = 3_600_000;
+    /** Wrong passwords, each from an address of its own, so that none is locked out */
+    const guess = async (vault: Vault, count: number, from = "guess") => {
+      for (let i = 0; i < count; i++) await vault.checkPassphrase("wrong", `${from}-${i}`);
+    };
+
+    it("50 in 24 hours stop the password for everyone, and it says for how long", async () => {
+      const { vault, advance } = setup();
+      await guess(vault, 49);
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+      advance(HOUR);
+      // The right one doesn't start the count anew; the 50th wrong one says it's over
+      const full = { ok: false, retryAfterMs: 23 * HOUR, forAll: true };
+      expect(await vault.checkPassphrase("wrong", "last")).toEqual(full);
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual(full);
+    });
+
+    it("counts any 24 hours, not a day that starts anew", async () => {
+      const { vault, advance } = setup();
+      await guess(vault, 1);
+      advance(23 * HOUR);
+      await guess(vault, 48);
+      advance(HOUR);
+      // The first is a day old: two more, not another 50
+      expect(await vault.checkPassphrase("wrong", "a")).toEqual({ ok: false });
+      const full = { ok: false, retryAfterMs: 23 * HOUR, forAll: true };
+      expect(await vault.checkPassphrase("wrong", "b")).toEqual(full);
+    });
+
+    it("tries while it's full don't make it longer", async () => {
+      const { vault, advance } = setup();
+      await guess(vault, 50);
+      advance(23 * HOUR);
+      await guess(vault, 50, "more");
+      expect(await vault.checkPassphrase(OWN, "owner")).toMatchObject({ retryAfterMs: HOUR });
+      advance(HOUR + 1);
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+    });
+
+    it("lets no more than 50 through when they're sent at the same time", async () => {
+      const { vault } = setup();
+      const results = await Promise.all(
+        Array.from({ length: 80 }, (_, i) => vault.checkPassphrase("wrong", `at-once-${i}`)),
+      );
+      expect(results.filter((r) => !r.ok && !r.forAll)).toHaveLength(49);
+    });
+
+    it("tries of an address that's locked out don't count", async () => {
+      const { vault } = setup();
+      for (let i = 0; i < 200; i++) await vault.checkPassphrase("wrong", "one");
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+    });
+
+    it("goes on after a restart, until the owner sets another password", async () => {
+      const { vault, storage, now } = setup();
+      await guess(vault, 45);
+      for (let i = 0; i < 5; i++) await vault.checkPassphrase("wrong", "owner");
+      const again = setup({ storage, now: now() }).vault;
+      expect(await again.checkPassphrase(OWN, "owner")).toMatchObject({ ok: false, forAll: true });
+
+      const changed = setup({ storage, now: now(), passphrase: "another one" }).vault;
+      expect(await changed.checkPassphrase(OWN, "other")).toEqual({ ok: false });
+      // The owner's own address was locked out too
+      expect(await changed.checkPassphrase("another one", "owner")).toEqual({ ok: true });
+      // Once: the new one has the same limit
+      await guess(changed, 50, "new");
+      expect(await changed.checkPassphrase("another one", "x")).toMatchObject({ forAll: true });
+      // Neither is stored, as it is or encoded
+      const text = JSON.stringify([...storage.map]);
+      const parts = text.match(/[\w-]+/g)!.map((p) => Buffer.from(p, "base64url").toString());
+      for (const secret of [OWN, "another one"]) {
+        expect([text, ...parts].filter((t) => t.includes(secret))).toEqual([]);
+      }
+    });
+
+    it("a server that had no password yet starts over with its first one", async () => {
+      const { vault, storage, now } = setup({ passphrase: "" });
+      await guess(vault, 60);
+      const { vault: ready } = setup({ storage, now: now() });
+      expect(await ready.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+    });
+
+    it("invitations work while it's full, and wrong codes don't fill it", async () => {
+      const { vault } = setup();
+      const invite = (await vault.createInvite())!;
+      for (let i = 0; i < 60; i++) await vault.checkInvite("AAAA-AAAA", `code-${i}`);
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+      await guess(vault, 50);
+      expect(await vault.checkInvite(invite.code, "friend")).toEqual({ ok: true });
+    });
+
+    it("keeps what 0.18.2 had stored: who is locked out, and who has tried", async () => {
+      const storage = mapStorage();
+      const { now } = setup();
+      // As that version wrote them
+      const until = now() + LIMITS.lockoutMs;
+      await storage.put("passphrase:locked", { failures: 0, lockedUntil: until, exp: until });
+      await storage.put("passphrase:tried", { failures: 4, exp: until });
+      const { vault } = setup({ storage });
+      expect(await vault.checkPassphrase(OWN, "owner")).toEqual({ ok: true });
+      const locked = { ok: false, retryAfterMs: LIMITS.lockoutMs };
+      expect(await vault.checkPassphrase(OWN, "locked")).toEqual(locked);
+      expect(await vault.checkPassphrase("wrong", "tried")).toEqual(locked);
+    });
+
+    it("refuses no password for being short", async () => {
+      const { vault } = setup({ passphrase: "abc" });
+      expect(await vault.checkPassphrase("abc", "owner")).toEqual({ ok: true });
     });
   });
 

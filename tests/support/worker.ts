@@ -60,6 +60,11 @@ export async function freshWorker(bindings?: Record<string, string>): Promise<vo
   await mf.ready;
 }
 
+/** The same server after its owner changed something in Cloudflare: what's stored stays. */
+export async function changeWorker(bindings: Record<string, string>): Promise<void> {
+  await mf.setOptions(makeOptions({ OWNER_PASSPHRASE: PASSPHRASE, ...bindings }));
+}
+
 export const stopWorker = async (): Promise<void> => mf?.dispose();
 
 export const fetchWorker = (input: string | URL, init?: RequestInit): Promise<Response> =>

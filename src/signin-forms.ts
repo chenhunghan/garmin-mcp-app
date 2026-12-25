@@ -35,6 +35,8 @@ export interface Shown {
   details?: string;
   /** Another line under the question */
   hint?: string;
+  /** What helps, to open under the form: trusted HTML */
+  help?: string;
 }
 
 export interface Step {
@@ -145,6 +147,10 @@ const minutes = (ms: number) => {
   return n === 1 ? "1 minute" : `${n} minutes`;
 };
 export const waitTitle = (ms: number) => `Try again in ${minutes(ms)}`;
+export const hours = (ms: number) => {
+  const n = Math.ceil(ms / 3_600_000);
+  return n === 1 ? "1 hour" : `${n} hours`;
+};
 export const lowerFirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 
 /** How to start over from a one-time link, as a sentence. */

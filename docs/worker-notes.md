@@ -64,10 +64,17 @@ the stdio bundle contains nothing from `src/worker/`.
   10-minute sign-in record. The browser's time zone rides in that record and
   is saved when the sign-in finishes.
 - **Rate limits in the vault, per IP (hashed):** wrong passphrases lock out the
-  IP that sent them, not the owner (5 per 15 min); starting sign-ins (20 per
+  IP that sent them, not the owner (5 per 15 min; everyone together: below); starting sign-ins (20 per
   10 min, counted before a client's metadata URL is fetched); client registrations
   (10 per hour per IP, 15 per hour in all — each writes to KV, whose free plan
   allows 1,000 writes a day that token refreshes also need).
+- **Wrong passphrases from everyone: 50 in any 24 hours** (`checkPassphrase`, kept as
+  their times), then none is accepted until the first of them is a day old. Without it
+  a short password could be guessed from many addresses. The page says for how long and
+  how to end it: a new `OWNER_PASSPHRASE` clears both lockouts, since a stranger can
+  cause this one again and again (the vault keeps an HMAC of the passphrase to notice
+  that). Connected assistants, open settings, one-time links and invitations go on.
+  No minimum length is enforced: an update must not refuse a password in use.
 - **Garmin logins are reserved before they're made** (`reserveGarminLogin`), so
   guesses sent together can't pass the limit: 5 per sign-in, 5 per one-time link
   across every tab that opens it, and 20 in any 15 minutes for the server. A login

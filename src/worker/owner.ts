@@ -12,10 +12,12 @@ import {
   ask,
   copyScript,
   escapeHtml,
+  newOwnPassword,
   ownPasswordField,
   page,
   pick,
 } from "../html.js";
+import type { Shown } from "../signin-forms.js";
 import { LIMITS, formatInviteCode, type Invite, type Latest, type Member } from "./vault.js";
 
 const COOKIE = "__Host-rc-owner";
@@ -116,7 +118,7 @@ type Button = (action: string, label: string, cls: "go" | "quiet", id?: string) 
 async function login(request: Request, env: Env, passphrase: string): Promise<Response> {
   const vault = vaultOf(env);
   const check = await vault.checkPassphrase(passphrase, await clientKey(request));
-  if (!check.ok) return loginPage(ownPasswordError(check.retryAfterMs));
+  if (!check.ok) return loginPage(ownPasswordError(check));
   const secret = await vault.createSession();
   return redirect(
     "/owner",
@@ -124,15 +126,12 @@ async function login(request: Request, env: Env, passphrase: string): Promise<Re
   );
 }
 
-function loginPage({ error, wrong }: { error?: string; wrong?: boolean } = {}): Response {
+function loginPage({ error, wrong, help }: Shown = {}): Response {
   return page({
     title: "Settings",
     error,
     body: `${OWN_PASSWORD_HINT}<form method="post" action="/owner"><input type="hidden" name="action" value="login">
-<div class="fields">${ownPasswordField(wrong)}</div><div class="end"><button class="go">Next</button>${ask(
-      "I forgot it",
-      "In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Change <b>OWNER_PASSPHRASE</b> to a new password. Assistants stay connected.",
-    )}</div></form>`,
+<div class="fields">${ownPasswordField(wrong)}</div><div class="end"><button class="go">Next</button>${help ?? newOwnPassword("I forgot it")}</div></form>`,
     status: error ? 400 : 200,
   });
 }

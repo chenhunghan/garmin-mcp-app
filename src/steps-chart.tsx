@@ -4,7 +4,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { pagesUpTo } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -68,26 +68,10 @@ export function StepsChart({
       setLoading(true);
       setError(null);
       try {
-        const totalDays = RANGES[r].days;
-        const end = anchorDate(args);
-        const start = new Date(end);
-        start.setDate(end.getDate() - totalDays + 1);
-
-        const MAX_RANGE = 28;
-        const chunks: { start: Date; end: Date }[] = [];
-        const cur = new Date(start);
-        while (cur <= end) {
-          const chunkEnd = new Date(cur);
-          chunkEnd.setDate(cur.getDate() + MAX_RANGE - 1);
-          if (chunkEnd > end) chunkEnd.setTime(end.getTime());
-          chunks.push({ start: new Date(cur), end: new Date(chunkEnd) });
-          cur.setDate(chunkEnd.getDate() + 1);
-        }
-
+        // Garmin answers at most 28 days at a time
+        const pages = pagesUpTo(anchorDate(args), RANGES[r].days, 28);
         const results = await Promise.all(
-          chunks.map((c) =>
-            callTool("get-steps", { date: formatDate(c.start), endDate: formatDate(c.end) }),
-          ),
+          pages.map(([date, endDate]) => callTool("get-steps", { date, endDate })),
         );
 
         const merged = results.flatMap((r) => (Array.isArray(r) ? r : []));

@@ -87,6 +87,22 @@ async function notOnCalendar(deps: ServerDeps, err: unknown, date: string): Prom
   return `${saved} It isn't on the calendar (${reason}). To put it there, ${schedule}.`;
 }
 
+/** For a search by name: this many at a time, in at most this many requests. */
+const PAGE = 100;
+const MOST_PAGES = 5;
+
+/** The saved workouts, and whether that's all of them. */
+async function savedWorkouts(client: GarminClient): Promise<{ all: boolean; list: unknown[] }> {
+  const list: unknown[] = [];
+  for (let i = 0; i < MOST_PAGES; i++) {
+    const page = await client.getWorkouts(list.length, PAGE);
+    if (Array.isArray(page)) list.push(...page);
+    // Garmin may send less at once than it was asked for, but it does send 20
+    if (!Array.isArray(page) || page.length < 20) return { all: true, list };
+  }
+  return { all: false, list };
+}
+
 const workoutIdSchema = {
   workoutId: z.union([z.string(), z.number()]).describe("Garmin workout ID"),
 };
@@ -219,12 +235,18 @@ export function registerWorkoutTools(server: McpServer, resourceUri: string, dep
     },
     async ({ name, start, limit }) =>
       withAuth(async (client) => {
-        const workouts = await client.getWorkouts(start ?? 0, limit ?? 20);
-        if (!name || !Array.isArray(workouts)) return workouts;
+        const [from, most] = [start ?? 0, limit ?? 20];
+        if (!name) return client.getWorkouts(from, most);
+        const { all, list } = await savedWorkouts(client);
         const needle = name.toLowerCase();
-        return workouts.filter((w: { workoutName?: string }) =>
-          w.workoutName?.toLowerCase().includes(needle),
-        );
+        const workouts = list
+          .filter((w) =>
+            (w as { workoutName?: string }).workoutName?.toLowerCase().includes(needle),
+          )
+          .slice(from, from + most);
+        return all
+          ? workouts
+          : { workouts, note: `Only ${list.length} of the saved workouts were searched.` };
       }),
   );
 

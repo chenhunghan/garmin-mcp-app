@@ -80,6 +80,13 @@ export const LIMITS = {
   /** Wrong passphrases from one client (IP) before it's locked out */
   maxFailures: 5,
   lockoutMs: 15 * 60_000,
+  /**
+   * Wrong passphrases from everyone in any 24 hours before none is accepted:
+   * guesses from many addresses run out too. Assistants stay connected, and a
+   * new passphrase starts over.
+   */
+  maxFailuresPerDay: 50,
+  dayMs: 86_400_000,
   loginKeyMs: 5 * 60_000,
   /** Expired records are cleaned up at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
@@ -143,7 +150,11 @@ const DEFAULT_SETTINGS: Settings = { realMap: false };
 
 type Expiring = { exp: number; sealed: string };
 
-export type PassphraseResult = { ok: true } | { ok: false; retryAfterMs?: number };
+/** `forAll`: refused whoever asks, until then or until the passphrase is changed */
+export type PassphraseResult = { ok: true } | { ok: false; retryAfterMs?: number; forAll?: true };
+
+/** The bucket of everyone's wrong passphrases */
+const WRONG = "wrong-passphrases";
 
 export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 
@@ -177,42 +188,74 @@ export class Vault {
   // ── Owner passphrase ──────────────────────────────
 
   /**
-   * Constant-time check; 5 failures lock that client out for 15 minutes.
-   * Per client (a hash of the IP), so nobody can lock the owner out.
+   * Constant-time check; 5 failures lock that client (a hash of the IP) out for
+   * 15 minutes, 50 from everyone in 24 hours lock everyone out. A stranger can
+   * cause that, so a new passphrase ends it: only the owner can set one.
    */
   checkPassphrase(input: string, client = ""): Promise<PassphraseResult> {
-    return this.guarded(client, async () => {
-      const passphrase = this.secrets.passphrase;
-      return !!passphrase && (await constantTimeEqual(input, passphrase));
+    return this.serial(async () => {
+      const passphrase = this.secrets.passphrase ?? "";
+      await this.noticeNewPassphrase(passphrase);
+      const full = async (): Promise<PassphraseResult | null> => {
+        const times = await this.recent(WRONG, LIMITS.dayMs);
+        const retryAfterMs = this.wait(times, LIMITS.maxFailuresPerDay, LIMITS.dayMs);
+        return retryAfterMs ? { ok: false, retryAfterMs, forAll: true } : null;
+      };
+      const refused = await full();
+      if (refused) return refused;
+      const result = await this.guardedNow(
+        client,
+        async () => {
+          if (passphrase && (await constantTimeEqual(input, passphrase))) return true;
+          await this.record(WRONG, await this.recent(WRONG, LIMITS.dayMs), LIMITS.dayMs);
+          return false;
+        },
+        true,
+      );
+      // The last one that fits says that it was
+      return result.ok ? result : ((await full()) ?? result);
     });
+  }
+
+  /** Every lockout ends with the passphrase it was for. Kept as an HMAC, never as itself. */
+  private async noticeNewPassphrase(passphrase: string): Promise<void> {
+    const mark = (await this.sealer.sign(`owner-passphrase:${passphrase}`)).split(".")[1]!;
+    const before = await this.storage.get<string>("passphrase-mark");
+    if (before === mark) return;
+    // Nothing to compare with after an update from 0.18 and before: the lockouts stay
+    if (before !== undefined) {
+      await this.storage.delete(`rate:${WRONG}`);
+      for (const key of (await this.storage.list({ prefix: "passphrase:" })).keys()) {
+        await this.storage.delete(key);
+      }
+    }
+    await this.storage.put("passphrase-mark", mark);
   }
 
   /**
    * Whether `code` is an open invite. Wrong codes count toward the same
-   * lockout as wrong passphrases, so guesses can't alternate between them; a
-   * right one doesn't reset it, or an invited person could guess on.
+   * lockout of a client as wrong passphrases, so guesses can't alternate
+   * between them; a right one doesn't reset it, or an invited person could
+   * guess on. The lockout of everyone is for the passphrase only: a code is too
+   * long to guess, and strangers can't keep invited people out.
    */
   checkInvite(code: string, client = ""): Promise<PassphraseResult> {
-    return this.guarded(client, async () => (await this.findInvite(code)) !== null, false);
+    return this.serial(() =>
+      this.guardedNow(client, async () => (await this.findInvite(code)) !== null, false),
+    );
   }
 
-  /** Runs `test` under the per-client failure count and lockout. */
-  private guarded(
-    client: string,
-    test: () => Promise<boolean>,
-    resets = true,
-  ): Promise<PassphraseResult> {
-    // The comparison awaits WebCrypto, which lets other requests in between
-    // reading the failure count and writing it back.
-    return this.serial(() => this.guardedNow(client, test, resets));
-  }
-
+  /**
+   * One at a time: a check awaits WebCrypto, which lets other requests in
+   * between reading a count and writing it back.
+   */
   private serial<T>(run: () => Promise<T>): Promise<T> {
     const next = this.queue.then(run);
     this.queue = next.catch(() => undefined);
     return next;
   }
 
+  /** Runs `test` under the per-client failure count and lockout. */
   private async guardedNow(
     client: string,
     test: () => Promise<boolean>,

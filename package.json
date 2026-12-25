@@ -104,7 +104,7 @@
         "description": "Leave as-is — Cloudflare creates this automatically for sign-in."
       },
       "OWNER_PASSPHRASE": {
-        "description": "The only thing you need to enter. Make up a password for this, not your Garmin one (a long one only you know). You enter it when you connect an assistant and to open the settings, where you invite your family."
+        "description": "The only thing you need to enter. Make up a password for this, not your Garmin one (only you know it, best with at least 6 characters). You enter it when you connect an assistant and to open the settings, where you invite your family."
       }
     }
   }

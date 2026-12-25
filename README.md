@@ -89,7 +89,7 @@ Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your
 
 1. Click **Deploy to Cloudflare** and sign in or sign up. Connect GitHub when asked — Cloudflare copies garmin-mcp-app into your account so updates can deploy automatically.
 2. Tick **Create private Git repository** (recommended). Leave the project name, KV namespace, and build/deploy commands exactly as prefilled.
-3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Make up a long password for this, not your Garmin one, then tap **Deploy**.
+3. Enter **OWNER_PASSPHRASE** — the only thing you need to fill in. Make up a password for this, not your Garmin one, then tap **Deploy**. At least 6 characters are best, and longer is safer.
 4. Open your garmin-mcp-app's address when the deploy finishes (`https://garmin-mcp-app.<you>.workers.dev`). It asks which assistant you use and shows how to add it there, one step at a time. When you connect, enter the password you made up and log in to Garmin. (Once you've invited someone, it asks who you are first: choose *Yes, I set this up*.)
 
 **Your household:** open **Settings** (linked from that page), choose **Family**, then **Invite someone**, and send them the invitation. It takes them through the same steps in their own assistant; when they connect, they choose *Yes, I was invited* and log in with their own Garmin account. If they're asked for a code, it's in the invitation. To connect another assistant later, they choose *I joined before* instead. You can remove someone anytime, which deletes their Garmin login and disconnects their assistants.
@@ -101,7 +101,7 @@ When Garmin's sign-in expires you never need to reconnect: the app shows its sig
 <details>
 <summary>Forgot the password, ChatGPT, limits</summary>
 
-- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps that are already connected keep working.
+- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps that are already connected keep working. The same helps when too many wrong tries, also a stranger's, locked it.
 - **ChatGPT** (web): open [Plugins](https://chatgpt.com/plugins), press **+**, then **Add custom MCP server**. Give it a name, paste your garmin-mcp-app address, press **I understand and want to continue**, then **Create as a plugin**, and connect the same way. Whether your plan allows custom MCP servers is up to OpenAI.
 - **Encryption key:** garmin-mcp-app generates the key that encrypts Garmin sign-ins on first start. To use your own instead, add a `TOKEN_ENCRYPTION_KEY` secret (`openssl rand -hex 32`) before anyone signs in; changing it later means everyone signs in to Garmin again.
 - **Updates:** after the one-time step above, the updater replaces every file except `wrangler.jsonc` (merged, so your deployed name and the IDs Cloudflare wrote into it stay) and `.github/`. The workflow template also lives at `docs/update-garmin-mcp-app.yml` in your copy, in case you ever need to add it by hand.
@@ -131,7 +131,7 @@ Cloudflare will ask you to connect GitHub — it copies garmin-mcp-app into your
    project name, KV namespace, and build/deploy commands exactly as
    prefilled.
 3. Enter `OWNER_PASSPHRASE` — the only thing you need to fill in.
-   Make up a long password for this, not your Garmin one, then tap **Deploy**.
+   Make up a password for this, not your Garmin one, then tap **Deploy**. At least 6 characters are best, and longer is safer.
 4. Open your garmin-mcp-app address when the deploy finishes — `https://garmin-mcp-app.<you>.workers.dev` — and choose **Muse**. It gives you the message below with your address filled in. Never paste your Garmin password or `OWNER_PASSPHRASE` into Muse chat.
 
 **2. Paste this into Muse — just replace the URL:**
@@ -151,7 +151,7 @@ and tests it with your daily briefing. Then ask “How am I today?”
 - **Auto-updates:** one-time step after deploying — Cloudflare's copy leaves out the update workflow, so follow the **“One-time step to turn on auto-updates”** link in your Cloudflare build log (Workers & Pages → your Worker → Deployments), then click **Commit changes** in GitHub. After that, updates install themselves within a day of each release. To update right away: GitHub → your copy → Actions → **Update garmin-mcp-app** → Run workflow.
 - **Garmin login expired:** ask Muse anything about your Garmin. Its answer carries a one-time link to log in again (valid 10 minutes).
 - **What you get:** morning briefing, readiness, sleep, HRV, body battery, trends, training plans, and workout analysis, in text. **What you don't get:** the interactive charts — those need an MCP Apps client such as Claude Desktop or VS Code.
-- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working.
+- **Forgot the password:** Cloudflare dashboard → your Worker → Settings → Variables and Secrets → change `OWNER_PASSPHRASE`. Apps already connected keep working. The same helps when too many wrong tries, also a stranger's, locked it.
 
 </details>
 
@@ -243,7 +243,7 @@ Visualize training readiness
 **Self-hosted** (your Cloudflare Worker):
 
 - **Your Worker, your account.** Garmin tokens are encrypted (AES-GCM, with a key generated in your Worker or your own `TOKEN_ENCRYPTION_KEY`) in Durable Objects in **your** Cloudflare account, one per person. The author never sees them.
-- **Only you and the people you invite can connect.** You connect with your password (locked for 15 minutes after 5 wrong tries, wrong invite codes included); a household member joins with a one-time invite code and their own Garmin account, which is how they're recognized afterwards. A Garmin account that wasn't invited is refused.
+- **Only you and the people you invite can connect.** You connect with your password (locked for 15 minutes after 5 wrong tries from one network, wrong invite codes included, and for everyone after 50 wrong passwords in 24 hours); a household member joins with a one-time invite code and their own Garmin account, which is how they're recognized afterwards. A Garmin account that wasn't invited is refused.
 - **Household members trust the owner.** Each member's data is kept apart, but it sits encrypted in the owner's Cloudflare account, so whoever controls that account could reach it. The invite page says so.
 - **Claude and ChatGPT never see your Garmin password.** You type it on your Worker's own sign-in page or in the app's encrypted form; it's used once and never stored.
 - **No stored logs.** Production keeps Cloudflare's logs off; nothing logs requests, tool calls or results. Your data passes through your Cloudflare account.

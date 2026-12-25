@@ -26,6 +26,7 @@ import {
   TICK,
   escapeHtml,
   field,
+  newOwnPassword,
   ownPasswordField,
   page,
   pick,
@@ -37,6 +38,7 @@ import {
   formTo,
   garminError,
   garminStep,
+  hours,
   linkUsedPage,
   loggedInPage,
   lowerFirst,
@@ -58,7 +60,12 @@ import {
   keep,
   type SignedIn,
 } from "./signin.js";
-import { LIMITS, normalizeInviteCode, type SignInTransaction } from "./vault.js";
+import {
+  LIMITS,
+  normalizeInviteCode,
+  type PassphraseResult,
+  type SignInTransaction,
+} from "./vault.js";
 
 /** What an assistant's grant says about who connected it. */
 export interface GrantProps {
@@ -273,7 +280,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
       await clientKey(request),
     );
     if (!check.ok) {
-      const shown = ownPasswordError(check.retryAfterMs);
+      const shown = ownPasswordError(check);
       if (tx.stage === "passphrase" || (await onlyOwner(request, env))) {
         return render(id, tx, shown);
       }
@@ -584,26 +591,26 @@ function accessStep({ client }: SignInTransaction, more: string, rest: string): 
 const MORE = "It can change your workouts too.";
 
 const STEPS: Record<SignInTransaction["stage"], ShowStep> = {
-  who: (tx, form) =>
+  // After an error, only what helps with it: they've read the rest
+  who: (tx, form, { error }) =>
     accessStep(
       tx,
-      MORE,
+      error ? "" : MORE,
       form(
         pick("Yes, I set this up", undefined, { name: "as", value: "owner" }) +
           pick("Yes, I was invited", undefined, { name: "as", value: "member" }),
         `<div class="end">${NO}</div>`,
       ),
     ),
-  // After an error, only what helps with it: they've read the rest
-  "only-owner": (tx, form, { error, wrong }) =>
+  "only-owner": (tx, form, { error, wrong, help = "" }) =>
     accessStep(
       tx,
       error ? "" : MORE,
-      `${error && !wrong ? "" : OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
+      `${error && !wrong ? "" : OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO + help))}`,
     ),
-  passphrase: (_tx, form, { wrong }) => ({
+  passphrase: (_tx, form, { wrong, help = "" }) => ({
     title: "Enter your own password",
-    body: `${OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO))}`,
+    body: `${OWN_PASSWORD_HINT}${form(ownPasswordField(wrong), end("Allow", NO + help))}`,
   }),
   invite: (_tx, form, { wrong, typed }) => ({
     title: "Enter your invitation code",
@@ -664,7 +671,19 @@ function again(tx: SignInTransaction): string {
 
 const lockedOut = (ms: number) => `Too many wrong tries. ${waitTitle(ms)}.`;
 
-export function ownPasswordError(retryAfterMs?: number): { error: string; wrong: boolean } {
+export function ownPasswordError({
+  retryAfterMs,
+  forAll,
+}: Exclude<PassphraseResult, { ok: true }>): Shown {
+  if (retryAfterMs && forAll) {
+    return {
+      error: `Locked for ${hours(retryAfterMs)}, or until you change your own password.`,
+      help: newOwnPassword(
+        "Change my password",
+        "There were too many wrong tries, perhaps by someone else. ",
+      ),
+    };
+  }
   return {
     error: retryAfterMs ? lockedOut(retryAfterMs) : "That password isn't right. Try again.",
     wrong: !retryAfterMs,

@@ -10,6 +10,7 @@ import {
   Browser,
   PASSPHRASE,
   accountAsked,
+  changeWorker,
   exchangeCode,
   fake,
   freshWorker,
@@ -21,6 +22,7 @@ import {
   registerClient,
   startAuthorize,
   startWorker,
+  stepsOf,
   stopWorker,
   type Owner,
   type ToolResult,
@@ -591,6 +593,45 @@ describe("a new link to log in to Garmin", () => {
     await me.send(link);
     const again = await me.post("/signin", { email: "owner@example.com", password: "x" });
     expect(await again.text()).toContain("Done. Go back to your chat.");
+  });
+});
+
+describe("wrong passwords from everyone", () => {
+  const flow = "Limits";
+  beforeAll(() => fresh());
+
+  it("says until when and what helps, and a new password does", async () => {
+    const token = await connectOwner();
+    const settings = await ownerPage();
+    const early = (await otherApps()).unknown.browser;
+    const guess = (from: Browser, passphrase = "nope") =>
+      from.post("/owner", { action: "login", passphrase });
+    for (let i = 0; i < 50; i++) await guess(new Browser(`192.0.2.${i}`));
+
+    const said = "Locked for 24 hours, or until you change your own password.";
+    const help = /Change my password<.*Cloudflare.*OWNER_PASSPHRASE.*Assistants stay connected/s;
+    const sees = async (res: Response, step: string) => {
+      const html = await seePage(res, flow, `Wrong passwords from everyone, ${step}`);
+      expect(html).toContain(said);
+      if (step !== "who") expect(html).toMatch(help);
+      // Said once
+      expect(html).not.toContain("I forgot it");
+    };
+    await sees(await guess(new Browser(ip()), PASSPHRASE), "settings");
+    await sees(await early.post(at, { passphrase: PASSPHRASE }), "only the owner");
+    await invite(settings);
+    const { browser } = await visit("owner");
+    await sees(await browser.post(at, { passphrase: PASSPHRASE }), "the owner");
+    // Someone was invited since this page was opened
+    await sees(await early.post(at, { passphrase: PASSPHRASE }), "who");
+
+    // What's connected or open goes on
+    expect(await stepsOf(token)).toBe(9000);
+    expect(await (await settings.send("/owner")).text()).toContain("Your Garmin");
+
+    await changeWorker({ OWNER_PASSPHRASE: "another" });
+    expect((await guess(new Browser(ip()), "another")).status).toBe(303);
+    expect(await stepsOf(token)).toBe(9000);
   });
 });
 

@@ -119,7 +119,7 @@ async function notReady(env: Env): Promise<Response | null> {
   if (!env.OWNER_PASSPHRASE) {
     return toDo(
       "Make up a password first",
-      "Add a secret named <b>OWNER_PASSPHRASE</b>: a password only you know, not your Garmin one.",
+      "Add a secret named <b>OWNER_PASSPHRASE</b>: a password only you know, not your Garmin one, best with at least 6 characters.",
     );
   }
   const key = env.TOKEN_ENCRYPTION_KEY?.trim();

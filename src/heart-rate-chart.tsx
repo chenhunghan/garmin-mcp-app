@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid } from "recharts";
+import { ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid } from "recharts";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -211,15 +211,11 @@ export function HeartRateChart({
 
         {!loading && !error && data.length > 0 && (
           <ChartContainer config={chartConfig} className="aspect-auto h-[220px] w-full">
-            <AreaChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
+            <ComposedChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }}>
               <defs>
                 <linearGradient id="fill-restingHR" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="var(--color-restingHR)" stopOpacity={0.8} />
                   <stop offset="95%" stopColor="var(--color-restingHR)" stopOpacity={0.1} />
-                </linearGradient>
-                <linearGradient id="fill-bodyBattery" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--color-bodyBattery)" stopOpacity={0.8} />
-                  <stop offset="95%" stopColor="var(--color-bodyBattery)" stopOpacity={0.1} />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} />
@@ -251,17 +247,18 @@ export function HeartRateChart({
                 strokeWidth={2}
                 connectNulls
               />
-              <Area
+              {/* A line: both lie at about the same height, so two areas would hide each other */}
+              <Line
                 yAxisId="bb"
                 dataKey="bbHigh"
                 name="Body Battery high"
                 type="basis"
-                fill="url(#fill-bodyBattery)"
                 stroke="var(--color-bodyBattery)"
                 strokeWidth={2}
+                dot={false}
                 connectNulls
               />
-            </AreaChart>
+            </ComposedChart>
           </ChartContainer>
         )}
       </CardContent>

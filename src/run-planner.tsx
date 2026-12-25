@@ -3,6 +3,7 @@ import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid } from "r
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { bodyBatteryHigh } from "@/lib/body-battery.ts";
 import { formatDate } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
@@ -234,8 +235,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
     return entries
       .map((e) => {
         const dateStr = e.calendarDate ?? e.date ?? "";
-        // Body battery "charged" is typically the max value for the day
-        const value = e.charged;
+        const value = bodyBatteryHigh(e);
         if (!dateStr || value == null || value <= 0) return null;
         return {
           label: dateLabel(dateStr),
@@ -496,7 +496,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
                   <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
                   <Area
                     dataKey="bodyBattery"
-                    name="Body Battery"
+                    name="Body Battery high"
                     type="monotone"
                     fill="url(#fillBodyBattery)"
                     stroke="var(--color-bodyBattery, var(--chart-1))"

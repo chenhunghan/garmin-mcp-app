@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { formatPace as activityPace } from "../src/activities-chart.tsx";
 import { formatDuration as stepDuration, intensityHint } from "../src/components/workout-steps.tsx";
+import { xTicks } from "../src/dashboard-view.tsx";
+import { formatDate } from "../src/lib/dates.ts";
 import { shapeStress } from "../src/lib/shape.ts";
 import { formatPace as plannerPace } from "../src/run-planner.tsx";
 import { formatDuration as sleepDuration } from "../src/sleep-chart.tsx";
@@ -80,5 +82,32 @@ describe("the stress chart's clock", () => {
     expect(transformStressData(day(120, 180))[0]?.time).toBe("08:00");
     const reading = [Date.UTC(2026, 11, 20, 6), 90];
     expect(transformStressData({ stressValuesArray: [reading] })[0]?.time).toBe("08:00");
+  });
+});
+
+describe("the dashboard's date marks", () => {
+  const marks = (start: string, end: string, range: "4w" | "12w") =>
+    xTicks(start, end, range).map((t) => formatDate(new Date(t)));
+
+  it("stay whole weeks apart when the clocks change", () => {
+    process.env.TZ = "Europe/Helsinki";
+    expect(marks("2026-10-12", "2026-11-08", "4w")).toEqual([
+      "2026-10-12",
+      "2026-10-19",
+      "2026-10-26", // the day after the clocks went back
+      "2026-11-02",
+    ]);
+    expect(marks("2026-10-03", "2026-12-25", "12w")).toEqual([
+      "2026-10-03",
+      "2026-10-24",
+      "2026-11-14",
+      "2026-12-05",
+    ]);
+    expect(marks("2026-03-19", "2026-04-15", "4w")).toEqual([
+      "2026-03-19",
+      "2026-03-26",
+      "2026-04-02",
+      "2026-04-09",
+    ]);
   });
 });

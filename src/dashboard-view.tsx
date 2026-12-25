@@ -116,13 +116,17 @@ function periodPhrase(range: RangeKey, endDate: string): string {
 }
 
 /** Shared x ticks: ~4 per panel, weekly-ish for short ranges, month starts for long. */
-function xTicks(start: string, end: string, range: RangeKey): number[] {
-  const t0 = ms(start);
+export function xTicks(start: string, end: string, range: RangeKey): number[] {
   const t1 = ms(end);
   if (range === "4w" || range === "12w") {
     const step = range === "4w" ? 7 : 21;
     const ticks: number[] = [];
-    for (let t = t0; t <= t1; t += step * DAY) ticks.push(t);
+    // By date: a day isn't 24 hours when the clocks change
+    const day = parseDate(start);
+    while (day.getTime() <= t1) {
+      ticks.push(day.getTime());
+      day.setDate(day.getDate() + step);
+    }
     return ticks;
   }
   const months: number[] = [];
@@ -187,7 +191,9 @@ function toRows(s: MetricSeries, smoothed: boolean): Row[] {
     const row: Row = { t: ms(p.date), date: p.date, value: p.value };
     if (smoothed) {
       const t = ms(p.date);
-      const win = s.points.slice(Math.max(0, i - 6), i + 1).filter((q) => t - ms(q.date) < 7 * DAY);
+      const win = s.points
+        .slice(Math.max(0, i - 6), i + 1)
+        .filter((q) => Math.round((t - ms(q.date)) / DAY) < 7);
       row.avg = win.reduce((a, q) => a + q.value, 0) / win.length;
     }
     if (p.low !== undefined && p.high !== undefined) row.band = [p.low, p.high];

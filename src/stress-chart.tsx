@@ -3,7 +3,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, ReferenceLine } from "rec
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { clockTime, formatDate } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, type ToolArgs } from "@/lib/tool-args.ts";
 
 interface StressPoint {
@@ -26,12 +26,19 @@ function getStressCategory(level: number): string {
   return "High";
 }
 
-function transformStressData(raw: unknown): StressPoint[] {
+export function transformStressData(raw: unknown): StressPoint[] {
   if (!raw || typeof raw !== "object") return [];
 
   const obj = raw as Record<string, unknown>;
   const values = obj.stressValuesArray;
   if (!Array.isArray(values)) return [];
+
+  // The clock of the place where the day was. When the clocks changed that day Garmin gives
+  // two offsets and not the moment, so the viewer's own clock is the better guess
+  const offset =
+    typeof obj.utcOffsetMinutes === "number" && obj.utcOffsetMinutesEnd === undefined
+      ? obj.utcOffsetMinutes
+      : undefined;
 
   const points: StressPoint[] = [];
   for (const entry of values) {
@@ -41,12 +48,8 @@ function transformStressData(raw: unknown): StressPoint[] {
     if (typeof level !== "number" || level < 0) continue;
     if (typeof timestampMs !== "number") continue;
 
-    const date = new Date(timestampMs);
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-
     points.push({
-      time: `${hours}:${minutes}`,
+      time: clockTime(timestampMs, offset),
       timestamp: timestampMs,
       stress: level,
     });

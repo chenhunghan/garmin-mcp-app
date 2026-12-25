@@ -1,10 +1,18 @@
 /** What the charts write next to the data: paces, times and dates. */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { formatPace as activityPace } from "../src/activities-chart.tsx";
 import { formatDuration as stepDuration, intensityHint } from "../src/components/workout-steps.tsx";
+import { shapeStress } from "../src/lib/shape.ts";
 import { formatPace as plannerPace } from "../src/run-planner.tsx";
 import { formatDuration as sleepDuration } from "../src/sleep-chart.tsx";
 import { formatTime as splitTime } from "../src/splits-chart.tsx";
+import { transformStressData } from "../src/stress-chart.tsx";
+
+const TZ = process.env.TZ;
+afterEach(() => {
+  if (TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = TZ;
+});
 
 describe("paces and times", () => {
   // 4:00/km as Garmin keeps it, in m/s
@@ -42,5 +50,35 @@ describe("paces and times", () => {
       const mins = Math.round(s / 60);
       expect(sleepDuration(s)).toBe(`${Math.floor(mins / 60)}h ${mins % 60}m`);
     }
+  });
+});
+
+describe("the stress chart's clock", () => {
+  /** A day from midnight to midnight at these offsets, with one reading at 08:00 by the first */
+  const day = (startOffset: number, endOffset = startOffset) => {
+    const local = Date.UTC(2026, 11, 20);
+    const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+    return shapeStress({
+      calendarDate: "2026-12-20",
+      startTimestampLocal: iso(local),
+      startTimestampGMT: iso(local - startOffset * 60_000),
+      endTimestampLocal: iso(local + 86_400_000),
+      endTimestampGMT: iso(local + 86_400_000 - endOffset * 60_000),
+      stressValuesArray: [[local + 8 * 3_600_000 - startOffset * 60_000, 90]],
+    });
+  };
+
+  it("is that of the place where the day was", () => {
+    process.env.TZ = "Europe/Helsinki";
+    expect(transformStressData(day(480))[0]?.time).toBe("08:00"); // Taipei
+    expect(transformStressData(day(-210))[0]?.time).toBe("08:00"); // Newfoundland
+    expect(transformStressData(day(120))[0]?.time).toBe("08:00"); // at home
+  });
+
+  it("is the viewer's when the clocks changed that day, or the offset isn't known", () => {
+    process.env.TZ = "Europe/Helsinki";
+    expect(transformStressData(day(120, 180))[0]?.time).toBe("08:00");
+    const reading = [Date.UTC(2026, 11, 20, 6), 90];
+    expect(transformStressData({ stressValuesArray: [reading] })[0]?.time).toBe("08:00");
   });
 });

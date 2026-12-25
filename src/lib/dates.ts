@@ -15,6 +15,12 @@ export function parseDate(s: string): Date {
   return new Date(y!, m! - 1, d!);
 }
 
+/** "08:00" on a clock with this UTC offset; on the viewer's own clock without one. */
+export function clockTime(ms: number, utcOffsetMinutes?: number): string {
+  const offset = utcOffsetMinutes ?? -new Date(ms).getTimezoneOffset();
+  return new Date(ms + offset * 60_000).toISOString().slice(11, 16);
+}
+
 /** The n days up to and including `end`, oldest first. */
 export function daysUpTo(end: Date, n: number): string[] {
   return Array.from({ length: n }, (_, i) =>

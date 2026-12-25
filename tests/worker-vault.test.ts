@@ -14,7 +14,7 @@ import {
 } from "../src/worker/crypto.ts";
 import { signedIn } from "../src/tools/data.ts";
 import { remoteDeps } from "../src/worker/deps.ts";
-import type { Env } from "../src/worker/env.ts";
+import { encryptionKey, type Env } from "../src/worker/env.ts";
 import { handleOwner } from "../src/worker/owner.ts";
 import { LIMITS, Vault, type Tokens, type VaultStorage } from "../src/worker/vault.ts";
 
@@ -1091,6 +1091,37 @@ describe("Garmin never answers a renewal", () => {
     expect(await answer).toEqual({ from: "Garmin" });
     expect(await waiting).toEqual(accountB);
     expect(await vault.loadTokens()).toEqual(accountB);
+  });
+});
+
+// Cloudflare never settles what a request waited for once that request has ended
+describe("the request that asked first is gone before the answer came", () => {
+  const gone = () => new Promise<never>(() => {});
+
+  it("the next one still gets the encryption key", async () => {
+    const generatedKey = vi.fn(async () => KEY).mockImplementationOnce(gone);
+    const env = {
+      VAULT: { idFromName: (name: string) => name, get: () => ({ generatedKey }) },
+    } as unknown as Env;
+    void encryptionKey(env);
+    expect(await encryptionKey(env)).toBe(KEY);
+    // Once it's there, it's kept
+    expect(await encryptionKey(env)).toBe(KEY);
+    expect(generatedKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("the next one still gets the app", async () => {
+    const { vault } = setup();
+    const fetch = vi.fn(async () => new Response("the app")).mockImplementationOnce(gone);
+    const env = {
+      ASSETS: { fetch },
+      VAULT: { idFromName: (name: string) => name, get: () => vault },
+    } as unknown as Env;
+    const deps = await remoteDeps(env, "https://example.test");
+    void deps.loadAppHtml();
+    expect(await deps.loadAppHtml()).toBe("the app");
+    expect(await deps.loadAppHtml()).toBe("the app");
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
 

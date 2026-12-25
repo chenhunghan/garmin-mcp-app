@@ -419,7 +419,11 @@ export function GarminApp() {
               </Button>
             </div>
             {visibleCharts?.has("run-planner") && (
-              <RunPlanner callTool={callTool} args={toolArgs} />
+              <RunPlanner
+                key={JSON.stringify(toolArgs ?? null)}
+                callTool={callTool}
+                args={toolArgs}
+              />
             )}
             {visibleCharts?.has("steps") && <StepsChart callTool={callTool} args={toolArgs} />}
             {visibleCharts?.has("activities") && (

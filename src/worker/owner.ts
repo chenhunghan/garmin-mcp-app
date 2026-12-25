@@ -274,10 +274,10 @@ async function dayFormat(env: Env): Promise<(ms: number) => string> {
 export async function removeMember(env: Env, id: string): Promise<void> {
   const vault = vaultOf(env);
   if (!(await vault.getMember(id))) return;
-  // Off the list first: from here on their tokens are refused (index.ts)
-  await vault.removeMember(id);
   await personVault(env, id).wipe();
   await revokeGrants(env, id);
+  // Off the list last: if this stops halfway, Family still has the button to go on
+  await vault.removeMember(id);
 }
 
 /** Ends every connection that a person's assistants have. */

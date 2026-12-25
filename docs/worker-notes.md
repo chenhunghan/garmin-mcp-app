@@ -116,9 +116,9 @@ the stdio bundle contains nothing from `src/worker/`.
   recognized afterwards by their Garmin account, so they have no password. The
   owner's Garmin account on the member path is the owner (Garmin credentials
   already give its data); a member's account can't become the owner's or
-  another member's. Removing a member takes them off the list first (the MCP
-  handler refuses tokens of people not on it), wipes their vault and revokes
-  their grants. The wiped vault keeps a "removed" marker, so a sign-in still
+  another member's. Removing a member wipes their vault, revokes their grants and
+  takes them off the list last (the MCP handler refuses tokens of people not on
+  it), so a removal that stopped halfway can be done again from Family. The wiped vault keeps a "removed" marker, so a sign-in still
   running can't store anything in it. Joining checks the
   invite, adds the member and uses the invite up in one Durable Object call
   (`joinWithInvite`), so two people can't join with one invite. At most 8

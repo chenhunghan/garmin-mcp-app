@@ -5,14 +5,26 @@
  * which is where Cloudflare lets other requests in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleAuthorize, personOf, type GrantProps } from "../src/worker/authorize.ts";
+import {
+  checkGrant,
+  handleAuthorize,
+  personOf,
+  type GrantProps,
+} from "../src/worker/authorize.ts";
 import type { Env } from "../src/worker/env.ts";
 import { handleOwner } from "../src/worker/owner.ts";
 import { Vault, type VaultStorage } from "../src/worker/vault.ts";
 import { FakeGarmin } from "./support/garmin.ts";
 
 // It loads only in workerd; the pages need no more of it here
-vi.mock("@cloudflare/workers-oauth-provider", () => ({ AuthorizationError: Error }));
+vi.mock("@cloudflare/workers-oauth-provider", () => ({
+  AuthorizationError: Error,
+  OAuthError: class extends Error {
+    constructor(readonly code: string) {
+      super(code);
+    }
+  },
+}));
 
 const PASSWORD = "correct horse battery staple";
 const OWNER = "owner@example.com";
@@ -260,6 +272,42 @@ describe("the owner moves the server to another Garmin account", () => {
 
     await server.connect("member", PARTNER);
     expect(server.grants.at(-1)!.props.person).toBe(partner!.id);
+  });
+});
+
+describe("removing someone", () => {
+  async function withPartner() {
+    const server = new Server();
+    await server.connect("owner", OWNER);
+    await server.connect("member", PARTNER, await server.invite());
+    const [partner] = await server.vault().listMembers();
+    return { server, id: partner!.id };
+  }
+
+  it("deletes their login and connections, also when it stops halfway and is tried again", async () => {
+    for (let moment = 1, calls = moment; calls >= moment; moment++) {
+      const { server, id } = await withPartner();
+      calls = 0;
+      server.beforeCall = async () => {
+        if (++calls === moment) throw new Error("Durable Object reset");
+      };
+      await server.press({ action: "remove", id }).catch(() => undefined);
+      // As long as Family shows them, with the button
+      if (await server.vault().getMember(id)) await server.press({ action: "remove", id });
+      expect(await server.vault().listMembers()).toEqual([]);
+      expect(server.stored(`member:${id}`)).toEqual(["removed"]);
+      expect(server.grants.map((g) => g.userId)).toEqual(["owner"]);
+    }
+  });
+
+  it("deletes a login that 0.17 left behind when their assistant asks for a new token", async () => {
+    const { server, id } = await withPartner();
+    const { props } = server.grants.at(-1)!;
+    await checkGrant(server.env, props);
+    await server.vault().removeMember(id);
+    expect(server.stored(`member:${id}`)).toContain("tokens");
+    await expect(checkGrant(server.env, props)).rejects.toMatchObject({ code: "invalid_grant" });
+    expect(server.stored(`member:${id}`)).toEqual(["removed"]);
   });
 });
 

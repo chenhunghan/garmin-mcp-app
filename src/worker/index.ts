@@ -9,11 +9,12 @@
  * The same createServer() as the stdio build, with remoteDeps(). Never logs
  * requests, tool arguments or results.
  */
-import { OAuthError, OAuthProvider } from "@cloudflare/workers-oauth-provider";
+import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../../package.json" with { type: "json" };
 import { createServer } from "../server.js";
 import {
+  checkGrant,
   clientKey,
   handleAuthorize,
   handleSignInLink,
@@ -131,11 +132,7 @@ function providerFor(origin: string): OAuthProvider<Env> {
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
       refreshTokenTTL: GRANT_IDLE_TTL,
       refreshTokenIdleTTL: GRANT_IDLE_TTL,
-      // Without a new token, an assistant asks to be connected again; with one it would only fail
-      tokenExchangeCallback: async ({ props, env }) => {
-        if (await personOf(env, props ?? {})) return;
-        throw new OAuthError("invalid_grant", { description: "This connection ended" });
-      },
+      tokenExchangeCallback: ({ props, env }) => checkGrant(env, props ?? {}),
     });
     if (providers.size > 8) providers.clear();
     providers.set(origin, provider);

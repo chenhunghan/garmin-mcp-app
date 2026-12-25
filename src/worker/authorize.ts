@@ -14,7 +14,11 @@
  * is right. Starting sign-ins is rate-limited per IP, and every Garmin login is
  * counted before it's made.
  */
-import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
+import {
+  AuthorizationError,
+  OAuthError,
+  type AuthRequest,
+} from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, personVault, vaultOf, type Env, type Person } from "./env.js";
 import {
@@ -73,6 +77,17 @@ export async function personOf(env: Env, { person, by }: GrantProps): Promise<Pe
   const stands =
     person === "owner" ? await vault.ownerGrantStands(by) : await vault.getMember(person);
   return stands ? person : null;
+}
+
+/**
+ * Before an assistant gets a new token: refused when its grant ended, so that
+ * it asks to be connected again. With a token it would only fail.
+ */
+export async function checkGrant(env: Env, props: GrantProps): Promise<void> {
+  if (await personOf(env, props)) return;
+  // 0.17 and before could take a member off the list and leave their login behind
+  if (props.person && props.person !== "owner") await personVault(env, props.person).wipe();
+  throw new OAuthError("invalid_grant", { description: "This connection ended" });
 }
 
 const COOKIE = "__Host-rc-";

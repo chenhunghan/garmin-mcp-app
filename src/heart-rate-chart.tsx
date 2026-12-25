@@ -4,6 +4,7 @@ import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { bodyBatteryHigh } from "@/lib/body-battery.ts";
 import { daysUpTo } from "@/lib/dates.ts";
 import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
@@ -18,7 +19,7 @@ const RANGES: Record<RangeKey, { days: number; label: string }> = {
 
 const chartConfig = {
   restingHR: { label: "Resting HR", color: "var(--chart-3)" },
-  bodyBattery: { label: "Body Battery", color: "var(--chart-2)" },
+  bodyBattery: { label: "Body Battery high", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
 interface DayData {
@@ -27,6 +28,7 @@ interface DayData {
   restingHR: number | null;
   minHR: number | null;
   maxHR: number | null;
+  bbHigh: number | null;
   bbCharged: number | null;
   bbDrained: number | null;
 }
@@ -64,6 +66,7 @@ function CustomTooltip({
         {p.minHR != null && p.maxHR != null && (
           <TooltipRow label="Min / Max HR" value={`${p.minHR} / ${p.maxHR} bpm`} />
         )}
+        {p.bbHigh != null && <TooltipRow label="Body Battery high" value={`${p.bbHigh}`} />}
         {p.bbCharged != null && <TooltipRow label="BB Charged" value={`${p.bbCharged}`} />}
         {p.bbDrained != null && <TooltipRow label="BB Drained" value={`${p.bbDrained}`} />}
       </div>
@@ -146,6 +149,7 @@ export function HeartRateChart({
         restingHR,
         minHR,
         maxHR,
+        bbHigh: bodyBatteryHigh(bb),
         bbCharged,
         bbDrained,
       };
@@ -174,7 +178,7 @@ export function HeartRateChart({
                 className="inline-block h-2 w-2 rounded-[2px]"
                 style={{ backgroundColor: "var(--color-bodyBattery, var(--chart-2))" }}
               />
-              Body Battery
+              Body Battery high
             </span>
           </div>
           <Select value={range} onValueChange={(v) => setRange(v as RangeKey)}>
@@ -249,8 +253,8 @@ export function HeartRateChart({
               />
               <Area
                 yAxisId="bb"
-                dataKey="bbCharged"
-                name="Body Battery"
+                dataKey="bbHigh"
+                name="Body Battery high"
                 type="basis"
                 fill="url(#fill-bodyBattery)"
                 stroke="var(--color-bodyBattery)"

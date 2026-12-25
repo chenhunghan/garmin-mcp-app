@@ -1,6 +1,10 @@
 /** What the charts write next to the data: paces, times and dates. */
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { formatPace as activityPace } from "../src/activities-chart.tsx";
+import { buildBriefing } from "../src/briefing-model.ts";
+import { MetricTiles } from "../src/briefing-view.tsx";
 import { formatDuration as stepDuration, intensityHint } from "../src/components/workout-steps.tsx";
 import { xTicks } from "../src/dashboard-view.tsx";
 import { formatDate } from "../src/lib/dates.ts";
@@ -109,5 +113,38 @@ describe("the dashboard's date marks", () => {
       "2026-04-02",
       "2026-04-09",
     ]);
+  });
+});
+
+describe("what Garmin has no value for", () => {
+  /** The words a view shows, with these properties */
+  const text = <P extends object>(view: ComponentType<P>, props: P) =>
+    renderToStaticMarkup(createElement(view, props))
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  // Garmin's own null, and how it reaches a view: without the field
+  const none = [null, undefined];
+
+  it("is missing in the briefing's sleep, not 0 minutes", () => {
+    const tiles = (rem: number | null | undefined) => {
+      const sleep = {
+        dailySleepDTO: {
+          sleepTimeSeconds: 25_200,
+          deepSleepSeconds: 5400,
+          lightSleepSeconds: 19_800,
+          remSleepSeconds: rem,
+        },
+      };
+      const nothing = { hrv: {}, summary: {}, activities: [], trainingStatus: {} };
+      return text(MetricTiles, {
+        b: buildBriefing("2026-12-20", "2026-12-25", { readiness: [], sleep, ...nothing }),
+      });
+    };
+    for (const rem of none) {
+      expect(tiles(rem)).toContain("7h asleep · deep 1h 30m");
+      expect(tiles(rem)).not.toContain("REM");
+    }
+    expect(tiles(0)).toContain("deep 1h 30m · REM 0m");
   });
 });

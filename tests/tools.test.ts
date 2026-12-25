@@ -85,6 +85,23 @@ describe("MCP tools", () => {
     expect(missing).toEqual([]);
   });
 
+  // Allowed in JSON Schema, but some clients only take a boolean there
+  it("no tool's schema has an object as additionalProperties", async () => {
+    const found: string[] = [];
+    const look = (node: unknown, path: string) => {
+      if (typeof node !== "object" || node === null) return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "additionalProperties" && typeof value !== "boolean") found.push(path);
+        look(value, `${path}.${key}`);
+      }
+    };
+    const { tools } = await client.listTools();
+    for (const { name, inputSchema, outputSchema } of tools) {
+      look({ inputSchema, outputSchema }, name);
+    }
+    expect(found).toEqual([]);
+  });
+
   for (const [name, args] of Object.entries(toolArgs)) {
     it(name, async () => {
       const result = (await client.callTool({ name, arguments: args })) as {

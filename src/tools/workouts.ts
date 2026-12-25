@@ -118,25 +118,9 @@ const workoutBodySchema = {
         })
         .describe("Sport type"),
       workoutSegments: z
-        .array(
-          // Explicit fields, not z.record/looseObject: free-form objects
-          // serialize to object-valued additionalProperties, which strict
-          // Zod MCP clients reject (ZodError: Expected boolean, received
-          // object). Steps stay free-form via z.unknown().
-          z.object({
-            segmentOrder: z.number().optional().describe("Segment order, starting at 1"),
-            sportType: z
-              .object({
-                sportTypeId: z.number().describe("Sport type ID (1=running, 2=cycling, 3=swimming)"),
-                sportTypeKey: z.string().describe("Sport type key (e.g. 'running')"),
-              })
-              .optional()
-              .describe("Sport type for this segment"),
-            workoutSteps: z
-              .array(z.unknown())
-              .describe("Garmin workout step objects (warmup, intervals, cooldown)"),
-          }),
-        )
+        // Whatever a segment has goes to Garmin (pool length, estimates, …). Zod writes this as
+        // `additionalProperties: {}`; `true` means the same, and clients that only take a boolean read it
+        .array(z.record(z.string(), z.unknown()).meta({ additionalProperties: true }))
         .describe(
           "Array of workout segments containing steps (warmup, intervals, cooldown). Each segment has sportType and workoutSteps array.",
         ),

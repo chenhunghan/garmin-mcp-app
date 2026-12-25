@@ -3,7 +3,7 @@
  * wrong: whether it can do it again, or would do it twice. Garmin is the demo
  * account, so what a change left behind can be looked at.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
@@ -169,7 +169,10 @@ describe("a change that Garmin refused", () => {
 
   it("on the calendar only: the saved workout is named, not lost in an error", async () => {
     next(SCHEDULE, refusal(429), { refused: true });
-    const { isError, text, args } = await call("create-structured-workout", structured("Half", day));
+    const { isError, text, args } = await call(
+      "create-structured-workout",
+      structured("Half", day),
+    );
     const { workoutId, problem } = JSON.parse(text);
     expect(isError).toBe(false);
     expect(problem).toBe(
@@ -215,31 +218,131 @@ it("removing what's gone already says so: the first answer may have been lost", 
   expect((await call("delete-workout", { workoutId })).text).toContain("deleted already");
 });
 
-it.each([
-  ["create-workout", CREATE, {}],
-  ["update-workout", /^PUT /, { workoutId: 1 }],
-])("%s sends every field of the segments to Garmin", async (tool, request, id) => {
-  const segment = (segmentOrder: number, sportTypeId: number, sportTypeKey: string) => ({
-    segmentOrder,
-    sportType: { sportTypeId, sportTypeKey, displayOrder: sportTypeId },
-    poolLength: 25,
-    poolLengthUnit: { unitId: 1, unitKey: "meter" },
-    estimatedDurationInSecs: 600,
-    description: null,
-    workoutSteps: [{ type: "ExecutableStepDTO", stepOrder: 1, strokeType: { strokeTypeId: 6 } }],
-  });
-  const workoutSegments = [segment(1, 3, "swimming"), segment(2, 2, "cycling")];
+/** Garmin's answer with a pool: the recorded one, with fields a recording of a run has as null */
+function swimming(recorded: Record<string, any>) {
+  const sportType = { sportTypeId: 4, sportTypeKey: "swimming", displayOrder: 4 };
+  const pool = { poolLength: 25, poolLengthUnit: { unitId: 1, unitKey: "meter", factor: 100 } };
+  const [segment] = recorded.workoutSegments;
+  const strokeType = { strokeTypeId: 6, strokeTypeKey: "free", displayOrder: 6 };
+  const workoutSteps = segment.workoutSteps.map((s: object) => ({ ...s, strokeType }));
+  const workoutSegments = [{ ...segment, sportType, ...pool, workoutSteps }];
+  return { ...recorded, sportType, ...pool, description: null, workoutSegments };
+}
+function multisport(recorded: Record<string, any>) {
+  const sportType = { sportTypeId: 10, sportTypeKey: "multi_sport", displayOrder: 10 };
+  const [swim] = swimming(recorded).workoutSegments;
+  const [run] = recorded.workoutSegments;
+  const workoutSegments = [swim, { ...run, segmentOrder: 2 }];
+  return { ...recorded, sportType, isSessionTransitionEnabled: true, workoutSegments };
+}
+const recordings = ["workout.json", "week-workouts.json"].flatMap((file) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../packages/garmin-connect/tests/fixtures/${file}`, import.meta.url),
+      "utf8",
+    ),
+  ).filter((r: { method: string }) => r.method === "GET"),
+);
+const [recorded] = recordings.map((r) => r.body);
+
+/** What the tool sent to Garmin, if anything */
+async function sentBy(tool: string, args: Record<string, unknown>) {
   let sent: unknown;
   mock.use(
     http.all(
-      ({ request: r }) => request.test(`${r.method} ${new URL(r.url).pathname}`),
+      ({ request: r }) => /^(POST|PUT) .*\/workout(\/\d+)?$/.test(`${r.method} ${r.url}`),
       async ({ request: r }) => {
         sent = await r.json();
         return HttpResponse.json({ workoutId: 1 });
       },
     ),
   );
-  const { isError } = await call(tool, { ...id, workout: { ...raw("Swim"), workoutSegments } });
-  expect(isError).toBe(false);
-  expect(sent).toMatchObject({ workoutSegments });
+  return { ...(await call(tool, args)), sent };
+}
+
+describe("every field of a workout reaches Garmin", () => {
+  const workout = {
+    ...raw("Swim"),
+    description: null,
+    sportType: { sportTypeId: 10, sportTypeKey: "multi_sport", displayOrder: 10 },
+    poolLength: 25,
+    poolLengthUnit: { unitId: 1, unitKey: "meter" },
+    estimatedDurationInSecs: 600,
+    isSessionTransitionEnabled: true,
+    workoutSegments: multisport(recorded).workoutSegments,
+  };
+  it.each([
+    ["create-workout", {}],
+    ["update-workout", { workoutId: 1 }],
+  ])("%s", async (tool, id) => {
+    const { isError, text, sent } = await sentBy(tool, { ...id, workout });
+    expect(isError, text).toBe(false);
+    expect(sent).toEqual(workout);
+  });
+});
+
+describe("a workout from get-workout can be sent back with update-workout", () => {
+  it.each([
+    ...recordings.map((r): [string, any] => [`recorded ${r.body.workoutId}`, r.body]),
+    ["swimming", swimming(recorded)],
+    ["multisport", multisport(recorded)],
+  ])("%s", async (_, body) => {
+    mock.use(http.get(/\/workout-service\/workout\/\d+$/, () => HttpResponse.json(body)));
+    const { workoutId } = body;
+    const workout = JSON.parse((await call("get-workout", { workoutId })).text);
+    expect(workout).toEqual(body);
+    const { isError, text, sent } = await sentBy("update-workout", { workoutId, workout });
+    expect(isError, text).toBe(false);
+    expect(sent).toEqual(body);
+  });
+
+  it("each one of the demo account, and it reads the same afterwards", async () => {
+    const read = async (workoutId: number) =>
+      JSON.parse((await call("get-workout", { workoutId })).text);
+    // Garmin's own: new with each read or change
+    const own = new Set(["stepId", "updateDate", "updatedDate"]);
+    const rest = (w: unknown) =>
+      JSON.parse(JSON.stringify(w, (key, value) => (own.has(key) ? undefined : value)));
+
+    const { workoutId: made } = await make("Pool");
+    const swim = { ...swimming(recorded), workoutId: made };
+    expect((await call("update-workout", { workoutId: made, workout: swim })).isError).toBe(false);
+    expect(rest(await read(made))).toMatchObject({
+      poolLength: 25,
+      workoutSegments: [
+        { poolLength: 25, workoutSteps: rest(swim.workoutSegments[0].workoutSteps) },
+      ],
+    });
+
+    const list = JSON.parse((await call("list-workouts", { limit: 1000 })).text);
+    expect(list.length).toBeGreaterThan(5);
+    for (const { workoutId } of list) {
+      const before = await read(workoutId);
+      const { isError, text } = await call("update-workout", { workoutId, workout: before });
+      expect(isError, text).toBe(false);
+      expect(rest(await read(workoutId))).toEqual(rest(before));
+    }
+  });
+});
+
+describe("a workout with the ID of another one changes nothing", () => {
+  it("update-workout", async () => {
+    const workout = { ...raw("Other"), workoutId: 2 };
+    const { isError, text, sent } = await sentBy("update-workout", { workoutId: 1, workout });
+    expect(isError).toBe(true);
+    expect(text).toContain("Nothing was sent");
+    expect(sent).toBeUndefined();
+    // The same one, as text
+    const same = await sentBy("update-workout", { workoutId: "2", workout });
+    expect(same.sent).toEqual(workout);
+  });
+
+  it("create-workout", async () => {
+    const { isError, text, sent } = await sentBy("create-workout", {
+      workout: { ...raw("Copy"), workoutId: 2 },
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain("leave workoutId out");
+    expect(sent).toBeUndefined();
+  });
 });

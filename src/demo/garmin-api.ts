@@ -1104,8 +1104,6 @@ function withStepIds(steps: unknown[]): unknown[] {
   return steps.map((s) => {
     const step = s as Record<string, unknown>;
     return {
-      ...step,
-      stepId: stepIds++,
       preferredEndConditionUnit: null,
       endConditionCompare: null,
       targetValueUnit: null,
@@ -1123,6 +1121,8 @@ function withStepIds(steps: unknown[]): unknown[] {
       providerExerciseSourceId: null,
       weightValue: null,
       weightUnit: null,
+      ...step,
+      stepId: stepIds++,
       ...(Array.isArray(step.workoutSteps) && { workoutSteps: withStepIds(step.workoutSteps) }),
     };
   });
@@ -1132,24 +1132,11 @@ function workoutDetail(w: SavedWorkout) {
   const { workoutSegments, author: _author, ...rest } = w.workout;
   void _author;
   const sum = workoutSummary(w);
+  // What was saved wins over what Garmin fills in
   return {
     ...sum,
-    ...rest,
-    updatedDate: sum.updateDate,
     subSportType: null,
     sharedWithUsers: null,
-    workoutSegments: workoutSegments.map((seg) => ({
-      ...seg,
-      poolLengthUnit: null,
-      poolLength: null,
-      avgTrainingSpeed: null,
-      estimatedDurationInSecs: null,
-      estimatedDistanceInMeters: null,
-      estimatedDistanceUnit: null,
-      estimateType: null,
-      description: null,
-      workoutSteps: withStepIds(seg.workoutSteps),
-    })),
     poolLength: null,
     poolLengthUnit: null,
     locale: null,
@@ -1162,6 +1149,21 @@ function workoutDetail(w: SavedWorkout) {
         ? round(w.workout.estimatedDistanceInMeters / w.workout.estimatedDurationInSecs, 3)
         : 2.9,
     isSessionTransitionEnabled: null,
+    ...rest,
+    updateDate: sum.updateDate,
+    updatedDate: sum.updateDate,
+    workoutSegments: workoutSegments.map((seg) => ({
+      poolLengthUnit: null,
+      poolLength: null,
+      avgTrainingSpeed: null,
+      estimatedDurationInSecs: null,
+      estimatedDistanceInMeters: null,
+      estimatedDistanceUnit: null,
+      estimateType: null,
+      description: null,
+      ...seg,
+      workoutSteps: withStepIds(seg.workoutSteps),
+    })),
   };
 }
 

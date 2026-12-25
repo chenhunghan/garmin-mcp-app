@@ -107,26 +107,30 @@ const workoutIdSchema = {
   workoutId: z.union([z.string(), z.number()]).describe("Garmin workout ID"),
 };
 
+/**
+ * An object that keeps the fields it doesn't list, so they reach Garmin. Zod writes that as
+ * `additionalProperties: {}`; `true` means the same, and some clients only take a boolean.
+ */
+const open = <T extends z.ZodRawShape>(fields: T) =>
+  z.looseObject(fields).meta({ additionalProperties: true });
+
 const workoutBodySchema = {
-  workout: z
-    .object({
-      workoutName: z.string().describe("Name for the workout"),
-      sportType: z
-        .object({
-          sportTypeId: z.number().describe("Sport type ID (1=running, 2=cycling, 3=swimming)"),
-          sportTypeKey: z.string().describe("Sport type key (e.g. 'running')"),
-        })
-        .describe("Sport type"),
-      workoutSegments: z
-        // Whatever a segment has goes to Garmin (pool length, estimates, …). Zod writes this as
-        // `additionalProperties: {}`; `true` means the same, and clients that only take a boolean read it
-        .array(z.record(z.string(), z.unknown()).meta({ additionalProperties: true }))
-        .describe(
-          "Array of workout segments containing steps (warmup, intervals, cooldown). Each segment has sportType and workoutSteps array.",
-        ),
-      description: z.string().optional().describe("Optional workout description"),
-    })
-    .describe("Workout object following Garmin workout JSON structure"),
+  workout: open({
+    workoutName: z.string().describe("Name for the workout"),
+    sportType: open({
+      sportTypeId: z.number().describe("Sport type ID (1=running, 2=cycling, 3=other, 4=swimming)"),
+      sportTypeKey: z.string().describe("Sport type key (e.g. 'running')"),
+    }).describe("Sport type"),
+    workoutSegments: z
+      .array(z.record(z.string(), z.unknown()).meta({ additionalProperties: true }))
+      .describe(
+        "Array of workout segments containing steps (warmup, intervals, cooldown). Each segment has sportType and workoutSteps array.",
+      ),
+    // Garmin gives null for a workout without one
+    description: z.string().nullable().optional().describe("Optional workout description"),
+  }).describe(
+    "Workout object following Garmin workout JSON structure. Every field is sent to Garmin as it is, also those not listed here (e.g. poolLength, poolLengthUnit). Names aren't checked, so use the ones get-workout shows.",
+  ),
 };
 
 // ── Structured workout spec (built into Garmin JSON by buildWorkout) ──
@@ -291,15 +295,18 @@ Example - 5x1000m intervals:
       inputSchema: z.object(workoutBodySchema),
       _meta: { ui: { resourceUri } },
     },
-    async ({ workout }) =>
-      withAuth(
-        (client) =>
-          change(client.createWorkout(workout as Record<string, unknown>), {
-            look: lookFor(workout.workoutName),
-          }),
+    async ({ workout }) => {
+      if (workout.workoutId != null) {
+        throw new Error(
+          "Nothing was sent: this workout has the workoutId of a saved one. To change that one, use update-workout; to save a copy, leave workoutId out.",
+        );
+      }
+      return withAuth(
+        (client) => change(client.createWorkout(workout), { look: lookFor(workout.workoutName) }),
         { action: "created" },
         (data) => ({ workoutId: (data as { workoutId?: number } | null)?.workoutId }),
-      ),
+      );
+    },
   );
 
   registerAppTool(
@@ -400,18 +407,26 @@ An easy run is a single { "type": "run", "duration": { "seconds": 2700 }, "targe
     "update-workout",
     {
       title: "Update Workout",
-      description: "Update an existing workout on Garmin Connect",
+      description:
+        "Update an existing workout on Garmin Connect. Send the whole workout, not only the change: take it from get-workout, change what's needed and give back every other field as it was, because what's left out may be lost. " +
+        "When its steps change, correct estimatedDurationInSecs and estimatedDistanceInMeters too, or leave them out.",
       inputSchema: z.object({ ...workoutIdSchema, ...workoutBodySchema }),
       _meta: { ui: { resourceUri } },
     },
-    async ({ workoutId, workout }) =>
-      withAuth(
+    async ({ workoutId, workout }) => {
+      if (workout.workoutId != null && String(workout.workoutId) !== String(workoutId)) {
+        throw new Error(
+          `Nothing was sent: the workout given is ${String(workout.workoutId)}, not ${workoutId}. Look which one you mean with get-workout first.`,
+        );
+      }
+      return withAuth(
         (client) =>
-          change(client.updateWorkout(workoutId, workout as Record<string, unknown>), {
+          change(client.updateWorkout(workoutId, workout), {
             look: "Look at it with get-workout first.",
           }),
         { workoutId, action: "updated" },
-      ),
+      );
+    },
   );
 
   registerAppTool(

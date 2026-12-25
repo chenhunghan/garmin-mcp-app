@@ -698,6 +698,15 @@ describe("household", () => {
   });
 });
 
+it("loads the key again after the first try failed", async () => {
+  const load = vi.fn(async () => KEY).mockRejectedValueOnce(new Error("Network connection lost"));
+  const vault = new Vault(mapStorage(), { encryptionKey: load });
+  await expect(vault.saveTokens(tokens(2e9))).rejects.toThrow("Network connection lost");
+  expect(await vault.saveTokens(tokens(2e9))).toBe(true);
+  expect(await vault.loadTokens()).not.toBeNull();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
 describe("token refreshes racing a logout or an account switch", () => {
   afterEach(() => {
     vi.restoreAllMocks();

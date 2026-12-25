@@ -78,12 +78,10 @@ function formatDuration(seconds: number): string {
   return `${m} min`;
 }
 
-function formatPace(averageSpeed: number): string {
+export function formatPace(averageSpeed: number): string {
   if (!averageSpeed || averageSpeed <= 0) return "-";
-  const paceMin = 1000 / averageSpeed / 60;
-  const mins = Math.floor(paceMin);
-  const secs = Math.round((paceMin - mins) * 60);
-  return `${mins}:${secs.toString().padStart(2, "0")} /km`;
+  const secs = Math.round(1000 / averageSpeed);
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} /km`;
 }
 
 function teDesc(value: number): string {

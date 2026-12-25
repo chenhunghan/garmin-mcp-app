@@ -36,10 +36,11 @@ const STEP_COLORS: Record<string, string> = {
   rest: "var(--chart-3)",
 };
 
-export function formatDuration(secs: number): string {
+export function formatDuration(seconds: number): string {
+  const secs = Math.round(seconds);
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
-  const s = Math.round(secs % 60);
+  const s = secs % 60;
   if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
 }

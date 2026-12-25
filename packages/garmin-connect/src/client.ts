@@ -16,6 +16,7 @@ import {
   GarminTokenExpiredError,
   GarminUnconfirmedError,
 } from "./errors.ts";
+import { fetchWithin } from "./fetch-within.ts";
 import * as sso from "./sso.ts";
 import * as oauth from "./oauth.ts";
 
@@ -690,7 +691,7 @@ export class GarminClient {
   ): Promise<Response> {
     const url = `https://connectapi.${this.domain}/${path.replace(/^\//, "")}`;
     try {
-      return await fetch(url, {
+      return await fetchWithin(30_000, url, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,

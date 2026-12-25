@@ -12,6 +12,7 @@ import {
   ipNetwork,
   keyBytes,
 } from "../src/worker/crypto.ts";
+import { signedIn } from "../src/tools/data.ts";
 import { remoteDeps } from "../src/worker/deps.ts";
 import type { Env } from "../src/worker/env.ts";
 import { handleOwner } from "../src/worker/owner.ts";
@@ -1011,6 +1012,85 @@ describe("token refreshes racing a logout or an account switch", () => {
     failRefresh();
 
     expect(await refreshing).toBeNull();
+  });
+});
+
+describe("Garmin never answers a renewal", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Garmin, where a renewal gets no answer while `silent`. */
+  function garmin() {
+    const sent: string[] = [];
+    const fake = { silent: true, sent, arrived: () => {} };
+    vi.stubGlobal("fetch", async (url: string, { signal }: RequestInit = {}) => {
+      if (url.includes("oauth_consumer")) {
+        return Response.json({ consumer_key: "k", consumer_secret: "s" });
+      }
+      sent.push(new URL(url).pathname);
+      if (!url.includes("/oauth/exchange/")) return Response.json({ from: "Garmin" });
+      if (!fake.silent) return Response.json({ access_token: "renewed", expires_in: 3600 });
+      fake.arrived();
+      return new Promise((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    return fake;
+  }
+  const next = (fake: { arrived: () => void }) => new Promise<void>((r) => (fake.arrived = r));
+
+  function owner() {
+    const { vault } = setup();
+    const env = {
+      TOKEN_ENCRYPTION_KEY: KEY,
+      VAULT: { idFromName: (name: string) => name, get: () => vault },
+    } as unknown as Env;
+    return { vault, ask: async () => signedIn(await remoteDeps(env, "https://x.test"), getSteps) };
+  }
+  const getSteps = (client: Parameters<Parameters<typeof signedIn>[1]>[0]) =>
+    client.getSteps("2026-10-05");
+
+  it("the question ends and says to try again, the sign-in stays, and the next question works", async () => {
+    const { vault, ask } = owner();
+    await vault.saveTokens(tokens(1));
+    const fake = garmin();
+
+    let arrived = next(fake);
+    const answer = ask().catch((err: unknown) => err);
+    // The vault renews first, then the question's own client tries once more
+    for (let tries = 0; tries < 2; tries++) {
+      await arrived;
+      arrived = next(fake);
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
+    expect(String(await answer)).toBe(
+      "Error: Garmin isn't answering right now (Network request to connectapi.garmin.com failed: no answer in 15 seconds). You're still signed in: try again in a few minutes.",
+    );
+    expect(await vault.loadTokens()).toEqual(tokens(1));
+
+    fake.silent = false;
+    expect(await ask()).toEqual({ from: "Garmin" });
+    expect((await vault.loadTokens())?.oauth1).toEqual(tokens(1).oauth1);
+    // The server never signed in by itself
+    expect(fake.sent.filter((path) => !path.includes("/oauth/exchange/"))).toHaveLength(1);
+  });
+
+  it("someone who signs in again isn't kept waiting by the old renewal", async () => {
+    const { vault, ask } = owner();
+    await vault.saveTokens(tokens(1));
+    const fake = garmin();
+    const arrived = next(fake);
+    const waiting = vault.freshTokens();
+    await arrived;
+    await vault.saveTokens(accountB);
+    const answer = ask();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await answer).toEqual({ from: "Garmin" });
+    expect(await waiting).toEqual(accountB);
+    expect(await vault.loadTokens()).toEqual(accountB);
   });
 });
 

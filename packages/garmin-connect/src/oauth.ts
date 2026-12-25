@@ -7,6 +7,7 @@ import {
   GarminRateLimitError,
   GarminTokenExpiredError,
 } from "./errors.ts";
+import { fetchWithin } from "./fetch-within.ts";
 
 const OAUTH_CONSUMER_URL = "https://thegarth.s3.amazonaws.com/oauth_consumer.json";
 
@@ -23,7 +24,7 @@ export async function getConsumer(override?: OAuthConsumer): Promise<OAuthConsum
   if (cachedConsumer) return cachedConsumer;
 
   try {
-    const resp = await fetch(OAUTH_CONSUMER_URL);
+    const resp = await fetchWithin(5_000, OAUTH_CONSUMER_URL);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     cachedConsumer = (await resp.json()) as OAuthConsumer;
     return cachedConsumer;
@@ -49,7 +50,7 @@ export async function getOAuth1Token(
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await fetchWithin(15_000, url, {
       headers: {
         ...authHeader,
         "User-Agent": "com.garmin.android.apps.connectmobile",
@@ -107,7 +108,7 @@ export async function exchangeOAuth2(
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await fetchWithin(15_000, url, {
       method: "POST",
       headers: {
         ...authHeader,

@@ -119,7 +119,7 @@ the stdio bundle contains nothing from `src/worker/`.
   another member's. Removing a member takes them off the list first (the MCP
   handler refuses tokens of people not on it), wipes their vault and revokes
   their grants. The wiped vault keeps a "removed" marker, so a sign-in still
-  running can't store tokens, name or time zone in it. Joining checks the
+  running can't store anything in it. Joining checks the
   invite, adds the member and uses the invite up in one Durable Object call
   (`joinWithInvite`), so two people can't join with one invite. At most 8
   members and 5 open invites.

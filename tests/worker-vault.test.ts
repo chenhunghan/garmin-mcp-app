@@ -650,6 +650,16 @@ describe("household", () => {
       duringSeal(() => vault.wipe());
       expect(await vault.keepAccount(mine)).toBe("removed");
       expect([...storage.map.keys()]).toEqual(["removed"]);
+      // Nor what a sign-in in the assistant needs until its code is entered
+      for (const step of [
+        () => vault.putAppMfa({ signinParams: {}, cookies: "{}", csrfToken: "c" }),
+        () => vault.issueLoginKey(),
+      ]) {
+        storage.map.clear();
+        duringSeal(() => vault.wipe());
+        await step();
+        expect([...storage.map.keys()]).toEqual(["removed"]);
+      }
     });
 
     it("a move to another account: that one stays", async () => {

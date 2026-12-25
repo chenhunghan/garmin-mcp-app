@@ -847,6 +847,7 @@ export class Vault {
   private async putExpiring(key: string, value: unknown, ttlMs: number): Promise<void> {
     await this.sweep(key.startsWith("tx:") ? "tx:" : key);
     const rec: Expiring = { exp: this.now() + ttlMs, sealed: await this.sealer.seal(key, value) };
+    if (await this.isRemoved()) return;
     await this.storage.put(key, rec);
   }
 

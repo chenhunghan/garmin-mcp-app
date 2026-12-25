@@ -127,8 +127,9 @@ export async function exchangeOAuth2(
   if (resp.status === 429) {
     throw new GarminRateLimitError();
   }
-  // Garmin's own trouble says nothing about the sign-in
-  if (resp.status >= 500) {
+  // Garmin's own trouble, or a web page from something in front of it, says nothing about the sign-in
+  const webPage = resp.headers.get("content-type")?.includes("text/html");
+  if (resp.status >= 500 || resp.status === 408 || (!resp.ok && webPage)) {
     throw new GarminApiError(resp.status, resp.statusText);
   }
   if (!resp.ok) {

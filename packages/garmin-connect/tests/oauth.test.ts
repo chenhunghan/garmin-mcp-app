@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import OAuth from "oauth-1.0a";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { signRequest } from "../src/oauth.ts";
+import { GarminApiError, GarminAuthError, GarminTokenExpiredError } from "../src/errors.ts";
+import { exchangeOAuth2, signRequest } from "../src/oauth.ts";
 
 const consumer = { consumer_key: "consumer-key", consumer_secret: "consumer-secret" };
 
@@ -42,5 +43,40 @@ describe("signRequest", () => {
     };
     const token = { key: "token-key", secret: "token secret/with&specials" };
     expect(await signRequest(consumer, request, token)).toEqual(nodeHeader({ ...request }, token));
+  });
+});
+
+describe("exchangeOAuth2", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const oauth1 = { oauth_token: "t", oauth_token_secret: "s", domain: "garmin.com" };
+  const answered = (status: number, type: string) => {
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response("no", { status, headers: { "Content-Type": type } }),
+    );
+    return exchangeOAuth2(oauth1, consumer).catch((err: unknown) => err);
+  };
+
+  // A gateway's or a maintenance page isn't Garmin's no
+  it.each([
+    [400, "text/html"],
+    [403, "text/html; charset=UTF-8"],
+    [404, "text/html"],
+    [408, "text/plain"],
+    [503, "application/json"],
+  ])("%i as %s says nothing about the sign-in", async (status, type) => {
+    const err = await answered(status, type);
+    expect(err).toBeInstanceOf(GarminApiError);
+    expect(err).toMatchObject({ status });
+  });
+
+  // Which one Garmin gives for a sign-in that ended isn't known, so each asks for a new one
+  it.each([400, 403, 404])("%i from Garmin itself asks for a new sign-in", async (status) => {
+    expect(await answered(status, "application/json")).toBeInstanceOf(GarminAuthError);
+  });
+
+  it("401 asks for a new sign-in, also as a web page", async () => {
+    expect(await answered(401, "text/html")).toBeInstanceOf(GarminTokenExpiredError);
   });
 });

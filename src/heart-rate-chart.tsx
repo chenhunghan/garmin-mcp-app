@@ -4,7 +4,8 @@ import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatDate } from "@/lib/dates.ts";
+import { daysUpTo } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -82,53 +83,39 @@ export function HeartRateChart({
   ) => Promise<Record<string, unknown> | null>;
 }) {
   const [range, setRange] = useState<RangeKey>("30d");
-  const [hrRaw, setHrRaw] = useState<Record<string, unknown>[]>([]);
+  const [hrByDate, setHrByDate] = useState<Record<string, Record<string, unknown>>>({});
   const [bbRaw, setBbRaw] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchData = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
-        const totalDays = RANGES[r].days;
-        const end = anchorDate(args);
-        const start = new Date(end);
-        start.setDate(end.getDate() - totalDays + 1);
-
-        // Build individual date strings for heart rate fetches
-        const dates: string[] = [];
-        const cur = new Date(start);
-        while (cur <= end) {
-          dates.push(formatDate(cur));
-          cur.setDate(cur.getDate() + 1);
-        }
+        const dates = daysUpTo(anchorDate(args), RANGES[r].days);
 
         // Fetch heart rate per day + body battery for full range in parallel
         const [hrResults, bbResult] = await Promise.all([
           Promise.all(dates.map((d) => callTool("get-heart-rates", { date: d }))),
-          callTool("get-body-battery", {
-            startDate: formatDate(start),
-            endDate: formatDate(end),
-          }),
+          callTool("get-body-battery", { startDate: dates[0], endDate: dates.at(-1) }),
         ]);
+        if (!isNewest()) return;
 
-        // Heart rate: each result is a single day object
-        const hrArr = hrResults.map((r) =>
-          r && typeof r === "object" && !Array.isArray(r) ? r : {},
-        ) as Record<string, unknown>[];
-        setHrRaw(hrArr);
+        // Heart rate: each result is the object of the day asked for
+        setHrByDate(Object.fromEntries(dates.map((d, i) => [d, hrResults[i] ?? {}])));
 
         // Body battery: array of day entries
         setBbRaw(Array.isArray(bbResult) ? (bbResult as Record<string, unknown>[]) : []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load data");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load data");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {
@@ -143,18 +130,8 @@ export function HeartRateChart({
       if (d) bbByDate.set(d, entry);
     }
 
-    // Build merged array — hrRaw is ordered by date (one entry per day)
-    const totalDays = RANGES[range].days;
-    const end = anchorDate(args);
-    const start = new Date(end);
-    start.setDate(end.getDate() - totalDays + 1);
-
-    const result: DayData[] = [];
-    const cur = new Date(start);
-    let hrIdx = 0;
-    while (cur <= end) {
-      const dateStr = formatDate(cur);
-      const hr = hrRaw[hrIdx] ?? {};
+    return daysUpTo(anchorDate(args), RANGES[range].days).map((dateStr) => {
+      const hr = hrByDate[dateStr] ?? {};
       const bb = bbByDate.get(dateStr);
 
       const restingHR = hr.restingHeartRate != null ? Number(hr.restingHeartRate) : null;
@@ -163,7 +140,7 @@ export function HeartRateChart({
       const bbCharged = bb?.charged != null ? Number(bb.charged) : null;
       const bbDrained = bb?.drained != null ? Number(bb.drained) : null;
 
-      result.push({
+      return {
         label: dateLabel(dateStr),
         date: dateStr,
         restingHR,
@@ -171,14 +148,9 @@ export function HeartRateChart({
         maxHR,
         bbCharged,
         bbDrained,
-      });
-
-      cur.setDate(cur.getDate() + 1);
-      hrIdx++;
-    }
-
-    return result;
-  }, [hrRaw, bbRaw, range]);
+      };
+    });
+  }, [hrByDate, bbRaw, range]);
 
   return (
     <Card>

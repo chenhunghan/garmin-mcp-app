@@ -5,6 +5,7 @@ import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { formatDate } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d";
@@ -181,9 +182,11 @@ export function SleepChart({
   const [data, setData] = useState<SleepDay[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchSleep = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
@@ -197,6 +200,8 @@ export function SleepChart({
 
         const results = await Promise.all(dates.map((date) => callTool("get-sleep", { date })));
 
+        if (!isNewest()) return;
+
         const parsed: SleepDay[] = [];
         for (const result of results) {
           const day = parseSleepData(result);
@@ -207,12 +212,12 @@ export function SleepChart({
         parsed.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
         setData(parsed);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load sleep data");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load sleep data");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

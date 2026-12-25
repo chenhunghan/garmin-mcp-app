@@ -5,6 +5,7 @@ import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { pagesUpTo } from "@/lib/dates.ts";
+import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
 type RangeKey = "7d" | "14d" | "30d";
@@ -62,9 +63,11 @@ export function StepsChart({
   const [data, setData] = useState<StepDay[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchSteps = useCallback(
     async (r: RangeKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
@@ -74,16 +77,18 @@ export function StepsChart({
           pages.map(([date, endDate]) => callTool("get-steps", { date, endDate })),
         );
 
+        if (!isNewest()) return;
+
         const merged = results.flatMap((r) => (Array.isArray(r) ? r : []));
         const transformed = transformStepsData(merged);
         setData(transformed);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load steps");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load steps");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

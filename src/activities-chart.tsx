@@ -4,6 +4,7 @@ import { ChartContainer, ChartTooltip } from "@/components/ui/chart.tsx";
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { newestOnly } from "@/lib/newest.ts";
 import type { ToolArgs } from "@/lib/tool-args.ts";
 
 type LimitKey = "10" | "20" | "50";
@@ -216,25 +217,28 @@ export function ActivitiesChart({
   const [raw, setRaw] = useState<RawActivity[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [begin] = useState(newestOnly);
 
   const fetchActivities = useCallback(
     async (lim: LimitKey) => {
+      const isNewest = begin();
       setLoading(true);
       setError(null);
       try {
         const result = await callTool("get-activities", { start: 0, limit: Number(lim) });
+        if (!isNewest()) return;
         if (Array.isArray(result)) {
           setRaw(result as unknown as RawActivity[]);
         } else {
           setRaw([]);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load activities");
+        if (isNewest()) setError(err instanceof Error ? err.message : "Failed to load activities");
       } finally {
-        setLoading(false);
+        if (isNewest()) setLoading(false);
       }
     },
-    [callTool],
+    [callTool, begin],
   );
 
   useEffect(() => {

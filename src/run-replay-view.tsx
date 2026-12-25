@@ -78,7 +78,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
   const [mapNote, setMapNote] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const timeRef = useRef(0);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasBox = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ReplayScene | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [backend, setBackend] = useState<string | null>(null);
@@ -173,15 +173,20 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
     [callTool],
   );
 
-  // Wait for the settings (and the real map, when on) so the scene is built once
-  const sceneReady = realMap !== null && mapState !== "loading";
+  // Wait for the settings (and the real map, when on) so the scene is built once. A map
+  // turned on later may take minutes: the replay on screen goes on until it's here
+  const sceneReady = realMap !== null && (mapState !== "loading" || status === "ready");
   const sceneKey = `${data.activity.id}:${map ? "map" : "plain"}`;
 
   // Build the scene per run (and when the real map arrives); three.js loads on demand
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !sceneReady) return;
+    const box = canvasBox.current;
+    if (!box || !sceneReady) return;
     setStatus("loading");
+    // A canvas of its own: with WebGL 2, one that had a scene can't be drawn on again
+    const canvas = document.createElement("canvas");
+    canvas.className = "absolute inset-0 h-full w-full touch-none";
+    box.append(canvas);
     let disposed = false;
     let scene: ReplayScene | null = null;
     (async () => {
@@ -238,8 +243,9 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
       disposed = true;
       sceneRef.current = null;
       scene?.dispose();
+      canvas.remove();
     };
-    // sceneKey changes with the map; the canvas is replaced with it
+    // sceneKey changes with the map
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, sceneReady, sceneKey]);
 
@@ -373,11 +379,7 @@ function ReplayPlayer({ data }: { data: ReplayData }) {
         }
         aria-label={`3D replay of ${name}`}
       >
-        <canvas
-          key={sceneKey}
-          ref={canvasRef}
-          className="absolute inset-0 h-full w-full touch-none"
-        />
+        <div ref={canvasBox} className="absolute inset-0" />
 
         {status !== "ready" && (
           <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white/80">

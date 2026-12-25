@@ -189,17 +189,22 @@ export class Vault {
 
   /**
    * Whether `code` is an open invite. Wrong codes count toward the same
-   * lockout as wrong passphrases, so guesses can't alternate between them.
+   * lockout as wrong passphrases, so guesses can't alternate between them; a
+   * right one doesn't reset it, or an invited person could guess on.
    */
   checkInvite(code: string, client = ""): Promise<PassphraseResult> {
-    return this.guarded(client, async () => (await this.findInvite(code)) !== null);
+    return this.guarded(client, async () => (await this.findInvite(code)) !== null, false);
   }
 
   /** Runs `test` under the per-client failure count and lockout. */
-  private guarded(client: string, test: () => Promise<boolean>): Promise<PassphraseResult> {
+  private guarded(
+    client: string,
+    test: () => Promise<boolean>,
+    resets = true,
+  ): Promise<PassphraseResult> {
     // The comparison awaits WebCrypto, which lets other requests in between
     // reading the failure count and writing it back.
-    return this.serial(() => this.guardedNow(client, test));
+    return this.serial(() => this.guardedNow(client, test, resets));
   }
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
@@ -211,6 +216,7 @@ export class Vault {
   private async guardedNow(
     client: string,
     test: () => Promise<boolean>,
+    resets: boolean,
   ): Promise<PassphraseResult> {
     const key = `passphrase:${client}`;
     const now = this.now();
@@ -223,7 +229,7 @@ export class Vault {
       return { ok: false, retryAfterMs: state.lockedUntil - now };
     }
     if (await test()) {
-      await this.storage.delete(key);
+      if (resets) await this.storage.delete(key);
       return { ok: true };
     }
     const failures = (state.lockedUntil ? 0 : state.failures) + 1;

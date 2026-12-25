@@ -549,6 +549,17 @@ describe("household", () => {
     expect((await vault.checkInvite(invite.code, "other-ip")).ok).toBe(true);
   });
 
+  it("a right invite code doesn't give more tries at the password", async () => {
+    const { vault } = setup();
+    const invite = (await vault.createInvite())!;
+    for (let i = 1; i < LIMITS.maxFailures; i++) await vault.checkPassphrase("wrong", "ip");
+    expect(await vault.checkInvite(invite.code, "ip")).toEqual({ ok: true });
+    expect(await vault.checkPassphrase("wrong", "ip")).toEqual({
+      ok: false,
+      retryAfterMs: LIMITS.lockoutMs,
+    });
+  });
+
   it("adds members once per Garmin account, up to the limit", async () => {
     const { vault } = setup();
     const a = (await vault.addMember("g1", "Alex"))!;

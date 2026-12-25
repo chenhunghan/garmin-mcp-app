@@ -38,21 +38,17 @@ export function personVault(env: Env, person: Person) {
 
 export type VaultStub = ReturnType<typeof vaultOf>;
 
-let generatedKey: Promise<string> | undefined;
+// The key itself, never a promise of it: Cloudflare doesn't settle one whose
+// request has ended, and every later request would wait for it
+let generatedKey: string | undefined;
 
 /**
  * The key that seals the vaults: TOKEN_ENCRYPTION_KEY when it's set, else one
  * generated on first use and kept in its own Durable Object ("keyring"), so
  * deploying asks for nothing but the passphrase.
  */
-export function encryptionKey(env: Env): Promise<string> {
+export async function encryptionKey(env: Env): Promise<string> {
   const secret = env.TOKEN_ENCRYPTION_KEY?.trim();
-  if (secret) return Promise.resolve(secret);
-  generatedKey ??= env.VAULT.get(env.VAULT.idFromName("keyring"))
-    .generatedKey()
-    .catch((err: unknown) => {
-      generatedKey = undefined;
-      throw err;
-    });
-  return generatedKey;
+  if (secret) return secret;
+  return (generatedKey ??= await env.VAULT.get(env.VAULT.idFromName("keyring")).generatedKey());
 }

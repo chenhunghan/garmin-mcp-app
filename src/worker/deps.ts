@@ -20,20 +20,15 @@ const GARMIN_REQUEST_BUDGET = 40;
 /**
  * app.html (~6.5 MB) decoded once per isolate: it only changes with a deploy,
  * and decoding it on every `resources/read` costs CPU time the free plan
- * hardly has.
+ * hardly has. The text, never a promise of it: see `encryptionKey`.
  */
-let appHtml: Promise<string> | undefined;
+let appHtml: string | undefined;
 
-function loadAppHtml(env: Env, origin: string): Promise<string> {
-  appHtml ??= (async () => {
-    const res = await env.ASSETS.fetch(new URL("/app.html", origin));
-    if (!res.ok) throw new Error(`app.html is missing from the static assets (${res.status})`);
-    return res.text();
-  })().catch((err: unknown) => {
-    appHtml = undefined;
-    throw err;
-  });
-  return appHtml;
+async function loadAppHtml(env: Env, origin: string): Promise<string> {
+  if (appHtml !== undefined) return appHtml;
+  const res = await env.ASSETS.fetch(new URL("/app.html", origin));
+  if (!res.ok) throw new Error(`app.html is missing from the static assets (${res.status})`);
+  return (appHtml = await res.text());
 }
 
 export async function remoteDeps(

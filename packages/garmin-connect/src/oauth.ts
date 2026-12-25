@@ -7,6 +7,7 @@ import {
   GarminRateLimitError,
   GarminTokenExpiredError,
 } from "./errors.ts";
+import { fetchWithin } from "./fetch-within.ts";
 
 const OAUTH_CONSUMER_URL = "https://thegarth.s3.amazonaws.com/oauth_consumer.json";
 
@@ -23,7 +24,7 @@ export async function getConsumer(override?: OAuthConsumer): Promise<OAuthConsum
   if (cachedConsumer) return cachedConsumer;
 
   try {
-    const resp = await fetch(OAUTH_CONSUMER_URL);
+    const resp = await fetchWithin(5_000, OAUTH_CONSUMER_URL);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     cachedConsumer = (await resp.json()) as OAuthConsumer;
     return cachedConsumer;
@@ -49,7 +50,7 @@ export async function getOAuth1Token(
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await fetchWithin(15_000, url, {
       headers: {
         ...authHeader,
         "User-Agent": "com.garmin.android.apps.connectmobile",
@@ -107,7 +108,7 @@ export async function exchangeOAuth2(
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await fetchWithin(15_000, url, {
       method: "POST",
       headers: {
         ...authHeader,
@@ -126,15 +127,18 @@ export async function exchangeOAuth2(
   if (resp.status === 429) {
     throw new GarminRateLimitError();
   }
-  // Garmin's own trouble says nothing about the sign-in
-  if (resp.status >= 500) {
+  // Garmin's own trouble, or a web page from something in front of it, says nothing about the sign-in
+  const webPage = resp.headers.get("content-type")?.includes("text/html");
+  if (resp.status >= 500 || resp.status === 408 || (!resp.ok && webPage)) {
     throw new GarminApiError(resp.status, resp.statusText);
   }
   if (!resp.ok) {
     throw new GarminAuthError(`OAuth2 exchange failed: ${resp.status} ${resp.statusText}`);
   }
 
-  const json = (await resp.json()) as Record<string, unknown>;
+  const json = (await resp.json().catch(() => {
+    throw new GarminApiError(resp.status, "its answer couldn't be read");
+  })) as Record<string, unknown>;
   const now = Math.floor(Date.now() / 1000);
   const expiresIn = json.expires_in as number;
   const refreshExpiresIn = json.refresh_token_expires_in as number;

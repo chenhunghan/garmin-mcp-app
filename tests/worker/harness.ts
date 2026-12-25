@@ -124,11 +124,19 @@ async function garmin(request: Request): Promise<Response> {
     return Response.json({ version: fake.latestVersion });
   }
   if (url.host === "sso.garmin.com") {
-    if (url.pathname === "/sso/embed") return html("<title>GAuth Embedded</title>");
+    if (url.pathname === "/sso/embed") {
+      const page = html("<title>GAuth Embedded</title>");
+      page.headers.append("Set-Cookie", "SESSION=1; Path=/sso");
+      page.headers.append("Set-Cookie", "LOCALE=en; Path=/sso");
+      return page;
+    }
     if (url.pathname === "/sso/signin" && request.method === "GET") {
       return html(`<title>Sign In</title>${csrf}`);
     }
     if (url.pathname === "/sso/signin") {
+      if (request.headers.get("Cookie") !== "SESSION=1; LOCALE=en") {
+        return html("<title>Cookies are needed</title>");
+      }
       const form = new URLSearchParams(await request.text());
       const email = form.get("username")!;
       fake.ssoPassword = form.get("password")!;

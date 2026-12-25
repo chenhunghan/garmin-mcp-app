@@ -6,6 +6,7 @@ import {
   GarminRateLimitError,
   GarminRefusedError,
 } from "./errors.ts";
+import { fetchWithin } from "./fetch-within.ts";
 
 const CSRF_RE = /name="_csrf"\s+value="(.+?)"/;
 const TITLE_RE = /<title>(.+?)<\/title>/;
@@ -176,7 +177,7 @@ async function fetchWithCookies(
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await fetchWithin(20_000, url, {
       ...init,
       headers,
       redirect: init?.redirect ?? "follow",

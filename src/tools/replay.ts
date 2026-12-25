@@ -23,21 +23,22 @@ const DEFAULT_POINTS = 3600;
 
 /**
  * Claude opens the replay, then the view asks for the time series: keep the
- * Garmin responses briefly so the view doesn't repeat Claude's requests.
+ * Garmin responses briefly so the view doesn't repeat Claude's requests. Only
+ * finished ones: on Cloudflare, a promise never settles once the request that
+ * made it has ended, and the next one would wait for it.
  */
 const CACHE_MS = 5 * 60_000;
-const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+const cache = new Map<string, { at: number; value: unknown }>();
 
-function cached<T>(client: GarminClient, what: string, fetch: () => Promise<T>): Promise<T> {
+async function cached<T>(client: GarminClient, what: string, fetch: () => Promise<T>): Promise<T> {
   const key = `${signInKey(client)}:${what}`;
   const now = Date.now();
   for (const [k, v] of cache) if (now - v.at > CACHE_MS) cache.delete(k);
   const hit = cache.get(key);
-  if (hit) return hit.value as Promise<T>;
-  const value = fetch();
+  if (hit) return hit.value as T;
+  // A failure isn't kept: the next call retries
+  const value = await fetch();
   cache.set(key, { at: now, value });
-  // Don't keep failures: the next call retries
-  value.catch(() => cache.delete(key));
   return value;
 }
 

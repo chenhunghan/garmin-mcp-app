@@ -51,27 +51,27 @@ async function fetchBriefing(
 
 /**
  * Claude calls the tool, then the view calls it again to render: keep the
- * result briefly so that doesn't double the Garmin requests.
+ * result briefly so that doesn't double the Garmin requests. Only a finished
+ * one: on Cloudflare, a promise never settles once the request that made it has
+ * ended, and the next one would wait for it.
  */
 const CACHE_MS = 2 * 60_000;
-const cache = new Map<string, { at: number; briefing: Promise<Briefing> }>();
+const cache = new Map<string, { at: number; briefing: Briefing }>();
 
-function cachedBriefing(client: GarminClient, date: string, timeZone?: string): Promise<Briefing> {
+async function cachedBriefing(
+  client: GarminClient,
+  date: string,
+  timeZone?: string,
+): Promise<Briefing> {
   const key = `${signInKey(client)}:${date}`;
   const now = Date.now();
   // Also other sign-ins' entries: nobody may ask for those again
   for (const [k, v] of cache) if (now - v.at >= CACHE_MS) cache.delete(k);
   const hit = cache.get(key);
   if (hit) return hit.briefing;
-  const briefing = fetchBriefing(client, date, timeZone);
-  cache.set(key, { at: now, briefing });
+  const briefing = await fetchBriefing(client, date, timeZone);
   // Don't keep failures, or briefings where every source failed
-  briefing.then(
-    (b) => {
-      if (b.failed.length === 6) cache.delete(key);
-    },
-    () => cache.delete(key),
-  );
+  if (briefing.failed.length < 6) cache.set(key, { at: now, briefing });
   return briefing;
 }
 

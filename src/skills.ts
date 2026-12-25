@@ -49,10 +49,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-let entriesPromise: Promise<SkillEntry[]> | undefined;
+let entries: SkillEntry[] | undefined;
 
-function skillEntries(): Promise<SkillEntry[]> {
-  entriesPromise ??= Promise.all(
+async function skillEntries(): Promise<SkillEntry[]> {
+  entries ??= await Promise.all(
     Object.entries(SKILL_CONTENTS).map(async ([name, text]) => {
       const uri = `skill://${name}/SKILL.md`;
       const bytes = new TextEncoder().encode(text);
@@ -63,7 +63,7 @@ function skillEntries(): Promise<SkillEntry[]> {
       };
     }),
   );
-  return entriesPromise;
+  return entries;
 }
 
 const SkillEntrySchema = z.object({

@@ -73,7 +73,31 @@ return payloads sized for a renderer, not a model.
 1. Run the read-only auth/status check tool, if there is one.
 2. Run one read-only briefing or summary tool.
 
-Report what you found in a few short sentences.
+Report what you found in a few short sentences, and end by offering one
+routine, such as a briefing every morning.
+
+## Be proactive
+
+Use the tools that only read whenever they help, without asking first.
+Tell the user what matters without waiting to be asked, and offer a
+routine. For example:
+
+- a morning briefing: `get-daily-briefing`, and whether today's planned
+  session in `show-training-week` still fits
+- a review on Sunday evening: `show-training-week` and
+  `get-training-status`, with an offer to plan the next week
+- signs of poor recovery: `show-performance-dashboard` with `hrv` and
+  `restingHR`, when they're away from the user's baseline for several days
+
+Data is as new as the watch's last sync. When last night's sleep isn't
+there yet, say so and look again later. Once or twice a day is enough.
+
+Change workouts or the calendar only with the user's yes. Health data is
+never a diagnosis.
+
+When an answer says that Garmin refused, or that the user has to log in,
+tell them once and pause the routine until that's done. A login link works
+for 10 minutes: get a new one when they're ready.
 
 ## Privacy
 

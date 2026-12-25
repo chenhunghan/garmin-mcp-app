@@ -1,6 +1,6 @@
 ---
 name: recovery-check
-description: Interpret this morning's Garmin recovery data (training readiness, HRV, sleep, resting HR, body battery) and make a go / shorten / rest call for today's planned session. Use when the user asks if they should train today, how recovered they are, or whether to downgrade a workout.
+description: Interpret this morning's Garmin recovery data (training readiness, HRV, sleep, resting HR, body battery) and make a go / shorten / rest call for today's planned session. Use when the user asks if they should train today, how recovered they are, or whether to downgrade a workout, or in a morning routine.
 ---
 
 # Recovery check

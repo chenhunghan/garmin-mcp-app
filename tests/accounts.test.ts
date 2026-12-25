@@ -176,3 +176,38 @@ describe("two accounts in one process", () => {
     expect(asked[2]).toEqual(["/device-service/deviceregistration/devices"]);
   });
 });
+
+// On Cloudflare the first request can end early, and what it waited for never comes
+it.each([
+  ["get-daily-briefing", { date: "2026-10-02" }, 6],
+  ["show-run-replay", { activityId: 21 }, 2],
+  ["garmin-get-run-replay", { activityId: 22 }, 5],
+])(
+  "%s answers although the one that asked first never got an answer, and is kept for the next",
+  async (name, args, atLeast) => {
+    const ask = async () => {
+      const mcp = await account(1);
+      const { content } = (await mcp.callTool({ name, arguments: args })) as {
+        content: { text: string }[];
+      };
+      return content[0]!.text;
+    };
+    const reached = new Promise((asked) => garmin.events.once("request:start", asked));
+    account1Held = new Promise(() => {});
+    void ask().catch(() => undefined);
+    await reached;
+    // All of its requests are on their way
+    await new Promise((r) => setTimeout(r, 50));
+    account1Held = undefined;
+
+    const before = asked[1].length;
+    const answer = await ask();
+    expect(answer).toContain("of account 1");
+    const requests = asked[1].length - before;
+    expect(requests).toBeGreaterThanOrEqual(atLeast);
+    // Far below what one call may send on Cloudflare
+    expect(requests).toBeLessThan(10);
+    expect(await ask()).toBe(answer);
+    expect(asked[1]).toHaveLength(before + requests);
+  },
+);

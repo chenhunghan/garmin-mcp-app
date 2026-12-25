@@ -85,6 +85,15 @@ describe("activitiesUntil", () => {
     await expect(activitiesUntil(client, TODAY, WEEK(TODAY))).rejects.toThrow(/Rate limit/);
   });
 
+  it("fails when a full list has the oldest ones instead of the newest", async () => {
+    const { client } = garmin(1, 300);
+    const byDate = client.getActivitiesByDate;
+    client.getActivitiesByDate = async (from, to) =>
+      (await byDate(from, to, undefined, 0, 400)).reverse().slice(0, 100);
+    const date = shiftDate(TODAY, 35);
+    await expect(activitiesUntil(client, date, WEEK(date))).rejects.toThrow(/oldest/);
+  });
+
   it("counts an entry without a time as one of the full list", async () => {
     const { client, asked } = garmin(1, 60);
     const newest = await client.getActivities(0, 20);

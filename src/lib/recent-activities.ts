@@ -24,6 +24,11 @@ export async function activitiesUntil(
     const year = shiftDate(date, 365);
     list = rows(await client.getActivitiesByDate(year, date, undefined, 0, BY_DATE));
     if (!reaches(list, BY_DATE, from)) throw new Error(`Too many activities since ${from}`);
+    // Not seen on the real Garmin: the oldest of the year would pass for the whole week
+    const days = list.filter(dated).map(day);
+    if (list.length >= BY_DATE && days[0]! < days.at(-1)!) {
+      throw new Error("Garmin sent the oldest activities first");
+    }
   }
   return list
     .filter(dated)

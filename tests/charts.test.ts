@@ -205,6 +205,8 @@ describe("what Garmin has no value for", () => {
 
   it("isn't an average stress of 0", () => {
     expect(stressLevels({ avgStressLevel: 0, maxStressLevel: 74 })).toEqual({ avg: 0, max: 74 });
+    expect(stressLevels({ avgStressLevel: 0, maxStressLevel: 0 })).toEqual({ avg: 0, max: 0 });
+    expect(stressLevels({ avgStressLevel: 0 })).toEqual({ avg: 0, max: null });
     // -1 is Garmin's "not enough data"
     for (const no of [...none, -1]) {
       expect(stressLevels({ avgStressLevel: no, maxStressLevel: 74 })).toEqual({

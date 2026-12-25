@@ -105,7 +105,7 @@ export function stressLevels(raw: unknown): StressLevels | null {
   // Garmin uses negative values for "not enough data"
   const level = (v: unknown) => (typeof v === "number" && v >= 0 ? v : null);
   const [avg, max] = [level(obj.avgStressLevel), level(obj.maxStressLevel)];
-  return avg || max ? { avg, max } : null;
+  return avg === null && max === null ? null : { avg, max };
 }
 
 export function StressChart({

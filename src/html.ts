@@ -80,11 +80,11 @@ details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
  * own), it selects the text to copy by hand, and the next press goes on.
  */
 const COPY_SCRIPT = `document.querySelectorAll("a[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");b.addEventListener("click",function(e){if(b.dataset.byHand)return;e.preventDefault();new Promise(function(done){done(navigator.clipboard.writeText(b.dataset.copy))}).then(function(){b.textContent="Copied";setTimeout(function(){location.href=b.href},500)},function(){b.dataset.byHand="1";b.textContent="I copied it";getSelection().selectAllChildren(document.querySelector(".say"))})})})`;
-let copyHash: Promise<string> | undefined;
+let copyHash: string | undefined;
 
 /** The `script` option for pages with copy buttons. */
 export async function copyScript(): Promise<{ source: string; sha256: string }> {
-  return { source: COPY_SCRIPT, sha256: await (copyHash ??= sha256Base64(COPY_SCRIPT)) };
+  return { source: COPY_SCRIPT, sha256: (copyHash ??= await sha256Base64(COPY_SCRIPT)) };
 }
 
 /**

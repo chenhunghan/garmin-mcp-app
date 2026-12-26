@@ -30,9 +30,12 @@ describe("assistants are told to be proactive", () => {
     expect(words(instructions)).toBeLessThanOrEqual(70);
   });
 
-  it("in the guide for Muse, with tools that exist", async () => {
+  it("in the guide for Muse, which leaves the list of tools to the server", async () => {
     const guide = readFileSync("docs/muse.md", "utf8");
     expect(guide).not.toMatch(BAN);
+    // A list made at setup leaves out the tools that a later update adds
+    expect(guide).not.toMatch(/allow-?list|\ballow\s+(these|it|them|all|the)\b/i);
+    expect(guide).toMatch(/Ask the user before using any tool that creates/);
     const section = guide.split(/^## /m).find((part) => part.startsWith("Be proactive")) ?? "";
     expect(section).toMatch(/offer a\s+routine/i);
     expect(section).toMatch(/only read\b[^.]*without asking first/);
@@ -40,8 +43,7 @@ describe("assistants are told to be proactive", () => {
     expect(verify).toMatch(/routine/);
 
     const { tools } = await (await connect()).listTools();
-    const named = [...section.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)].map(([, name]) => name);
-    expect(named).not.toEqual([]);
-    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(named));
+    expect(tools.length).toBeGreaterThan(0);
+    expect(tools.filter(({ name }) => guide.includes(`\`${name}\``))).toEqual([]);
   });
 });

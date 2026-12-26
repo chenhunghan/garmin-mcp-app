@@ -51,22 +51,18 @@ The Worker's page asks one thing at a time:
 
 ## Tools
 
-List tools first. From their descriptions and annotations, not
-just their names, allow-list only read-only tools: tools that
-fetch, report, or check status, and do not change anything
-in Garmin.
+Ask the server for its tools: this file doesn't name them, because updates add
+and change them. Each tool's description and annotations say what it does and
+whether it only reads.
 
-Ask the user before enabling any tool that creates, updates,
+Ask the user before using any tool that creates, updates,
 deletes, or schedules anything.
 
-Never allow-list a tool that handles sign-in, a password, an
-MFA code, or a login key. On the Worker, Garmin sign-in happens
-on the Worker's own `/authorize` page, not through Muse.
+Garmin sign-in happens on the Worker's own `/authorize` page, not through Muse.
 
-Never allow-list an app-only tool either: one whose annotations
-or `_meta` mark its visibility as `app` only. Those serve the
-interactive UI (replay time series, map data, asset files) and
-return payloads sized for a renderer, not a model.
+Don't use app-only tools: ones whose annotations or `_meta` mark their
+visibility as `app` only. Those serve the interactive UI (replay time series,
+map data, asset files) and return payloads sized for a renderer, not a model.
 
 ## Verify
 
@@ -82,12 +78,11 @@ Use the tools that only read whenever they help, without asking first.
 Tell the user what matters without waiting to be asked, and offer a
 routine. For example:
 
-- a morning briefing: `get-daily-briefing`, and whether today's planned
-  session in `show-training-week` still fits
-- a review on Sunday evening: `show-training-week` and
-  `get-training-status`, with an offer to plan the next week
-- signs of poor recovery: `show-performance-dashboard` with `hrv` and
-  `restingHR`, when they're away from the user's baseline for several days
+- a morning briefing, and whether today's planned session still fits
+- a review on Sunday evening: the training week and the training status, with
+  an offer to plan the next week
+- signs of poor recovery: when HRV and resting heart rate are away from the
+  user's baseline for several days
 
 Data is as new as the watch's last sync. When last night's sleep isn't
 there yet, say so and look again later. Once or twice a day is enough.

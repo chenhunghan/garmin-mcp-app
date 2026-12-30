@@ -77,14 +77,11 @@ Fetch:
    If the user asks about a specific long run, use it, but say when it
    is not steady enough for the protocol below instead of silently
    substituting another run.
-2. `get-activity-splits` — returns both `lapDTOs` (workout-step
-   laps) and `kmSplits` (per-km); use `kmSplits` for drift/per-km
-   HR before reaching for chart data. A single `lapDTO` covering
+2. `get-activity-splits` — use the per-km splits for drift/per-km
+   HR before reaching for chart data. A single lap covering
    the whole run still cannot show within-block HR progression
    finer than 1 km — use `get-activity-chart-data` for that (e.g.
-   last-20-min average HR of a threshold block). Discard laps with
-   impossible duration/distance vs the activity total (a
-   4,294,967 s lap has been seen).
+   last-20-min average HR of a threshold block).
 3. `get-activity-chart-data` — HR, pace, cadence, elevation time
    series (downsampled); use this for windowed averages and to check
    terrain, stops, and surges before calling anything drift.
@@ -99,25 +96,14 @@ Fetch:
 Windows are inclusive of today: "last 30 days" means today and the 29
 days before it; "last 8 weeks" means the 56 days ending today.
 
-Data-shape notes:
+Notes:
 
-- `get-activity-hr-zones` seconds exclude time below the Zone 1 floor,
-  so they can sum far below the run's duration (488 s of 2,700 s
-  seen). Compute the remainder (duration − Σ zone seconds), report it
-  as below-Zone-1 time, and never renormalize zone seconds to 100% of
-  the run.
-- Activity hr-zone boundaries are floors for that session (ceiling =
-  next floor − 1) and can differ by 1 bpm from the current config;
-  use the session's own boundaries and don't infer the settings
-  changed.
-- `get-activity-weather` temperature/wind values carry no units in the
-  payload — do not assume °C/°F or km/h; report them as unitless or
-  omit the numbers unless units are confirmed. Unitless weather
-  values can still be compared as raw numbers between runs from the
-  same device (difference in raw units), but never converted to °C
-  claims. Temperature fields on
-  the activity/chart payloads are device/wrist temperature, not
-  ambient; never use them for the heat confounder.
+- Report time in zone including below-Zone-1 time, as shares of the
+  run's total duration. Use the session's own hr-zone boundaries for
+  that session.
+- Temperature fields on the activity/chart payloads are device/wrist
+  temperature, not ambient; never use them for the heat confounder —
+  use `get-activity-weather` for ambient conditions.
 - Detail tools can fail on treadmill/indoor activities
   (splits/weather/hr-zones/chart-data failures observed, chart-data
   returning 403). On failure, don't retry the same call or treat
@@ -132,9 +118,7 @@ treadmill runs. Inspect each activity's `activityType.typeKey`
 
 Drop junk before any count, volume, or selection, and report how many
 you dropped: duration < 10 min, distance < 1 km, or average pace
-slower than 12:00/km (aborted/walk entries). Drop any lap whose
-duration is ≤ 0 or longer than the whole activity; use chart data
-instead of that lap.
+slower than 12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a
 way to find candidates, never the basis, and if name and data disagree
@@ -203,10 +187,8 @@ references/claims.md and do not prescribe doses from them.
 - One run's drift is a snapshot of that day's state (heat, hydration,
   sleep, fatigue), not a fitness verdict. Trend across comparable
   runs is the interpretable signal. Comparable means same route or
-  terrain, similar duration, similar temperature — within ~5 °C
-  where units are confirmed, or a similarly small difference in raw
-  units between runs from the same device where they are not, never
-  converted to a °C claim — and no stops in either; trend only
+  terrain, similar duration, similar temperature (within ~5 °C),
+  and no stops in either; trend only
   across runs meeting that bar.
 - If easy runs repeatedly drift into the next zone, offer options and
   let the user choose: start slower / clamp HR and accept pace fade

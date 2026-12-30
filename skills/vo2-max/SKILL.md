@@ -54,20 +54,13 @@ If fewer than four VO2 readings fall in that window, extend both to
 means today and the 29 days before it; 'last 8 weeks' means the 56
 days ending today.
 
-Data-shape notes:
+Notes:
 
-- `get-vo2-max` rows carry both a precise and a rounded value; trend
-  the precise value and report precise start/end. A rounded flip
-  (47→46) can be a <1.0 drift crossing a rounding boundary, not a
-  drop. The same precise value can round either way across days
-  (precise 46.5 displayed as both 47 and 46 on consecutive days).
-- `get-vo2-max` rows carry a heat-acclimation percentage; no source
-  here says whether it affects the estimate — report it descriptively
-  if it changed, never use it to explain a VO2 move.
-- `get-user-settings` weight is current-only and unitless in the
-  payload (a value like 84099 is grams — convert only when the
-  magnitude makes that unambiguous). It cannot show weight change;
-  ask the user, or mark the weight confounder unverified.
+- Trend the precise VO2 max value and report precise start/end; a
+  rounded flip (47→46) can be a <1.0 drift crossing a rounding
+  boundary, not a drop.
+- `get-user-settings` weight is current-only. It cannot show weight
+  change; ask the user, or mark the weight confounder unverified.
 - Max HR is `maxHeartRateUsed` in the zones payload (settings has no
   max-HR field) and its provenance is not exposed — measured,
   auto-detected, and age-predicted look identical. Give bpm targets
@@ -104,9 +97,7 @@ treadmill runs. Inspect each activity's `activityType.typeKey`
 
 Drop junk before any count, volume, or selection, and report how many
 you dropped: duration < 10 min, distance < 1 km, or average pace
-slower than 12:00/km (aborted/walk entries). Drop any lap whose
-duration is ≤ 0 or longer than the whole activity; use chart data
-instead of that lap.
+slower than 12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a
 way to find candidates, never the basis, and if name and data disagree

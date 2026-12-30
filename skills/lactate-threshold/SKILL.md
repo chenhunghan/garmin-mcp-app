@@ -53,19 +53,17 @@ Fetch:
    estimate from HR/pace patterns, not a lactate measurement. One
    coach source claims ~5% error; Garmin's own tutorial makes no
    accuracy claim and notes hard efforts are needed for detection.
-   Present both. If `hearRate` (spelled that way in the payload) is 0
-   or absent, Garmin has no estimate for this user. A stale
-   `hearRate: 0` record (dated months ago) means the same as no
-   record — no estimate. Say so plainly,
-   never report 0 as a threshold, and estimate from the % max HR
+   Present both. If `heartRate` is null or absent, Garmin has no
+   estimate for this user. Say so plainly,
+   never report a missing value as a threshold, and estimate from the % max HR
    ranges above, what the user actually held (step 3), and the field
    tests below instead. Enabling threshold auto-detection on the
    watch is the user's choice to offer, not assume.
 2. `get-heart-rate-zones`, `get-resting-heart-rate` over the last 30
    days, `get-user-settings` — current anchors. In settings,
-   `lactateThresholdHeartRate: 0` with
+   a null `lactateThresholdHeartRate` with
    `thresholdHeartRateAutoDetected: false` confirms no estimate
-   exists; do not treat either 0 as data.
+   exists; do not treat a missing value as data.
 3. `get-activities-by-date` for the last 8 weeks plus splits for hard
    sessions (classification rules below) — cross-check threshold
    pace/HR against what the user actually held. If no hard session
@@ -79,9 +77,8 @@ Fetch:
    validate that pace; holding a target is circular evidence. Weight
    unprescribed hard efforts and field tests higher, and say when the
    only evidence is prescribed sessions.
-4. `get-race-predictions` as a sanity anchor. Do not fetch
-   `get-personal-records`: it returns unlabeled `typeId`s with
-   unitless values that cannot be interpreted without guessing. Race
+4. `get-race-predictions` and `get-personal-records` as sanity
+   anchors. Race
    predictions bracket LT2 only within the full 10K-to-half-marathon
    pace span; state that width — it sanity-checks gross errors, it
    does not confirm an estimate.
@@ -97,9 +94,7 @@ treadmill runs. Inspect each activity's `activityType.typeKey`
 
 Drop junk before any count, volume, or selection, and report how many
 you dropped: duration < 10 min, distance < 1 km, or average pace
-slower than 12:00/km (aborted/walk entries). Drop any lap whose
-duration is ≤ 0 or longer than the whole activity; use chart data
-instead of that lap.
+slower than 12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a
 way to find candidates, never the basis, and if name and data disagree
@@ -122,24 +117,19 @@ session of median-ish duration (30–75 min for easy), outdoor
 preferred; a second one at least 7 days earlier. State which sessions
 you picked and why.
 
-Data-shape notes:
+Notes:
 
-- Splits return both `lapDTOs` (workout-step laps) and `kmSplits`
-  (per-km); use `kmSplits` for drift/per-km HR before reaching for
-  chart data. A continuous block returns one `lapDTO` with
-  whole-block average HR, not per-km or last-20-min values — never
+- Use the per-km splits for drift/per-km HR before reaching for
+  chart data. A continuous block's whole-block average HR is not a
+  per-km or last-20-min value — never
   present a block average as a time-trial threshold estimate: it
   includes the HR ramp and understates steady-state HR by a few
-  bpm. Use `kmSplits` for per-km HR, or `get-activity-chart-data`
-  to compute the last-20-min average; a single `lapDTO` covering
+  bpm. Use the per-km splits, or `get-activity-chart-data`
+  to compute the last-20-min average; a single lap covering
   the whole run still cannot show within-block HR progression
   finer than 1 km — use `get-activity-chart-data` for that (e.g.
   last-20-min average HR of a threshold block).
-- `get-heart-rate-zones` returns zone floors only; a zone's ceiling
-  is the next zone's floor − 1 (Zone 5's ceiling is the max HR in
-  use). An activity's own hr-zone boundaries can differ by 1 bpm from
-  this config — use the activity's boundaries for that session and
-  don't treat a 1 bpm difference as a settings change.
+- Use an activity's own hr-zone boundaries for that session.
 - Detail tools can fail on treadmill/indoor activities (splits
   failures observed). On failure, don't retry the same call or treat
   missing data as zero — use the activity summary or the next

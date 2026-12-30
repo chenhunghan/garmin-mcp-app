@@ -120,17 +120,12 @@ before it; 'last 8 weeks' means the 56 days ending today.
    needed if a session's `trainingEffectLabel` is missing or unrecognised
    and classification falls back to % of max.
 
-Data-shape notes:
+Notes:
 
-- The `get-hrv` payload names no metric or unit — call the values "Garmin
-  HRV," not verified sleep rMSSD, on payload evidence alone.
 - The baseline band can shift mid-window; report the current band and
   note if it moved during the window.
 - Status does not map simply to last night vs the band (it tracks the
   weekly average); report last night, weekly average, and band separately.
-  Ignore `lowUpper`/`markerValue`/`feedbackPhrase`/`lastNight5MinHigh`
-  unless defined; a 0 in `lastNight5MinHigh` is missing data, not a
-  measured zero.
 
 ## Classifying activities (do not guess from names)
 
@@ -140,9 +135,7 @@ treadmill runs. Inspect each activity's `activityType.typeKey`
 
 Drop junk before any count, volume, or selection, and report how many
 you dropped: duration < 10 min, distance < 1 km, or average pace
-slower than 12:00/km (aborted/walk entries). Drop any lap whose
-duration is ≤ 0 or longer than the whole activity; use chart data
-instead of that lap.
+slower than 12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a
 way to find candidates, never the basis, and if name and data disagree

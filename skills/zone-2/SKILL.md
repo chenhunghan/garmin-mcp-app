@@ -66,10 +66,10 @@ Fetch, in order:
    age-formula placeholder — is not exposed; present %max ceilings as
    conditional on the stored value and ask the user how it was set).
 3. `get-lactate-threshold` — Garmin's estimate; treat as estimate, not
-   measurement. If `hearRate` (spelled that way in the payload) is 0
-   or absent — likewise `lactateThresholdHeartRate: 0` with
+   measurement. If `heartRate` is null
+   or absent — likewise a null `lactateThresholdHeartRate` with
    `thresholdHeartRateAutoDetected: false` in settings — Garmin has
-   no estimate; say so plainly and never compute from the 0.
+   no estimate; say so plainly and never compute from a missing value.
 4. Easy runs from the last 4 weeks via `get-activities-by-date` —
    low-classified per the classification rules below — then
    `get-activity-hr-zones` / `get-activity-splits` for the one or two
@@ -87,7 +87,7 @@ days before it; "last 8 weeks" means the 56 days ending today.
 
 `get-activities-by-date` with `activityType: "running"` also returns treadmill runs. Inspect each activity's `activityType.typeKey` (`running` vs `treadmill_running`); never trust the filter.
 
-Drop junk before any count, volume, or selection, and report how many you dropped: duration < 10 min, distance < 1 km, or average pace slower than 12:00/km (aborted/walk entries). Drop any lap whose duration is ≤ 0 or longer than the whole activity; use chart data instead of that lap.
+Drop junk before any count, volume, or selection, and report how many you dropped: duration < 10 min, distance < 1 km, or average pace slower than 12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a way to find candidates, never the basis, and if name and data disagree trust the data and say so:
 1. `trainingEffectLabel`: RECOVERY / AEROBIC_BASE = low; TEMPO / LACTATE_THRESHOLD / VO2MAX / ANAEROBIC_CAPACITY = hard.
@@ -96,16 +96,15 @@ Classify intensity by data, in this order; the activity name is only a way to fi
 
 These cut-offs are operational conventions for bookkeeping on the user's data, not sourced physiology; classification inherits any error in the stored max HR. "Longest run" = greatest distance among non-junk runs in the window; state its date and whether it was treadmill. "Representative session" = the most recent eligible session of median-ish duration (30–75 min for easy), outdoor preferred; a second one at least 7 days earlier. State which sessions you picked and why.
 
-Data-shape notes:
+Notes:
 
-- Splits return both `lapDTOs` (workout-step laps) and `kmSplits`
-  (per-km); use `kmSplits` for drift/per-km HR before reaching for
-  chart data. A single `lapDTO` covering the whole run still cannot
+- Use the per-km splits for drift/per-km HR before reaching for
+  chart data. A single lap covering the whole run still cannot
   show within-block HR progression finer than 1 km — use
   `get-activity-chart-data` for that (e.g. last-20-min average HR of
   a threshold block).
-- `get-activity-hr-zones` seconds exclude time below the Zone 1 floor, so they can sum far below the run's duration (488 s of 2,700 s seen). Compute the remainder (duration − Σ zone seconds), report it as below-Zone-1 time, and never renormalize zone seconds to 100% of the run.
-- `get-heart-rate-zones` returns zone floors only; a zone's ceiling is the next zone's floor − 1 (Zone 5's ceiling is the max HR in use). An activity's own hr-zone boundaries can differ by 1 bpm from this config — use the activity's boundaries for that session and don't treat a 1 bpm difference as a settings change.
+- Report time in zone including below-Zone-1 time, as shares of the
+  run's total duration, using the session's own hr-zone boundaries.
 - Detail tools can fail on treadmill/indoor activities (splits/hr-zones failures observed). On failure, don't retry the same call or treat missing data as zero — use the activity summary or the next comparable outdoor run, and disclose the substitution.
 
 A watch cannot measure lactate or FatMax. Say so. What watch data can

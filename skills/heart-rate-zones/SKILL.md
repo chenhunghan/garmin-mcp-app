@@ -39,10 +39,11 @@ user enters chosen values manually. Say so plainly. Windows are
 inclusive of today: 'last 30 days' means today and the 29 days before
 it; 'last 8 weeks' means the 56 days ending today.
 
-If `hearRate` (spelled that way in the payload) is 0 or absent —
-likewise `lactateThresholdHeartRate: 0` with
+If `heartRate` is null or absent —
+likewise a null `lactateThresholdHeartRate` with
 `thresholdHeartRateAutoDetected: false` in settings — Garmin has no
-threshold estimate. Say so plainly, never compute percentages of 0,
+threshold estimate. Say so plainly, never compute percentages of a
+missing value,
 and treat the %LTHR method below as unavailable until a 30 min time
 trial or auto-detection supplies an anchor.
 
@@ -58,12 +59,8 @@ touched — before recommending a field test or new zone values. Do not
 block on the answer: show the conditional numbers first, ask
 alongside.
 
-`get-heart-rate-zones` returns zone floors only; a zone's ceiling is
-the next zone's floor − 1 (Zone 5's ceiling is the max HR in use). An
-activity's own hr-zone boundaries can differ by 1 bpm from this
-config — use the activity's boundaries for that session and don't
-treat a 1 bpm difference as a settings change, including when
-re-reading to confirm a manual entry.
+Use an activity's own hr-zone boundaries for that session, and the
+current config when re-reading to confirm a manual entry.
 
 ## Max HR — formula, observed peak, or field test
 
@@ -120,7 +117,7 @@ sensitivity across the range alongside.
 ## Zone methods — compute each in bpm, user chooses
 
 Round computed boundaries to the nearest bpm; a 1 bpm difference from
-the watch's stored floors is rounding, not a different method.
+the watch's stored boundaries is rounding, not a different method.
 
 1. **% max HR** — Garmin default Zone 1 at 50–60%, Zone 5 at 90–100%
    (vendor). Zone 2 conflicts: 60–70% (defaults, several coaches) vs

@@ -48,29 +48,20 @@ ending today. Then fetch:
    future), plus `get-calendar` for the current month and the race month —
    an existing plan or race event the new structure must fit around.
 3. `get-lactate-threshold` and `get-race-predictions` only as anchors; what
-  they imply for goal time belongs to race-readiness. If `hearRate` (spelled
-  that way in the payload) is 0 or absent, there is no LT anchor — say so in
-  the starting point, never quote 0, and build from volume, long run, and race
+  they imply for goal time belongs to race-readiness. If `heartRate` is
+  null or absent, there is no LT anchor — say so in
+  the starting point, never quote a missing value, and build from volume, long run, and race
   predictions alone.
 4. `get-heart-rate-zones` for stored max HR (`maxHeartRateUsed`) — only
    needed if a session's `trainingEffectLabel` is missing or
    unrecognised and classification falls back to % of max.
 
-Data-shape notes:
+Notes:
 
-- `get-calendar` mixes completed activities with scheduled workouts, and a
-  month query can return adjacent-month items. Filter to the dates you asked
-  for and distinguish completed from scheduled by the item fields before
-  counting anything as planned or done. The response echoes `month`
-  0-indexed (a May request returns `"month":4`); that is the month you
-  asked for, not an off-by-one error.
-- `get-activity-hr-zones` seconds exclude time below the Zone 1 floor, so
-  they can sum far below the run's duration (488 s of 2,700 s seen).
-  Compute the remainder (duration − Σ zone seconds), report it as
-  below-Zone-1 time, and never renormalize zone seconds to 100% of the run.
-- Activity hr-zone boundaries are floors for that session (ceiling = next
-  floor − 1) and can differ by 1 bpm from the current config; use the
-  session's own boundaries and don't infer the settings changed.
+- Report time in zone including below-Zone-1 time, as shares of the
+  run's total duration, using the session's own hr-zone boundaries.
+- Distinguish completed activities from scheduled workouts before
+  counting anything as planned or done.
 
 ## Classifying activities (do not guess from names)
 
@@ -80,8 +71,7 @@ treadmill runs. Inspect each activity's `activityType.typeKey` (`running` vs
 
 Drop junk before any count, volume, or selection, and report how many you
 dropped: duration < 10 min, distance < 1 km, or average pace slower than
-12:00/km (aborted/walk entries). Drop any lap whose duration is ≤ 0 or longer
-than the whole activity; use chart data instead of that lap.
+12:00/km (aborted/walk entries).
 
 Classify intensity by data, in this order; the activity name is only a way to
 find candidates, never the basis, and if name and data disagree trust the

@@ -38,10 +38,15 @@ export class GarminStorageError extends GarminError {
 /** Non-2xx response from the Garmin Connect API. */
 export class GarminApiError extends GarminError {
   readonly status: number;
-  constructor(status: number, statusText: string) {
-    super(`API error: ${status} ${statusText}`);
+  /** Garmin's own error detail from the response body, when it sent one. */
+  readonly detail?: string;
+  constructor(status: number, statusText: string, detail?: string) {
+    super(
+      `API error: ${status}${statusText ? ` ${statusText}` : ""}${detail ? `: ${detail}` : ""}`,
+    );
     this.name = "GarminApiError";
     this.status = status;
+    this.detail = detail;
   }
 }
 

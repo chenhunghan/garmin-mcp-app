@@ -221,6 +221,7 @@ Visualize training readiness
 | Performance    | Lactate threshold, cycling FTP, HR zones, fitness age, personal records, running tolerance, progress        |
 | Devices & gear | Devices, primary training device, last used device, gear, goals, training plans, calendar                   |
 | Workouts       | List, create, update, delete, and schedule workouts                                                         |
+| Courses        | Create a course from GPX, list and delete saved courses (routes for watch navigation)                      |
 
 </details>
 

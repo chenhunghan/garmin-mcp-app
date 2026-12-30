@@ -39,6 +39,9 @@ const untested: Record<string, string> = {
   "delete-workout": "write operation, no recording",
   "schedule-workout": "write operation, no recording",
   "unschedule-workout": "write operation, no recording",
+  "create-course-from-gpx": "write operation, no recording; unit-tested in courses.test.ts",
+  "list-courses": "no recording; shaping unit-tested in courses.test.ts",
+  "delete-course": "write operation, no recording",
 };
 
 const mock = garminMockServer();

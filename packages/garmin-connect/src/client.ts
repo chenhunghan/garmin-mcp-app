@@ -10,6 +10,7 @@ import { issuedAt, lazyFileTokenStorage } from "./storage.ts";
 import {
   GarminApiError,
   GarminAuthError,
+  GarminError,
   GarminNetworkError,
   GarminRateLimitError,
   GarminStorageError,
@@ -19,6 +20,19 @@ import {
 import { fetchWithin } from "./fetch-within.ts";
 import * as sso from "./sso.ts";
 import * as oauth from "./oauth.ts";
+
+/**
+ * A Garmin course record, as returned by the course import (unsaved,
+ * `courseId: null`) and by creating one. Garmin owns the full shape; only
+ * the fields callers here rely on are named, the rest passes through.
+ */
+export type GarminCourse = Record<string, unknown> & {
+  courseId?: number | null;
+  courseName?: string;
+  distanceMeter?: number;
+  elevationGainMeter?: number;
+  geoPoints?: unknown[];
+};
 
 const DEFAULT_DOMAIN = "garmin.com";
 const DEFAULT_USER_AGENT = "com.garmin.android.apps.connectmobile";
@@ -89,6 +103,7 @@ export class GarminClient {
    * logouts and refreshes.
    */
   async resume(): Promise<void> {
+    this.invalidateActivityTypes();
     const epoch = this.tokenEpoch;
     const saved = await this.serialized(() => this.storage.load());
     if (epoch !== this.tokenEpoch) {
@@ -125,6 +140,7 @@ export class GarminClient {
   async logout(): Promise<void> {
     this.tokenEpoch++;
     this.profileIds = null;
+    this.invalidateActivityTypes();
     this.oauth1Token = null;
     this.oauth2Token = null;
     await this.serialized(() => this.storage.clear());
@@ -172,19 +188,23 @@ export class GarminClient {
       resp = await send(this.oauth2Token!.access_token);
     }
     if (resp.status === 401) {
+      // Discard the rejected response body before retrying.
+      await resp.body?.cancel().catch(() => undefined);
       await this.refreshOAuth2();
       resp = await send(this.oauth2Token!.access_token);
       if (resp.status === 401) {
+        await resp.body?.cancel().catch(() => undefined);
         throw new GarminTokenExpiredError("Token rejected after refresh");
       }
     }
 
     if (resp.status === 429) {
-      throw new GarminRateLimitError();
+      const detail = await readErrorDetail(resp);
+      throw new GarminRateLimitError(detail ? `Rate limit exceeded: ${detail}` : undefined);
     }
     const change = method !== "GET";
     if (!resp.ok) {
-      const failed = new GarminApiError(resp.status, resp.statusText);
+      const failed = new GarminApiError(resp.status, resp.statusText, await readErrorDetail(resp));
       // A 4xx refuses the change; a 5xx, or a gateway's 408, can also come after it was made
       const unclear = resp.status >= 500 || resp.status === 408;
       throw change && unclear ? new GarminUnconfirmedError(failed.message) : failed;
@@ -193,10 +213,28 @@ export class GarminClient {
     if (resp.status === 204 || resp.headers.get("content-length") === "0") {
       return undefined as T;
     }
+    let text: string;
     try {
-      return (await resp.json()) as T;
+      text = await resp.text();
     } catch (err) {
-      throw change ? new GarminUnconfirmedError("its answer couldn't be read") : err;
+      // A stream/read failure is a network failure, not a non-JSON body;
+      // for a change it also leaves the outcome unconfirmed.
+      if (change) throw new GarminUnconfirmedError("its answer couldn't be read");
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new GarminNetworkError(
+        `Reading Garmin's response for ${method} ${path} failed: ${reason}`,
+      );
+    }
+    // Chunked responses carry no content-length, so an empty (or
+    // whitespace-only) 200 reaches here; it means "no content", like a 204.
+    if (!text.trim()) return undefined as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch (err) {
+      // A change whose answer can't be read may still have been made;
+      // a read is told as before (the SyntaxError), so it can be asked again.
+      if (change) throw new GarminUnconfirmedError("its answer couldn't be read");
+      throw err;
     }
   }
 
@@ -479,7 +517,29 @@ export class GarminClient {
   }
 
   async getActivityTypes(): Promise<unknown> {
-    return this.connectapi("/activity-service/activity/activityTypes");
+    // The catalogue is effectively static; cache it for the session (course
+    // tools resolve type IDs and label list results from it). The promise
+    // itself is cached so concurrent callers share one fetch, but only a
+    // non-empty array stays cached: an empty or malformed catalogue must
+    // not poison the session, and a failed fetch must be retryable.
+    if (!this.activityTypesPromise) {
+      const generation = this.activityTypesGeneration;
+      const promise: Promise<unknown> = this.connectapi("/activity-service/activity/activityTypes");
+      this.activityTypesPromise = promise;
+      // Attached before any caller awaits, so an uncacheable result (or a
+      // failure) is evicted before the next call can see it.
+      promise.then(
+        (result) => {
+          if (!Array.isArray(result) || result.length === 0) {
+            this.clearActivityTypesPromise(promise, generation);
+          }
+        },
+        () => this.clearActivityTypesPromise(promise, generation),
+      );
+    }
+    const result = await this.activityTypesPromise;
+    // A copy, so a caller mutating the array cannot corrupt the cache.
+    return Array.isArray(result) ? [...result] : result;
   }
 
   // ── Devices, Gear, Goals & Plans ────────────────────
@@ -570,9 +630,61 @@ export class GarminClient {
     return this.connectapi(`/workout-service/schedule/${scheduleId}`, "DELETE");
   }
 
+  // ── Courses ───────────────────────────────────────────
+
+  /**
+   * Parse a GPX track into an unsaved course (`courseId: null`, resampled
+   * `geoPoints`). Saves nothing; pass the result (with name/activity/privacy
+   * overlaid) to createCourse to persist it.
+   */
+  async importCourseGpx(gpxText: string): Promise<GarminCourse> {
+    const form = new FormData();
+    form.append("file", new Blob([gpxText], { type: "application/gpx+xml" }), "course.gpx");
+    return this.connectapi<GarminCourse>("/course-service/course/import", "POST", form);
+  }
+
+  /** Save a course record (e.g. an importCourseGpx result with fields overlaid). */
+  async createCourse(course: Record<string, unknown>): Promise<GarminCourse> {
+    return this.connectapi<GarminCourse>("/course-service/course", "POST", course);
+  }
+
+  /** Every saved course, as `{ coursesForUser: [...] }` (an envelope, not a bare array). */
+  async getCourses(): Promise<unknown> {
+    return this.connectapi("/web-gateway/course/owner/");
+  }
+
+  /** Delete a saved course. Irreversible. */
+  async deleteCourse(courseId: number): Promise<unknown> {
+    if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+      throw new GarminError(`Invalid courseId ${String(courseId)}: expected a positive integer`);
+    }
+    return this.connectapi(
+      `/course-service/course/${encodeURIComponent(String(courseId))}`,
+      "DELETE",
+    );
+  }
+
   // ── Private ───────────────────────────────────────────
 
   private profileIds: { displayName: string; profileId: number } | null = null;
+  private activityTypesPromise: Promise<unknown> | null = null;
+  /**
+   * Bumped whenever the session identity changes (logout, login, resume),
+   * so a fetch that was in flight across the change cannot repopulate —
+   * or clear — the new session's cache when it settles.
+   */
+  private activityTypesGeneration = 0;
+
+  private invalidateActivityTypes(): void {
+    this.activityTypesGeneration++;
+    this.activityTypesPromise = null;
+  }
+
+  private clearActivityTypesPromise(promise: Promise<unknown>, generation: number): void {
+    if (generation === this.activityTypesGeneration && this.activityTypesPromise === promise) {
+      this.activityTypesPromise = null;
+    }
+  }
 
   /** displayName and numeric profile ID, needed in some endpoint paths. */
   private async getProfileIds(
@@ -600,6 +712,7 @@ export class GarminClient {
     // during the sign-in sees the change and drops its result
     this.tokenEpoch++;
     this.profileIds = null;
+    this.invalidateActivityTypes();
     this.oauth1Token = oauth1;
     this.oauth2Token = oauth2;
     await this.serialized(() => this.storage.save(oauth1, oauth2));
@@ -690,15 +803,17 @@ export class GarminClient {
     accessToken: string,
   ): Promise<Response> {
     const url = `https://connectapi.${this.domain}/${path.replace(/^\//, "")}`;
+    // FormData goes as multipart; fetch sets its Content-Type (with boundary)
+    const isForm = body instanceof FormData;
     try {
       return await fetchWithin(30_000, url, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "User-Agent": this.userAgent,
-          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...(body && !isForm ? { "Content-Type": "application/json" } : {}),
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: isForm ? body : body ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
       const failed = GarminNetworkError.fromFetchError(err, url);
@@ -707,4 +822,62 @@ export class GarminClient {
       throw new GarminUnconfirmedError(failed.message);
     }
   }
+}
+
+/**
+ * Garmin's error detail from a non-2xx body: the `message`/`error` field when
+ * the body is JSON, otherwise the raw text — bounded, so an HTML error page
+ * cannot flood the result. Undefined when there is no usable body.
+ */
+async function readErrorDetail(resp: Response): Promise<string | undefined> {
+  let text: string;
+  try {
+    text = (await readBodyBounded(resp, 8192)).trim();
+  } catch {
+    return undefined;
+  }
+  if (!text) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === "object") {
+      const fields = parsed as Record<string, unknown>;
+      for (const key of ["message", "error", "errorMessage"]) {
+        const value = fields[key];
+        if (typeof value === "string" && value.trim()) return value.trim().slice(0, 500);
+        if (value && typeof value === "object") {
+          const nested = (value as Record<string, unknown>).message;
+          if (typeof nested === "string" && nested.trim()) return nested.trim().slice(0, 500);
+        }
+      }
+    }
+  } catch {
+    // Not JSON: fall through to the raw text.
+  }
+  return text.slice(0, 500);
+}
+
+/** Read at most `maxBytes` of a response body, cancelling the rest. */
+async function readBodyBounded(resp: Response, maxBytes: number): Promise<string> {
+  if (!resp.body) return (await resp.text()).slice(0, maxBytes);
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let read = 0;
+  let truncated = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    // Decode only the bounded prefix: a single huge chunk must not be
+    // decoded whole just to slice the result down afterwards.
+    const take = value.subarray(0, maxBytes - read);
+    read += take.byteLength;
+    text += decoder.decode(take, { stream: true });
+    if (take.byteLength < value.byteLength || read >= maxBytes) {
+      truncated = take.byteLength < value.byteLength;
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+  }
+  if (!truncated) text += decoder.decode();
+  return text.slice(0, maxBytes);
 }

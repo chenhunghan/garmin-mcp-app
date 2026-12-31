@@ -34,18 +34,21 @@ assuming either. Windows are inclusive of today: 'last 30 days' means
 today and the 29 days before it; 'last 8 weeks' means the 56 days
 ending today. Then fetch:
 
-1. `get-activities-by-date` for the last 8 weeks — current weekly volume,
-  sessions per week, longest run, and longest run in the last 30 days (needed
-  for the progression check below). Report complete Mon–Sun weeks
+1. `get-activities-by-date` for the last 8 weeks — current weekly
+  volume, sessions per week, longest run, and longest run in the last
+  30 days (needed for the progression check below). Report complete Mon–Sun weeks
   separately from the current partial week where weekly totals matter.
   Flag any week that looks like a dip or ramp rather than averaging it
   in silently. Treadmill volume counts toward weekly
   volume and sessions. The longest run for the progression check is by
   distance among non-junk runs; if it was treadmill, say so — it proves
   duration tolerance, not terrain durability. Junk entries are excluded from
-  volume (rules below).
-2. `get-training-plans` and `get-goals` (call it with status active and
-   future), plus `get-calendar` for the current month and the race month —
+  volume (rules below). It returns 20 results by default and does not
+  paginate automatically: pass `limit: 100` and page with `start` until
+  a short page comes back, so no runs are silently omitted.
+2. `get-training-plans` and `get-goals` (two calls: `status: "active"`
+   and `status: "future"` — one status per call), plus `get-calendar`
+   for the current month and the race month —
    an existing plan or race event the new structure must fit around.
 3. `get-lactate-threshold` and `get-race-predictions` only as anchors; what
   they imply for goal time belongs to race-readiness. If `heartRate` is
@@ -131,7 +134,8 @@ memory).
 
 - In 119,452 marathoners' final 16 weeks, faster groups did similar moderate
   and hard time and much more low-intensity time; pyramidal distribution was
-  most common (Muniz-Pumares et al. 2025). Observational: it shows how fast
+  most common (Muniz-Pumares et al. 2025, presumed match).
+  Observational: it shows how fast
   runners trained, not that copying it makes a given user faster.
 - A systematic review in middle- and long-distance runners supports at least
   70% low intensity and at most 30% threshold plus high intensity (Campos et
@@ -145,7 +149,8 @@ memory).
   time-in-zone is only a qualitative cross-check.
 - Counterpoint: at low volumes, a narrative review does not support Zone 2
   as optimal and favours higher intensities for cardiometabolic health in
-  the general population (Storoschuk et al. 2025, abstract only) — a health
+  the general population (Storoschuk et al. 2025, presumed match,
+  abstract only) — a health
   outcome, not marathon performance; name that difference.
 - No source gives an amateur weekly-kilometre target. Elite figures in the
   sources are context only. Do not supply a target from memory; work from
@@ -161,7 +166,8 @@ memory).
 - The one paper here: a single session more than 10% longer than the longest
   run of the prior 30 days was associated with higher overuse-injury rates,
   while week-to-week change and acute-chronic workload ratio showed no or
-  inverse association (Schuster Brandt Frandsen et al. 2025). Compute that
+  inverse association (Schuster Brandt Frandsen et al. 2025, presumed
+  match). Compute that
   ceiling from the user's last 30 days and show it. It is an association in
   one cohort, not a proven safe limit, and it cuts against weekly-percentage
   rules. Check already-scheduled long runs against the single-session

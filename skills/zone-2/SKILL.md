@@ -37,22 +37,22 @@ Present these as alternatives, not as one truth:
 - **Talk test** — two calibrations conflict: comfortable full
   conversation (several coaches) vs strained-but-sustainable speech with
   easy chat counting as Zone 1 (San-Millán). Speech turning slightly
-  uncomfortable tracks the first threshold (Foster et al. 2008;
-  Bok et al. 2022).
+  uncomfortable tracks the first threshold (Foster et al. 2008,
+  abstract only; Bok et al. 2022).
 - **Fixed percentages are weak anchors** — in 100 people, LT1 fell at
-  60–90% of max HR (Iannetta et al. 2020, cycling); a review calls fixed
-  percentages of max of "little merit" (Jamnick et al. 2020).
+  60–90% of max HR (Iannetta et al. 2020, abstract only, cycling); a
+  review calls fixed percentages of max of "little merit" (Jamnick et al. 2020).
 - **LT1 itself is disputed** — one vendor/coach line argues LT1 has no
   consensus definition, meter error (~0.25–0.3 mmol/L) exceeds the
   signal, and FatMax should replace it. No paper cited for that claim;
   label it as such.
 
 Whether Zone 2 is uniquely best for mitochondria is also contested:
-San-Millán says maximal; Storoschuk et al. 2025 finds the evidence does
-not support best-intensity claims in the general population; Mølmen et
-al. 2025 finds similar mitochondrial gains (+23–27%) across intensities
-with frequency mattering more. Read references/claims.md when the user
-asks about benefits or dose.
+San-Millán says maximal; Storoschuk et al. 2025 (abstract only) finds
+the evidence does not support best-intensity claims in the general
+population; Mølmen et al. 2025 finds similar mitochondrial gains
+(+23–27%) across intensities with frequency mattering more. Read
+references/claims.md when the user asks about benefits or dose.
 
 ## Find it from watch data
 
@@ -70,7 +70,10 @@ Fetch, in order:
    or absent — likewise a null `lactateThresholdHeartRate` with
    `thresholdHeartRateAutoDetected: false` in settings — Garmin has
    no estimate; say so plainly and never compute from a missing value.
-4. Easy runs from the last 4 weeks via `get-activities-by-date` —
+4. Easy runs from the last 4 weeks via `get-activities-by-date` (it
+   returns 20 results by default and does not paginate automatically:
+   pass `limit: 100` and page with `start` until a short page comes back,
+   so no runs are silently omitted) —
    low-classified per the classification rules below — then
    `get-activity-hr-zones` / `get-activity-splits` for the one or two
    most recent representative sessions: time-in-zone and drift, not
@@ -139,8 +142,9 @@ ceilings to the nearest bpm.
    59–74% HRR, which lands in Garmin's Zone 1, not Zone 2 — warn about
    numbering mismatch.
 3. **% lactate-threshold HR** — anchor on `get-lactate-threshold` or a
-   field test. No %LTHR zone table exists in the sources; if you use
-   one, name where it came from or do not present it as sourced. If
+   field test. No complete %LTHR five-zone table exists in the sources;
+   do not present one as sourced. Fragment only: Zone 2 at 80–90% of
+   threshold HR (coach, no paper). If
    Garmin has no estimate (above) and no field test has been run, this
    method cannot be computed — state that and fall back to % max HR,
    % HRR, and the talk test.

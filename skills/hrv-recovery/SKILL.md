@@ -110,7 +110,11 @@ before it; 'last 8 weeks' means the 56 days ending today.
    for the last 14 days, fetched unfiltered — all activity types count as
    load; classify running sessions per the rules below before calling a
    day easy or hard, report non-running load descriptively, and treadmill
-   load counts as load. A resting heart rate well above the user's norm,
+   load counts as load. `get-activities-by-date` returns 20 results by
+   default and does not paginate automatically: pass `limit: 100` and
+   page with `start` until a short page comes back, so no activities are
+   silently omitted from the load picture. A resting heart rate well
+   above the user's norm,
    or exercise heart rate that will
    not rise to its usual level, is the separate "macro" fatigue signal one
    source describes; report it as that, not as HRV. "Well above norm" has

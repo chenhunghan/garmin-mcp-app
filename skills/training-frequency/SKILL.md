@@ -108,12 +108,16 @@ matter.
 
 1. `get-activities-by-date` for the last 8 weeks — sessions and active days
   per week, durations, weekly hours and distance, longest session in the past
-  30 days. Treadmill runs count fully toward sessions, hours, and distance —
+  30 days. It returns 20 results by default and does not paginate
+  automatically: pass `limit: 100` and page with `start` until a short page
+  comes back, so no sessions are silently omitted from the totals.
+  Treadmill runs count fully toward sessions, hours, and distance —
   dose is dose — but state what share of the volume was indoor. Junk entries
   (rules below) count toward nothing. Flag dip/ramp weeks rather than
   averaging them in silently.
-2. `get-progress-summary` (duration, distance) for the last 6 months only
-  if the 8-week pattern is unclear (e.g. a ramp or dip dominates it).
+2. `get-progress-summary` for the last 6 months only if the 8-week pattern
+  is unclear (e.g. a ramp or dip dominates it) — one metric per call, so
+  call it separately for `metric: "duration"` and `metric: "distance"`.
 3. `get-activity-hr-zones` for the most recent long, easy, and hard session
   in the 8-week window if shares matter; low/hard shares use the
   classification rules below, report the mixed/unclassified share too, and

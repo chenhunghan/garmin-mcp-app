@@ -26,7 +26,8 @@ unverified. Never fill gaps from model memory.
   ceiling. Consensus places Zone 2 just below LT1/VT1 at lactate
   1–2 mmol/L, HR 70–80% of max (Sitko et al. 2025). Other sources put
   LT1 near 70% max HR, or 60–70%, or baseline +1 mmol/L; measured LT1
-  spans 60–90% max HR across individuals (Iannetta et al. 2020).
+  spans 60–90% max HR across individuals (Iannetta et al. 2020,
+  abstract only).
   One vendor line argues LT1 is not a real threshold at all and FatMax
   should replace it; no paper cited there. Show all of this.
 - **LT2**: steep lactate rise, heavy-to-severe boundary (VT2), roughly
@@ -65,7 +66,10 @@ Fetch:
    `thresholdHeartRateAutoDetected: false` confirms no estimate
    exists; do not treat a missing value as data.
 3. `get-activities-by-date` for the last 8 weeks plus splits for hard
-   sessions (classification rules below) — cross-check threshold
+   sessions (classification rules below). It returns 20 results by
+   default and does not paginate automatically: pass `limit: 100` and
+   page with `start` until a short page comes back, so no runs are
+   silently omitted. Cross-check threshold
    pace/HR against what the user actually held. If no hard session
    falls in that window, say so rather than extending silently.
    Outdoor hard sessions only for pace: treadmill pace is belt
@@ -151,7 +155,8 @@ Field-test options to offer, user chooses:
   2005). Effort instruction conflicts across sources: all-out even
   pace vs 90–95% vs 8/10. Show the variants.
 - **Talk-test steps** for LT1: 3-min stages, speech turning
-  uncomfortable ≈ LT1 (Foster et al. 2008; Bok et al. 2022). One
+  uncomfortable ≈ LT1 (Foster et al. 2008, abstract only; Bok et al. 2022).
+  One
   source instead uses talk test to estimate LT2 — flag the conflict.
 - **HR drift check**: 60 min steady, drift ~5% acceptable, >15 bpm
   investigate (coach source; heat changes the reading).

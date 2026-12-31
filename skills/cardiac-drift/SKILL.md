@@ -67,7 +67,10 @@ as arithmetic on the user's data with no sourced cutoff.
 
 Fetch:
 
-1. `get-activities-by-date` for the last 4 weeks — the most recent
+1. `get-activities-by-date` for the last 4 weeks (12 weeks for a trend).
+   It returns 20 results by default and does not paginate automatically:
+   pass `limit: 100` and page with `start` until a short page comes back,
+   so no runs are silently omitted. Take the most recent
    outdoor low-classified run of 45–75 min (classification rules
    below). For a trend, take up to three comparable runs (same route
    and duration class) from the last 12 weeks, roughly one per month.

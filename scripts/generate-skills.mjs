@@ -6,7 +6,16 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const order = ["training-review", "recovery-check", "race-readiness"];
-const names = readdirSync(resolve("skills"), { withFileTypes: true })
+const skillEntries = readdirSync(resolve("skills"), { withFileTypes: true });
+for (const entry of skillEntries) {
+  if (entry.isSymbolicLink()) {
+    throw new Error(`skills/${entry.name}: symbolic links cannot be embedded`);
+  }
+  if (entry.name.startsWith(".") || !entry.isDirectory()) {
+    throw new Error(`skills/${entry.name}: only skill directories can be embedded`);
+  }
+}
+const names = skillEntries
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
   .sort((a, b) => {
@@ -14,15 +23,20 @@ const names = readdirSync(resolve("skills"), { withFileTypes: true })
     return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
   });
 
-function walk(dir, prefix = "") {
+function walk(dir, skill, prefix = "") {
   return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => !entry.name.startsWith("."))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((entry) => {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) return walk(join(dir, entry.name), path);
+      if (entry.isSymbolicLink()) {
+        throw new Error(`skills/${skill}/${path}: symbolic links cannot be embedded`);
+      }
+      if (entry.name.startsWith(".")) {
+        throw new Error(`skills/${skill}/${path}: only .md files can be embedded`);
+      }
+      if (entry.isDirectory()) return walk(join(dir, entry.name), skill, path);
       if (!entry.name.endsWith(".md")) {
-        throw new Error(`skills/${path}: only .md files can be embedded`);
+        throw new Error(`skills/${skill}/${path}: only .md files can be embedded`);
       }
       const bytes = readFileSync(join(dir, entry.name));
       // Fatal decoding: invalid UTF-8 would otherwise become U+FFFD and the
@@ -40,10 +54,12 @@ const lines = [
   "  text: string;",
   "}",
   "",
+  "// One line per file, however long: oxfmt would expand every object.",
+  "// oxfmt-ignore",
   "export const SKILL_FILES: Record<string, SkillFile[]> = {",
 ];
 for (const name of names) {
-  const files = walk(resolve("skills", name));
+  const files = walk(resolve("skills", name), name);
   if (!files.some((file) => file.path === "SKILL.md")) {
     throw new Error(`skills/${name}/SKILL.md is missing`);
   }

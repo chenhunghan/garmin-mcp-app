@@ -34,8 +34,10 @@ claim unverified. Never fill gaps from model memory.
   performance improved with VO2 max static.
 - **Garmin accuracy is a gap in the sources**: no validation error or
   bias figure exists in these sources. Do not invent
-  one. Garmin's own note says too-low intensity is insufficient to
-  compute VO2 max and varied intensities let the watch self-correct.
+  one. The closest vendor note — too-low intensity is insufficient and
+  varied intensities let the watch self-correct — was stated about
+  lactate-threshold detection, not VO2 max; do not present it as a
+  VO2 max accuracy or detection claim.
 - **VDOT is also a gap**: not covered by these sources. Do not convert
   Garmin VO2 max to VDOT or race pace from memory; use race-readiness
   for prediction questions.
@@ -43,7 +45,10 @@ claim unverified. Never fill gaps from model memory.
 ## Read the trend
 
 Fetch `get-vo2-max` and `get-activities-by-date` over the same last
-8 weeks, plus `get-user-settings` for weight, and
+8 weeks (it returns 20 results by default and does not paginate
+automatically: pass `limit: 100` and page with `start` until a short
+page comes back, so no runs are silently omitted), plus
+`get-user-settings` for weight, and
 `get-heart-rate-zones` + `get-resting-heart-rate` over the last 30
 days if you will convert the %-of-max / %HRR anchors below to bpm,
 or `get-heart-rate-zones` alone for stored max HR
@@ -87,7 +92,7 @@ Notes:
   example, San-Millán); trained athletes plateau while threshold
   keeps improving. Six-plus weeks of training raises VO2 max via
   cardiac output/blood volume, mechanism link unproven
-  (Gibala & MacInnis 2022).
+  (Gibala & MacInnis 2022, abstract only).
 
 ## Classifying activities (do not guess from names)
 
@@ -140,10 +145,11 @@ Present as options with dose and evidence, user chooses:
   sources — present it as such and do not convert.
 - **Zone 2 contribution disputed**: small VO2 max gain, main effect is
   LT1 right-shift (Sitko et al. 2025); San-Millán argues Zone 2 is
-  the mitochondrial base; Storoschuk et al. 2025 and Mølmen et al.
-  2025 dispute uniqueness. See zone-2 skill.
+  the mitochondrial base; Storoschuk et al. 2025 (abstract only) and
+  Mølmen et al. 2025 dispute uniqueness. See zone-2 skill.
 - Distribution guardrails in sources: high intensity capped around
-  ≤25–30% of training; at ~3 h/week Zone2:HIIT between 3:1 and 2:1.
+  ≤25–30% of training (the ≤30% bound is Campos et al. 2022, abstract
+  only); at ~3 h/week Zone2:HIIT between 3:1 and 2:1.
 
 Only after the user chooses a workout, create it with
 `create-structured-workout` and optionally `schedule-workout`,

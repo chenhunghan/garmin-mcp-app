@@ -111,8 +111,11 @@ while worn sleeping (coach walkthrough), and treat a morning value
 well above the user's norm (example 50 rising to 65 bpm) as a fatigue
 signal (San-Millán). No measurement protocol exists in the sources;
 say so. Use the last 30 days and show how zone results move across that
-range. Headline the value the watch currently uses; show the
-sensitivity across the range alongside.
+range. Headline `restingHeartRateUsed` from `get-heart-rate-zones` —
+the value the watch's zones are currently built on — and show the
+sensitivity across the 30-day `get-resting-heart-rate` range alongside.
+If `restingHeartRateUsed` is absent, headline the 30-day median instead
+and say that is what you did.
 
 ## Zone methods — compute each in bpm, user chooses
 
@@ -123,8 +126,8 @@ the watch's stored boundaries is rounding, not a different method.
    (vendor). Zone 2 conflicts: 60–70% (defaults, several coaches) vs
    70–80%, table 67–82% (Sitko et al. 2025 consensus). Fixed
    percentages are weak: LT1 at 60–90% of max across 100 people
-   (Iannetta et al. 2020, cycling); "little merit" (Jamnick et al.
-   2020 review).
+   (Iannetta et al. 2020, abstract only, cycling); "little merit"
+   (Jamnick et al. 2020 review).
 2. **% heart-rate reserve** — target = (max − resting) × % + resting.
    Coach sources claim better individualisation; no paper in the
    sources tests that. Daniels EMTIR in %HRR: easy 59–74, marathon
@@ -141,7 +144,8 @@ the watch's stored boundaries is rounding, not a different method.
    this user today and compute % max HR, % HRR, and talk test instead.
 4. **Talk test** — 3 min stages, same ~30-word passage; speech
    turning slightly uncomfortable tracks the first threshold (Foster
-   et al. 2008; Bok et al. 2022); that HR is a ceiling, not a target.
+   et al. 2008, abstract only; Bok et al. 2022); that HR is a ceiling,
+   not a target.
    Calibration conflicts: comfortable conversation as Zone 2 (several
    coaches) vs easy chat as Zone 1, strained-but-sustainable as the
    Zone 2 upper edge (San-Millán).

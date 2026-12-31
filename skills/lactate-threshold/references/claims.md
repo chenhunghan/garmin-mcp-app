@@ -61,7 +61,7 @@ when a detail here is not 100% clear; if you cannot, say so.
 
 - Distribution: low ≥70%, threshold+high ≤30%; pyramidal/polarized
   outperform threshold-heavy (Campos et al. 2022 [4], abstract only).
-  Videos round to 80/20 (Seiler 2010 [15]; Seiler &
+  Videos round to 80/20 (Seiler 2010 [14]; Seiler &
   Tønnessen 2009 [5]). At ~3 h/week, invert toward intervals
   (Sitko summary [8]).
 - LT2 work: split sessions 6×6 / 3×10 / 5×8 min, 1-min rests,
@@ -131,7 +131,7 @@ when a detail here is not 100% clear; if you cannot, say so.
 13. Hunt KJ, et al. Identification of Heart Rate Dynamics During
     Moderate-to-Vigorous Treadmill Exercise. BioMedical Engineering
     OnLine. 2015;14:117. https://link.springer.com/article/10.1186/s12938-015-0112-7
-15. Seiler S. What is best practice for training intensity and
+14. Seiler S. What is best practice for training intensity and
     duration distribution in endurance athletes? International Journal
     of Sports Physiology and Performance. 2010;5:276–291.
     https://www.researchgate.net/publication/46403553_What_is_Best_Practice_for_Training_Intensity_and_Duration_Distribution_in_Endurance_Athletes

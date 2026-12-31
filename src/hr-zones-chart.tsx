@@ -104,6 +104,8 @@ export function HrZonesChart({
     setLoading(true);
     setError(null);
     setWarning(null);
+    setTotalSeconds(0);
+    setData([]);
     try {
       // The requested activity, else the most recent
       const activity = await resolveActivity(callTool, args);

@@ -1191,7 +1191,11 @@ export function shapeTrainingStatus(raw: unknown): unknown {
       else if (Array.isArray(stripped) && stripped.length > 0)
         unrecognized.heatAltitudeAcclimation = stripped;
       else noteUnavailable("heatAltitudeAcclimation", EMPTY_SECTION);
-    } else if (isRec(fallback) && Object.keys(fallback).length === 0) {
+    } else if (
+      isRec(fallback) &&
+      Object.keys(fallback).length === 0 &&
+      !unavailable.some((u) => u.section === "heatAltitudeAcclimation")
+    ) {
       noteUnavailable("heatAltitudeAcclimation", EMPTY_SECTION);
     }
   };

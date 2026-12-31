@@ -914,6 +914,14 @@ describe("MCP tools", () => {
     mock.use(http.get(/\/weather$/, () => new HttpResponse(null, { status: 204 })));
     const weather = await callJson("get-activity-weather", { activityId: ctx.activityId });
     expect(weather.unavailableReason).toContain("204");
+
+    mock.use(
+      http.get(/\/personalrecord\/prs\//, () => new HttpResponse(null, { status: 204 })),
+      http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 500 })),
+    );
+    const prs = await callJson("get-personal-records");
+    expect(prs.unavailableReason).toContain("204");
+    expect(prs).not.toHaveProperty("labelsUnavailableReason");
   });
 
   it("first sentences carry the caveats the manifest shows", async () => {

@@ -335,6 +335,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     {},
     async (c) => {
       const records = await c.getPersonalRecords();
+      if (records === undefined) return undefined;
       // Label from Garmin's own type definitions; if that secondary
       // fetch fails (403, rate limit, …) the records still answer, with
       // fallback/unknown labels and the status named — discarding

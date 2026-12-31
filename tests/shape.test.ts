@@ -2129,4 +2129,29 @@ describe("review round 4 fixes", () => {
     expect(shaped.splitSummaries[0]).not.toHaveProperty("startLatitude");
     expect(shaped.splitSummaries[0].lengthDTOs[0]).toEqual({ averageHR: 142, distance: 25 });
   });
+
+  it("training status: failed heat envelope plus empty VO2 heat fallback does not duplicate unavailableSections", () => {
+    const shaped = shapeTrainingStatus({
+      mostRecentHeatAltitudeAcclimation: {
+        successful: false,
+        statusCode: 500,
+        errorMessage: "boom",
+        payload: null,
+      },
+      mostRecentVO2Max: {
+        successful: true,
+        payload: {
+          generic: { calendarDate: "2026-10-03", vo2MaxPreciseValue: 52.3, vo2MaxValue: 52 },
+          heatAltitudeAcclimation: {},
+        },
+      },
+    }) as Record<string, any>;
+    expect(shaped.unavailableSections).toEqual([
+      {
+        section: "heatAltitudeAcclimation",
+        reason: "Garmin reported this section unavailable",
+        statusCode: 500,
+      },
+    ]);
+  });
 });

@@ -623,8 +623,9 @@ describe("MCP tools", () => {
     mock.use(
       http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 500 })),
     );
-    const records = await callJson("get-personal-records");
-    const byType = new Map(records.map((r: any) => [r.typeId, r]));
+    const data = await callJson("get-personal-records");
+    expect(data.labelsUnavailableReason).toContain("500");
+    const byType = new Map(data.records.map((r: any) => [r.typeId, r]));
     expect(byType.get(1)).toMatchObject({ label: "1 km run", unit: "seconds" });
     expect(byType.get(8)).toMatchObject({ label: "unknown", unit: "unknown" });
   });
@@ -643,75 +644,91 @@ describe("MCP tools", () => {
     expect(data.zones.map((z: any) => z.zoneHighBoundary)).toEqual([93, 106, 119, null, null]);
   });
 
-  it("get-personal-records surfaces a prtypes rate limit instead of degrading", async () => {
+  it("get-personal-records degrades on a prtypes rate limit, naming it", async () => {
     mock.use(
       http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 429 })),
     );
-    const result = (await client.callTool({
-      name: "get-personal-records",
-      arguments: {},
-    })) as { isError?: boolean; content: { text: string }[] };
-    expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toMatch(/rate limit/i);
+    const data = await callJson("get-personal-records");
+    expect(data.labelsUnavailableReason).toContain("429");
+    expect(data.labelsUnavailableReason).toMatch(/rate limit/i);
+    const byType = new Map(data.records.map((r: any) => [r.typeId, r]));
+    expect(byType.get(1)).toMatchObject({ label: "1 km run", unit: "seconds" });
+    expect(byType.get(8)).toMatchObject({ label: "unknown", unit: "unknown" });
   });
 
-  it("get-activity-hr-zones degrades on a details API error, not on a rate limit", async () => {
+  it("get-activity-hr-zones degrades on a details error or rate limit, naming it", async () => {
     mock.use(
       http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 500 })),
     );
     const degraded = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
     expect(degraded.zones).toHaveLength(5);
     expect(degraded.belowZone1Seconds).toBeNull();
+    expect(degraded.activityDurationUnavailableReason).toContain("500");
     expect(degraded.note).toContain("Do not renormalize");
 
     mock.use(
       http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 429 })),
     );
-    const limited = (await client.callTool({
-      name: "get-activity-hr-zones",
-      arguments: { activityId: ctx.activityId },
-    })) as { isError?: boolean; content: { text: string }[] };
-    expect(limited.isError).toBe(true);
-    expect(limited.content[0]!.text).toMatch(/rate limit/i);
+    const limited = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
+    expect(limited.zones).toHaveLength(5);
+    expect(limited.belowZone1Seconds).toBeNull();
+    expect(limited.activityDurationUnavailableReason).toContain("429");
+    expect(limited.activityDurationUnavailableReason).toMatch(/rate limit/i);
   });
 
-  it("secondary fetches surface a 403 instead of degrading", async () => {
-    // prtypes labels: a 403 is Garmin refusing this account, not the
-    // transient failure fallback labels are for
+  it("secondary fetches degrade on a 403 instead of discarding the primary answer", async () => {
+    // prtypes labels: records survive with fallback labels, 403 named
+    // (Garmin 403s some endpoints, e.g. treadmill chart data, while
+    // other tools succeed — it is not the account being refused)
     mock.use(
       http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 403 })),
     );
-    const records = (await client.callTool({
-      name: "get-personal-records",
-      arguments: {},
-    })) as { isError?: boolean; content: { text: string }[] };
-    expect(records.isError).toBe(true);
-    expect(records.content[0]!.text).toContain("403");
+    const data = await callJson("get-personal-records");
+    expect(data.labelsUnavailableReason).toContain("403");
+    const byType = new Map(data.records.map((r: any) => [r.typeId, r]));
+    expect(byType.get(1)).toMatchObject({ label: "1 km run", unit: "seconds" });
 
-    // HR-zones details (for the below-Zone-1 remainder)
+    // HR-zones details (for the below-Zone-1 remainder): zones survive
     mock.use(
       http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 403 })),
     );
-    const zones = (await client.callTool({
-      name: "get-activity-hr-zones",
-      arguments: { activityId: ctx.activityId },
-    })) as { isError?: boolean; content: { text: string }[] };
-    expect(zones.isError).toBe(true);
-    expect(zones.content[0]!.text).toContain("403");
+    const zones = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
+    expect(zones.zones).toHaveLength(5);
+    expect(zones.belowZone1Seconds).toBeNull();
+    expect(zones.activityDurationUnavailableReason).toContain("403");
 
-    // Splits km fallback chart data (the fixture activity has one lap)
+    // Splits km fallback chart data (the fixture activity has one lap):
+    // the recorded lap survives a chart-data 403
     mock.use(
       http.get(
         /\/activity-service\/activity\/\d+\/details/,
         () => new HttpResponse(null, { status: 403 }),
       ),
     );
-    const splits = (await client.callTool({
-      name: "get-activity-splits",
-      arguments: { activityId: ctx.activityId },
-    })) as { isError?: boolean; content: { text: string }[] };
-    expect(splits.isError).toBe(true);
-    expect(splits.content[0]!.text).toContain("403");
+    const splits = await callJson("get-activity-splits", { activityId: ctx.activityId });
+    expect(splits.lapDTOs).toHaveLength(1);
+    expect(splits.kmSplits).toBeUndefined();
+    expect(splits.kmSplitsUnavailable).toContain("403");
+    expect(splits.kmSplitsUnavailable).toContain("missing, not zero");
+  });
+
+  it("get-activity-splits states the laps' absence when splits 204 and chart data fails", async () => {
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/splits$/,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 403 }),
+      ),
+    );
+    const data = await callJson("get-activity-splits", { activityId: ctx.activityId });
+    expect(data.lapDTOs).toBeUndefined();
+    expect(data.kmSplits).toBeUndefined();
+    expect(data.kmSplitsUnavailable).toContain("no laps");
+    expect(data.kmSplitsUnavailable).toContain("403");
+    expect(data.kmSplitsUnavailable).toContain("missing, not zero");
   });
 
   it("get-activity-splits marks kmSplits unavailable when the fallback degrades", async () => {
@@ -787,7 +804,10 @@ describe("MCP tools", () => {
   it("get-heart-rates summaryOnly omits hourly buckets", async () => {
     const data = await callJson("get-heart-rates", { date: ctx.date, summaryOnly: true });
     expect(data).not.toHaveProperty("hourly");
-    expect(data.dailyMaxHeartRate).toBe(data.maxHeartRate);
+    // The fixture's summary max (84) contradicts its samples (90): the
+    // daily figure reconciles both instead of denying the samples
+    expect(data.maxHeartRate).toBe(84);
+    expect(data.dailyMaxHeartRate).toBe(90);
   });
 
   it("get-heart-rates summaryOnly over a range omits hourly every day", async () => {

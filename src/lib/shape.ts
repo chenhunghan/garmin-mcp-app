@@ -237,14 +237,29 @@ const LAP_DROP = new Set([...GPS_DROP_KEYS, "messageIndex", "connectIQMeasuremen
  * (4,294,967 s, seen with zero distance), a negative duration, or a
  * zero-distance lap lasting over a day. Such laps poison every average a
  * reader computes, so they are dropped and counted, not silently kept.
+ * A sentinel `elapsedDuration` alone does not condemn the lap when its
+ * duration and distance are sane — the sentinel field is dropped
+ * instead (`cleanLap`), keeping a lap Garmin did record.
  */
 function impossibleLap(lap: Rec): boolean {
   const duration = num(lap.duration);
   const elapsed = num(lap.elapsedDuration);
   if (duration !== null && (duration < 0 || duration >= 4_000_000)) return true;
-  if (elapsed !== null && elapsed >= 4_000_000) return true;
   const distance = num(lap.distance);
+  if (elapsed !== null && elapsed >= 4_000_000) {
+    const saneDuration = duration !== null && duration >= 0 && duration < 4_000_000;
+    const saneDistance = distance === null || distance > 0;
+    if (!saneDuration || !saneDistance) return true;
+  }
   return distance === 0 && duration !== null && duration > 86_400;
+}
+
+/** A kept lap without GPS endpoints or a sentinel/negative elapsed time. */
+function cleanLap(lap: Rec, drop: Set<string>): Rec {
+  const out = roundHeartRates(omit(lap, drop));
+  const elapsed = num(out.elapsedDuration);
+  if (elapsed !== null && (elapsed < 0 || elapsed >= 4_000_000)) delete out.elapsedDuration;
+  return out;
 }
 
 /**
@@ -259,7 +274,7 @@ export function shapeSplits(raw: unknown): unknown {
   if (Array.isArray(raw.lapDTOs)) {
     const laps = raw.lapDTOs.filter(isRec);
     const kept = laps.filter((lap) => !impossibleLap(lap));
-    out.lapDTOs = kept.map((lap) => roundHeartRates(omit(lap, LAP_DROP)));
+    out.lapDTOs = kept.map((lap) => cleanLap(lap, LAP_DROP));
     const dropped = laps.length - kept.length;
     if (dropped > 0) out.droppedImpossibleLaps = dropped;
     const nonRecord = raw.lapDTOs.length - laps.length;
@@ -268,7 +283,7 @@ export function shapeSplits(raw: unknown): unknown {
   if (Array.isArray(raw.kmSplits)) {
     const splits = raw.kmSplits.filter(isRec);
     const kept = splits.filter((s) => !impossibleLap(s));
-    out.kmSplits = kept.map((s) => roundHeartRates(omit(s, LAP_DROP)));
+    out.kmSplits = kept.map((s) => cleanLap(s, LAP_DROP));
     if (splits.length > kept.length) out.droppedImpossibleKmSplits = splits.length - kept.length;
     const nonRecord = raw.kmSplits.length - splits.length;
     if (nonRecord > 0) out.droppedNonRecordKmSplits = nonRecord;
@@ -290,7 +305,7 @@ export function shapeTypedSplits(raw: unknown): unknown {
   if (Array.isArray(raw.splits)) {
     const splits = raw.splits.filter(isRec);
     const kept = splits.filter((s) => !impossibleLap(s));
-    out.splits = kept.map((s) => roundHeartRates(omit(s, TYPED_SPLIT_DROP)));
+    out.splits = kept.map((s) => cleanLap(s, TYPED_SPLIT_DROP));
     if (splits.length > kept.length) out.droppedImpossibleSplits = splits.length - kept.length;
     const nonRecord = raw.splits.length - splits.length;
     if (nonRecord > 0) out.droppedNonRecordSplits = nonRecord;
@@ -317,7 +332,20 @@ export function shapeActivityDetails(raw: unknown): unknown {
     delete summary.endLongitude;
     out.summaryDTO = roundHeartRates(prune(summary) as Rec);
   }
-  if (Array.isArray(raw.splitSummaries)) out.splitSummaries = prune(raw.splitSummaries);
+  if (Array.isArray(raw.splitSummaries)) {
+    // Whole-number HR like everywhere else, and no GPS endpoints nested
+    // in a summary or its lengthDTOs (the replay tools serve tracks)
+    out.splitSummaries = raw.splitSummaries.map((entry) => {
+      if (!isRec(entry)) return prune(entry);
+      const shaped = roundHeartRates(omit(entry, new Set(GPS_DROP_KEYS)));
+      if (Array.isArray(entry.lengthDTOs)) {
+        shaped.lengthDTOs = entry.lengthDTOs.map((length) =>
+          isRec(length) ? roundHeartRates(omit(length, new Set(GPS_DROP_KEYS))) : prune(length),
+        );
+      }
+      return shaped;
+    });
+  }
   if (isRec(raw.metadataDTO)) {
     out.metadataDTO = pick(raw.metadataDTO, [
       "lapCount",
@@ -540,10 +568,19 @@ export function shapeHeartRates(raw: unknown, summaryOnly = false): unknown {
   };
   const bucketMax = buckets.length ? Math.max(...buckets.map((b) => b.max)) : null;
   const bucketMin = buckets.length ? Math.min(...buckets.map((b) => b.min)) : null;
+  // The summary fields can contradict the samples beside them (a max
+  // below an hourly bucket's max); the daily figures reconcile both, so
+  // they never deny a reading the same payload shows
+  const summaryMax = positive(raw.maxHeartRate);
+  const summaryMin = positive(raw.minHeartRate);
   const dailyMax =
-    positive(raw.maxHeartRate) ?? (bucketMax !== null && bucketMax > 0 ? bucketMax : null);
+    summaryMax !== null && bucketMax !== null
+      ? Math.max(summaryMax, bucketMax)
+      : (summaryMax ?? (bucketMax !== null && bucketMax > 0 ? bucketMax : null));
   const dailyMin =
-    positive(raw.minHeartRate) ?? (bucketMin !== null && bucketMin > 0 ? bucketMin : null);
+    summaryMin !== null && bucketMin !== null
+      ? Math.min(summaryMin, bucketMin)
+      : (summaryMin ?? (bucketMin !== null && bucketMin > 0 ? bucketMin : null));
   return {
     ...pick(raw, ["calendarDate"]),
     // A 0 resting HR (or 7-day average of it) is "no reading", not 0 bpm
@@ -761,6 +798,14 @@ export function shapeHrv(raw: unknown): unknown {
     metric: "overnight HRV",
     unit: "ms",
     statusBasis,
+    // An empty-but-successful answer masks absence the way a 204 does:
+    // name it, rather than an empty list reading as "no HRV recorded"
+    ...(summaries.length === 0
+      ? {
+          unavailableReason:
+            "Garmin returned no HRV data for this range (empty response). Treat as missing, not zero.",
+        }
+      : {}),
     hrvSummaries: summaries.map((s) => {
       if (!isRec(s)) return stripNoise(s);
       const positive = (v: unknown) => {
@@ -847,16 +892,20 @@ export function shapeVo2Max(raw: unknown): unknown {
  * and other qualified names stay), address/phone keys, *DisplayName,
  * profile images, any *Url/*URL (Garmin URLs embed display names and
  * IDs), account/athlete blocks, tokens, and coordinates under any
- * spelling (latitudeDeg, startLat, endLng, coords, coordinates, …).
- * The lat/lon stems are segment-bounded so relativeHumidity,
- * longestRun and triathlon survive.
+ * spelling (latitudeDeg, startLat, endLng, latMax, latitudeMax, lonMin,
+ * lat_center, LAT_MAX, coords, coordinates, …), and identity/location
+ * spellings (username, user_name, full_name, dateOfBirth, dob,
+ * postalCode, city, locationName, …).
+ * The lat/lon stems are segment-bounded (a capital, underscore or the
+ * end of the key must follow) so lactateThresholdHeartRate,
+ * relativeHumidity, longestRun and triathlon survive.
  * Deny-listed recursively, so a nested DTO in an unexpected shape can't
  * leak an ID the top level dropped. This only runs on deny-listed /
  * unrecognized data; allow-listed shapers name the IDs they keep
  * (activityId, workoutId) themselves.
  */
 const NOISE_KEY =
-  /^(requestUrl|headers|statusCode|errorMessage|successful|recordedDevices|deviceName|fullName|firstName|lastName|userName|ownerName|birthDate|phoneNumber|serialNumber|unitNumber|profileNumber|displayname|displayName|name|owner|Name|Owner|NAME|OWNER)$|(Id|ID|Pk|PK|Uuid|UUID|uuid|Guid|GUID|guid|DisplayName|Url|URL|url)$|^profileImage|^avatar|^(account|athlete)[A-Z]|^(mac|bluetooth)Address$|MacAddress$|[Tt]oken|[Cc]ookie|[Aa]uthorization|[Pp]assword|[Ss]ecret|^(?:lat|lon|lng|latitude|longitude)(?:Deg|Degrees|InDegrees|Value|_deg|_degrees|_value)?$|^(?:Lat|Lon|Lng|Latitude|Longitude)(?:Deg|Degrees|InDegrees|Value)?$|^[a-z][A-Za-z0-9]*?(?:Lat|Lon|Lng|Latitude|Longitude)(?:Deg|Degrees|InDegrees|Value)?$|^(?:[A-Za-z0-9]+_)?(?:LAT|LON|LNG|LATITUDE|LONGITUDE)(?:_(?:DEG|DEGREES|VALUE))?$|^(?:[A-Za-z0-9]+_)(?:lat|lon|lng|latitude|longitude)(?:_(?:deg|degrees|value))?$|(?:^|_)(?:serial|address|phone|coords|coordinates|coordinate)(?:_|$|[A-Z])|(?:Serial|Address|Phone|Coords|Coordinates|Coordinate)(?:$|[A-Z])|(?:^|_)(?:SERIAL|ADDRESS|PHONE|COORDS|COORDINATES|COORDINATE)(?:_|$)/;
+  /^(requestUrl|headers|statusCode|errorMessage|successful|recordedDevices|deviceName|fullName|firstName|lastName|givenName|familyName|surname|userName|username|ownerName|birthDate|birthdate|birthday|dateOfBirth|dob|postalCode|postcode|postCode|zipCode|city|cityName|locationName|placeName|phoneNumber|serialNumber|unitNumber|profileNumber|displayname|displayName|name|owner|Name|Owner|user_name|full_name|first_name|last_name|given_name|family_name|date_of_birth|birth_date|postal_code|zip_code|location_name|place_name|NAME|OWNER|USERNAME|USER_NAME|FULL_NAME|FIRST_NAME|LAST_NAME|DATE_OF_BIRTH|BIRTHDATE|BIRTH_DATE|DOB|POSTAL_CODE|ZIP_CODE|CITY|LOCATION_NAME)$|(Id|ID|Pk|PK|Uuid|UUID|uuid|Guid|GUID|guid|DisplayName|Url|URL|url)$|^profileImage|^avatar|^(account|athlete)[A-Z]|^(mac|bluetooth)Address$|MacAddress$|[Tt]oken|[Cc]ookie|[Aa]uthorization|[Pp]assword|[Ss]ecret|^(?:lat|lon|lng|latitude|longitude)(?:Deg|Degrees|InDegrees|Value|Max|Min|Center|Centre|Start|End|Mean|Avg|Average|First|Last|Home|Current|_deg|_degrees|_value|_max|_min|_center|_centre|_start|_end|_mean|_avg)?$|^(?:Lat|Lon|Lng|Latitude|Longitude)(?:Deg|Degrees|InDegrees|Value|Max|Min|Center|Centre|Start|End|Mean|Avg|Average|First|Last|Home|Current)?$|^[a-z][A-Za-z0-9]*?(?:Lat|Lon|Lng|Latitude|Longitude)(?:Deg|Degrees|InDegrees|Value|Max|Min|Center|Centre|Start|End)?$|^(?:[A-Za-z0-9]+_)?(?:LAT|LON|LNG|LATITUDE|LONGITUDE)(?:_(?:DEG|DEGREES|VALUE|MAX|MIN|CENTER|CENTRE|START|END|MEAN|AVG))?$|^(?:[A-Za-z0-9]+_)(?:lat|lon|lng|latitude|longitude)(?:_(?:deg|degrees|value|max|min|center|centre|start|end|mean|avg))?$|^(?:max|min|center|centre|start|end|home|current)_(?:lat|lon|lng|latitude|longitude)$|^(?:MAX|MIN|CENTER|CENTRE|START|END|HOME|CURRENT)_(?:LAT|LON|LNG|LATITUDE|LONGITUDE)$|(?:^|_)city(?:_|$|[A-Z])|City$|(?:^|_)CITY(?:_|$)|(?:^|_)(?:serial|address|phone|coords|coordinates|coordinate)(?:_|$|[A-Z])|(?:Serial|Address|Phone|Coords|Coordinates|Coordinate)(?:$|[A-Z])|(?:^|_)(?:SERIAL|ADDRESS|PHONE|COORDS|COORDINATES|COORDINATE)(?:_|$)/;
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -1123,9 +1172,18 @@ export function shapeTrainingStatus(raw: unknown): unknown {
   const vo2Payload = sections.vo2Max.payload;
   const heatPayload = sections.heatAltitudeAcclimation.payload;
   const heatFrom = (payload: unknown, fallback: unknown) => {
-    const heat = shapeHeatAcclimation(payload ?? fallback);
+    // The VO2 payload carries its own copy: use it when the heat
+    // section's copy has nothing readable, rather than reporting the
+    // section unavailable beside a value Garmin did send
+    const heat = shapeHeatAcclimation(payload) ?? shapeHeatAcclimation(fallback);
     if (heat) {
       out.heatAltitudeAcclimation = heat;
+      // The value is present (possibly from the VO2 payload's copy, when
+      // the heat envelope itself failed or was empty): an unavailable
+      // note beside it would contradict the answer
+      for (let i = unavailable.length - 1; i >= 0; i--) {
+        if (unavailable[i]!.section === "heatAltitudeAcclimation") unavailable.splice(i, 1);
+      }
     } else if (payload !== undefined) {
       const stripped = stripNoise(payload);
       if (isRec(stripped) && Object.keys(stripped).length > 0)
@@ -1148,6 +1206,15 @@ export function shapeTrainingStatus(raw: unknown): unknown {
       if (hasVo2) out.vo2Max = pick(vo2, ["generic", "cycling"]);
       else {
         const stripped = stripNoise(vo2Payload);
+        // Heat is extracted below (from this payload's copy or the heat
+        // section's): don't also duplicate it inside the unrecognized
+        // VO2 section, where the two copies could be read as two values
+        if (
+          isRec(stripped) &&
+          (shapeHeatAcclimation(vo2Payload.heatAltitudeAcclimation) ??
+            shapeHeatAcclimation(heatPayload))
+        )
+          delete stripped.heatAltitudeAcclimation;
         const meaningful =
           isRec(stripped) &&
           Object.values(stripped).some((v) => !(isRec(v) && Object.keys(v).length === 0));
@@ -1175,7 +1242,10 @@ export function shapeTrainingStatus(raw: unknown): unknown {
  */
 export function shapeLactateThreshold(raw: unknown): unknown {
   const entries = Array.isArray(raw) ? raw : isRec(raw) ? [raw] : null;
-  if (!entries) return stripNoise(raw);
+  if (!entries || entries.length === 0)
+    return {
+      unavailableReason: `Garmin returned no lactate threshold data (${raw === undefined ? "204" : "empty response"}). Treat as missing, not zero.`,
+    };
   const positive = (v: unknown) => {
     const n = num(v);
     return n !== null && n > 0 ? n : null;
@@ -1210,7 +1280,21 @@ export function shapeLactateThreshold(raw: unknown): unknown {
 const HR_ZONE_KEYS = ["sport", "trainingMethod", "restingHrAutoUpdateUsed", "changeState"];
 
 export function shapeHeartRateZones(raw: unknown): unknown {
-  if (!Array.isArray(raw)) return stripNoise(raw);
+  if (!Array.isArray(raw)) {
+    const stripped = stripNoise(raw);
+    // An empty object masks absence the way a 204 does; name it
+    return isRec(stripped) && Object.keys(stripped).length === 0
+      ? {
+          unavailableReason:
+            "Garmin returned no heart-rate zone configuration (empty response). Treat as missing, not zero.",
+        }
+      : stripped;
+  }
+  if (raw.length === 0)
+    return {
+      unavailableReason:
+        "Garmin returned no heart-rate zone configuration (empty response). Treat as missing, not zero.",
+    };
   const positive = (v: unknown) => {
     const n = num(v);
     return n !== null && n > 0 ? n : null;
@@ -1275,7 +1359,7 @@ export function shapeActivityHrZones(
   raw: unknown,
   activityDurationSeconds?: number | null,
   unavailableReason?: string,
-  opts?: { hasHrTimeInZones?: boolean | null },
+  opts?: { hasHrTimeInZones?: boolean | null; durationUnavailableReason?: string },
 ): unknown {
   const duration = num(activityDurationSeconds);
   const durationSeconds = duration !== null && duration >= 0 ? round3(duration) : null;
@@ -1285,6 +1369,11 @@ export function shapeActivityHrZones(
     activityDurationSeconds: durationSeconds,
     belowZone1Seconds: null,
     unavailableReason: reason,
+    // Why the secondary details fetch (the duration) degraded, when it
+    // did — named beside the zones answer it could not complete
+    ...(opts?.durationUnavailableReason
+      ? { activityDurationUnavailableReason: opts.durationUnavailableReason }
+      : {}),
   });
   const list = Array.isArray(raw) ? raw : [];
   if (list.length === 0 || !list.every(isRec)) {
@@ -1359,6 +1448,8 @@ export function shapeActivityHrZones(
   };
   if (excess !== null) out.zonedSecondsExceedDurationSeconds = excess;
   if (unavailableReason) out.unavailableReason = unavailableReason;
+  if (opts?.durationUnavailableReason)
+    out.activityDurationUnavailableReason = opts.durationUnavailableReason;
   if (excess !== null)
     out.note =
       "Zone seconds exceed the activity timer duration, so below-Zone-1/unzoned time cannot be derived (belowZone1Seconds is null, not zero) and zone shares of the duration would sum past 100%. Report the inconsistency rather than renormalizing.";
@@ -1380,13 +1471,25 @@ export function shapeActivityHrZones(
  * IDs go.
  */
 export function shapeActivityWeather(raw: unknown): unknown {
-  if (!isRec(raw)) return stripNoise(raw);
+  if (!isRec(raw)) {
+    const stripped = stripNoise(raw);
+    const empty =
+      stripped === null ||
+      stripped === undefined ||
+      (isRec(stripped) && Object.keys(stripped).length === 0) ||
+      (Array.isArray(stripped) && stripped.length === 0);
+    return empty
+      ? {
+          unavailableReason: `Garmin returned no weather for this activity (${raw === undefined ? "204" : "empty response"}). Treat as missing, not zero.`,
+        }
+      : stripped;
+  }
   const toC = (v: unknown) => {
     const f = num(v);
     return f === null ? undefined : Math.round((((f - 32) * 5) / 9) * 10) / 10;
   };
   const condition = isRec(raw.weatherTypeDTO) ? raw.weatherTypeDTO.desc : undefined;
-  return pick(
+  const shaped = pick(
     {
       issueDate: raw.issueDate,
       tempC: toC(raw.temp),
@@ -1416,6 +1519,13 @@ export function shapeActivityWeather(raw: unknown): unknown {
       "condition",
     ],
   );
+  // {} (or only an "Unknown" condition) masks absence like a 204: name it
+  return Object.keys(shaped).length
+    ? shaped
+    : {
+        unavailableReason:
+          "Garmin returned no weather for this activity (empty response). Treat as missing, not zero.",
+      };
 }
 
 /**
@@ -1665,6 +1775,11 @@ export function shapeCalendar(raw: unknown, requested?: { year: number; month: n
     : [];
   if (adjacent > 0) out.adjacentMonthItemCount = adjacent;
   if (undated > 0) out.undatedItemCount = undated;
+  // A missing/non-list calendarItems is a shape Garmin didn't promise,
+  // not an empty month: say so instead of silently returning []
+  if (!Array.isArray(raw.calendarItems))
+    out.unavailableReason =
+      "Garmin returned a calendar without a calendarItems list (unrecognized shape); calendarItems is empty because nothing could be read, not because the month is empty. Treat as missing, not zero.";
   return out;
 }
 
@@ -1679,7 +1794,12 @@ export function shapeCalendar(raw: unknown, requested?: { year: number; month: n
  * the raw settings itself, so it is unaffected by the rename.)
  */
 export function shapeUserSettings(raw: unknown): unknown {
-  if (!isRec(raw)) return prune(raw);
+  if (!isRec(raw))
+    return raw === null || raw === undefined
+      ? {
+          unavailableReason: `Garmin returned no user settings (${raw === undefined ? "204" : "empty response"}). Treat as missing, not zero.`,
+        }
+      : prune(raw);
   const out: Rec = {};
   if (isRec(raw.userData)) {
     out.userData = pick(raw.userData, [
@@ -1733,6 +1853,13 @@ export function shapeUserSettings(raw: unknown): unknown {
   // Weekday-specific sleep windows, when the user set them
   if (Array.isArray(raw.userSleepWindows) && raw.userSleepWindows.length)
     out.userSleepWindows = prune(raw.userSleepWindows);
+  // {} masks absence the way a 204 does: name it instead of returning
+  // an empty object a reader could take for "no settings set"
+  if (Object.keys(out).length === 0)
+    return {
+      unavailableReason:
+        "Garmin returned no user settings (empty response). Treat as missing, not zero.",
+    };
   return out;
 }
 
@@ -1881,6 +2008,14 @@ export function shapePersonalRecords(raw: unknown, types?: unknown): unknown {
           ? "fallback-estimated"
           : "unknown";
     const activityTypeKey = typeKey(r.activityType);
+    // A bare string activityType passes only in the known shape, and
+    // only when it looks like a type key — never verbatim, where it
+    // could carry a name or URL Garmin put there
+    const bareTypeKey =
+      typeof r.activityType === "string" && /^[a-z][a-z0-9_]{0,63}$/i.test(r.activityType)
+        ? r.activityType
+        : undefined;
+    const value = num(r.value);
     return {
       ...pick(r, [
         "status",
@@ -1889,15 +2024,16 @@ export function shapePersonalRecords(raw: unknown, types?: unknown): unknown {
         "activityStartDateTimeLocalFormatted",
         // Records with no activity (activityId 0) carry only this date
         "prStartTimeLocalFormatted",
-        "value",
       ]),
+      // A 0 (or negative/non-numeric) value is Garmin's "no record"
+      // sentinel, not a 0-second record: explicit null, like the other
+      // sentinel zeros
+      value: value !== null && value > 0 ? round3(value) : null,
       ...(typeId !== null ? { typeId } : {}),
       // Never the nested activityType object verbatim (it can carry IDs)
-      ...(activityTypeKey
-        ? { activityType: { typeKey: activityTypeKey } }
-        : typeof r.activityType === "string"
-          ? { activityType: r.activityType }
-          : {}),
+      ...(activityTypeKey || bareTypeKey
+        ? { activityType: { typeKey: activityTypeKey ?? bareTypeKey } }
+        : {}),
       label,
       unit,
       ...((fromGarmin?.labelKey ?? ownKey) ? { labelKey: fromGarmin?.labelKey ?? ownKey } : {}),

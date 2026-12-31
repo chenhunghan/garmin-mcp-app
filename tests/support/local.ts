@@ -53,6 +53,10 @@ export class Computer {
   get env(): Record<string, string> {
     return {
       PATH: process.env.PATH!,
+      // The Worker runs in UTC; pin the command to UTC too, or the
+      // parity comparison differs by "today" for the hours each day
+      // the developer's time zone is on another calendar day
+      TZ: "UTC",
       HOME: this.home,
       USERPROFILE: this.home,
       GARMIN_TOKEN_PATH: this.tokens,

@@ -154,13 +154,43 @@ function statusForContext(raw: unknown) {
 }
 
 /**
+ * Why a secondary fetch failed, for degrading to the primary answer
+ * instead of discarding it — or null when the failure must surface.
+ * Only a refused/expired sign-in surfaces: it applies to the whole
+ * account and the user can act on it. Everything else degrades with
+ * the status named, including 403 and 429: Garmin answers 403 for
+ * chart data on treadmill activities while other tools succeed, so a
+ * 403 is endpoint-specific, not the account being refused; a rate
+ * limit likewise must not destroy data already fetched, and the
+ * reason names it so a reader knows to try again later rather than
+ * treating the missing part as absent.
+ */
+export function secondaryFailure(err: unknown): string | null {
+  if (needsSignIn(err)) return null;
+  if (err instanceof GarminApiError) return `Garmin returned ${err.status}`;
+  if (err instanceof GarminRateLimitError)
+    return "Garmin rate limit (429); try again in a few minutes";
+  if (err instanceof GarminNetworkError) return "network error reaching Garmin";
+  return "unexpected error";
+}
+
+/**
  * Recorded laps, plus per-km splits computed from the time series when the
  * activity has a single lap (auto-lap off) — like Garmin Connect shows. Falls
  * back to the laps alone if the time series isn't available.
  */
 async function splitsWithKmFallback(client: GarminClient, activityId: string | number) {
-  const splits = (await client.getActivitySplits(activityId)) as { lapDTOs?: unknown[] } | null;
+  const splits = (await client.getActivitySplits(activityId)) as {
+    lapDTOs?: unknown[];
+  } | null;
   if ((splits?.lapDTOs?.length ?? 0) >= 2) return splits;
+  // No laps at all (a 204, or an empty lapDTOs): if the chart fallback
+  // also fails, the answer must state the laps' absence too, not only
+  // the km splits'
+  const noLaps = !Array.isArray(splits?.lapDTOs) || splits.lapDTOs.length === 0;
+  const lapsNote = noLaps
+    ? "Garmin returned no laps for this activity, and per-km splits could not be computed either"
+    : "Per-km splits could not be computed";
   try {
     const kmSplits = computeKmSplits(
       (await client.getActivityChartDetails(activityId, 2000)) as Parameters<
@@ -172,18 +202,17 @@ async function splitsWithKmFallback(client: GarminClient, activityId: string | n
     // rather than kmSplits silently being absent
     return {
       ...splits,
-      kmSplitsUnavailable:
-        "Per-km splits could not be computed: the activity's chart data holds fewer than two kilometre splits (too short, or no distance/duration series). Treat kmSplits as missing, not zero.",
+      kmSplitsUnavailable: `${lapsNote}: the activity's chart data holds fewer than two kilometre splits (too short, or no distance/duration series). Treat ${noLaps ? "laps and kmSplits" : "kmSplits"} as missing, not zero.`,
     };
   } catch (err) {
-    // Laps alone are still a valid answer when Garmin has no chart data
-    // for this activity; a rate limit, a refused sign-in or a 403
-    // (Garmin refusing this account, not a transient failure) is not
-    // that, and must not be swallowed into a thinner answer
-    if (!(err instanceof GarminApiError) || err.status === 403) throw err;
+    // The laps already fetched are still a valid answer when the chart
+    // fetch fails — including a 403 (treadmill chart data) or a rate
+    // limit; only a refused sign-in surfaces (see secondaryFailure)
+    const failure = secondaryFailure(err);
+    if (failure === null) throw err;
     return {
       ...splits,
-      kmSplitsUnavailable: `Per-km splits could not be computed: Garmin chart data unavailable (${err.message}). Treat kmSplits as missing, not zero.`,
+      kmSplitsUnavailable: `${lapsNote}: Garmin chart data unavailable (${failure}). Treat ${noLaps ? "laps and kmSplits" : "kmSplits"} as missing, not zero.`,
     };
   }
 }
@@ -459,7 +488,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Activity Splits",
       description:
-        "Get splits (pace, HR, cadence) for a specific activity — lapDTOs are recorded laps and kmSplits computed per-km splits, with impossible laps dropped and counted and missing splits meaning missing data, not zero. lapDTOs are the laps the watch recorded, workout steps included when the activity followed a workout; when the activity was recorded as a single lap (auto-lap off), kmSplits adds per-km splits computed from the time series. Impossible laps/km splits (e.g. a sentinel duration with zero distance) are dropped and counted in droppedImpossibleLaps/droppedImpossibleKmSplits, non-record entries in droppedNonRecordLaps/droppedNonRecordKmSplits. Indoor/treadmill activities may have no splits; an error means missing data, not zero. A single-lap activity costs one extra Garmin request (chart data, to compute kmSplits). When kmSplits cannot be computed for a single-lap activity, kmSplitsUnavailable says why instead of kmSplits silently being absent.",
+        "Get splits (pace, HR, cadence) for a specific activity — lapDTOs are recorded laps and kmSplits computed per-km splits, with impossible laps dropped and counted and missing splits meaning missing data, not zero. lapDTOs are the laps the watch recorded, workout steps included when the activity followed a workout; when the activity was recorded as a single lap (auto-lap off), kmSplits adds per-km splits computed from the time series. Impossible laps/km splits (e.g. a sentinel duration with zero distance) are dropped and counted in droppedImpossibleLaps/droppedImpossibleKmSplits, non-record entries in droppedNonRecordLaps/droppedNonRecordKmSplits. Indoor/treadmill activities may have no splits; an error means missing data, not zero. A single-lap activity costs one extra Garmin request (chart data, to compute kmSplits). When kmSplits cannot be computed for a single-lap activity, kmSplitsUnavailable says why instead of kmSplits silently being absent; a chart-data failure (403, rate limit) degrades to the recorded laps with the status named in kmSplitsUnavailable, rather than failing the call.",
       inputSchema: z.object(activityIdSchema),
       _meta: { ui: { resourceUri } },
     },
@@ -492,7 +521,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Activity HR Zones",
       description:
-        "Get heart rate time-in-zones breakdown for a specific activity, where belowZone1Seconds is null with unavailableReason when zones are missing, zeroed or invalid and zone seconds must not be renormalized to the duration. Zones carry explicit floor/ceiling bpm; belowZone1Seconds is the timer duration the zones don't account for (mostly below Zone 1), so zone seconds need not sum to the duration — do not renormalize. It is null with unavailableReason when Garmin recorded no zones, returned all-zero/invalid zones, and null with zonedSecondsExceedDurationSeconds when zone seconds exceed the duration. Boundaries are the ones recorded for this activity and can differ slightly from current config (get-heart-rate-zones). Costs one extra Garmin request (activity details, for the timer duration) beyond the zones request.",
+        "Get heart rate time-in-zones breakdown for a specific activity, where belowZone1Seconds is null with unavailableReason when zones are missing, zeroed or invalid and zone seconds must not be renormalized to the duration. Zones carry explicit floor/ceiling bpm; belowZone1Seconds is the timer duration the zones don't account for (mostly below Zone 1), so zone seconds need not sum to the duration — do not renormalize. It is null with unavailableReason when Garmin recorded no zones, returned all-zero/invalid zones, and null with zonedSecondsExceedDurationSeconds when zone seconds exceed the duration. Boundaries are the ones recorded for this activity and can differ slightly from current config (get-heart-rate-zones). Costs one extra Garmin request (activity details, for the timer duration) beyond the zones request; if that secondary fetch fails (403, rate limit), the zones still answer with activityDurationUnavailableReason naming the status and belowZone1Seconds null.",
       inputSchema: z.object(activityIdSchema),
       _meta: { ui: { resourceUri } },
     },
@@ -507,17 +536,16 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             client.getActivityHrZones(activityId),
             client.getActivityDetails(activityId),
           ]);
-          // The details fetch is secondary: its GarminApiError degrades
-          // to zones without the remainder, but a rate limit, a refused
-          // sign-in or a 403 (Garmin refusing this account, not a
-          // transient failure) must surface, not be swallowed into a
-          // thinner answer
-          if (
-            detailsResult.status === "rejected" &&
-            (!(detailsResult.reason instanceof GarminApiError) ||
-              detailsResult.reason.status === 403)
-          )
-            throw detailsResult.reason;
+          // The details fetch is secondary: its failure (403, rate
+          // limit, …) degrades to zones without the remainder, with the
+          // status named, rather than discarding zones already fetched;
+          // only a refused sign-in surfaces (see secondaryFailure)
+          let durationUnavailableReason: string | undefined;
+          if (detailsResult.status === "rejected") {
+            const failure = secondaryFailure(detailsResult.reason);
+            if (failure === null) throw detailsResult.reason;
+            durationUnavailableReason = `Activity details unavailable (${failure}), so the activity duration and below-Zone-1 time could not be derived. Treat belowZone1Seconds as missing, not zero; do not renormalize zone seconds to a duration.`;
+          }
           const details =
             detailsResult.status === "fulfilled" &&
             typeof detailsResult.value === "object" &&
@@ -557,6 +585,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             {
               hasHrTimeInZones:
                 typeof metadata?.hasHrTimeInZones === "boolean" ? metadata.hasHrTimeInZones : null,
+              durationUnavailableReason,
             },
           );
         },

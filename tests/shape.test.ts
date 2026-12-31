@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   prune,
   shapeActivities,
+  shapeActivityDetails,
   shapeActivityHrZones,
   shapeActivityWeather,
   shapeCalendar,
@@ -1856,13 +1857,37 @@ describe("review round 3 fixes", () => {
       serialNo: "SERIAL456",
       coords: [60.128, 24.99],
       coordinates: { lat: 60.129, lon: 24.991 },
-      nested: { owner: "Nested Owner", deviceSerial: "SERIAL789", newMetric: 7 },
+      username: "secret-user",
+      user_name: "secret_user",
+      full_name: "Secret Person",
+      first_name: "Secret",
+      dateOfBirth: "1990-01-01",
+      dob: "1990-01-02",
+      birthdate: "1990-01-03",
+      postalCode: "00100",
+      city: "Secret City",
+      locationName: "Secret Place",
+      latMax: 60.13,
+      latitudeMax: 60.131,
+      lonMin: 24.992,
+      lat_center: 60.132,
+      LAT_MAX: 60.133,
+      nested: {
+        owner: "Nested Owner",
+        deviceSerial: "SERIAL789",
+        username: "nested-secret",
+        city: "Nested City",
+        LAT_MAX: 60.134,
+        newMetric: 7,
+      },
       // Qualified names and lat/lon lookalikes are legitimate fields
       activityName: "Morning Run",
       workoutName: "FTP test",
       relativeHumidity: 50,
       longestRun: 21097,
       triathlon: true,
+      lactateThresholdHeartRate: 168,
+      lactateThresholdSpeed: 0.35,
       newMetric: 7,
     };
     const shaped = shapeTrainingStatus({
@@ -1876,11 +1901,14 @@ describe("review round 3 fixes", () => {
       relativeHumidity: 50,
       longestRun: 21097,
       triathlon: true,
+      lactateThresholdHeartRate: 168,
+      lactateThresholdSpeed: 0.35,
       newMetric: 7,
     });
     const text = JSON.stringify(shaped);
     for (const leaked of [
       "60.12",
+      "60.13",
       "24.98",
       "24.99",
       "Owner Person",
@@ -1891,6 +1919,20 @@ describe("review round 3 fixes", () => {
       "SERIAL",
       "latitudeDeg",
       "coords",
+      "secret-user",
+      "secret_user",
+      "Secret Person",
+      "1990-01-01",
+      "00100",
+      "Secret City",
+      "Secret Place",
+      "username",
+      "postalCode",
+      "locationName",
+      "latMax",
+      "LAT_MAX",
+      "nested-secret",
+      "Nested City",
     ])
       expect(text).not.toContain(leaked);
   });
@@ -1943,5 +1985,148 @@ describe("review round 3 fixes", () => {
       splits: [{ distance: 1000, duration: 300, type: "RUN", ...gps }],
     }) as Record<string, any>;
     expect(typed.splits[0]).toEqual({ distance: 1000, duration: 300, type: "RUN" });
+  });
+});
+
+describe("review round 4 fixes", () => {
+  it("heart rates: daily max/min reconcile summary fields with the samples", () => {
+    const hour = Date.UTC(2026, 11, 11, 8, 0, 0);
+    // Summary contradicts the buckets both ways: daily figures must not
+    // deny a reading the same payload shows
+    const shaped = shapeHeartRates({
+      calendarDate: "2026-12-11",
+      maxHeartRate: 150,
+      minHeartRate: 60,
+      heartRateValues: [
+        [hour, 45],
+        [hour + 120_000, 175],
+      ],
+    }) as Record<string, any>;
+    expect(shaped.dailyMaxHeartRate).toBe(175);
+    expect(shaped.dailyMinHeartRate).toBe(45);
+    // Summary wins when it is the extreme; null summary falls back
+    const summaryWins = shapeHeartRates({
+      calendarDate: "2026-12-11",
+      maxHeartRate: 190,
+      minHeartRate: 40,
+      heartRateValues: [[hour, 120]],
+    }) as Record<string, any>;
+    expect(summaryWins.dailyMaxHeartRate).toBe(190);
+    expect(summaryWins.dailyMinHeartRate).toBe(40);
+    const noSummary = shapeHeartRates({
+      calendarDate: "2026-12-11",
+      maxHeartRate: 0,
+      minHeartRate: null,
+      heartRateValues: [[hour, 120]],
+    }) as Record<string, any>;
+    expect(noSummary.dailyMaxHeartRate).toBe(120);
+    expect(noSummary.dailyMinHeartRate).toBe(120);
+  });
+
+  it("empty-but-successful answers name their absence", () => {
+    for (const raw of [{}, { hrvSummaries: [] }]) {
+      const hrv = shapeHrv(raw) as Record<string, any>;
+      expect(hrv.hrvSummaries).toEqual([]);
+      expect(hrv.unavailableReason).toContain("missing, not zero");
+    }
+    const lactate = shapeLactateThreshold([]) as Record<string, any>;
+    expect(lactate.unavailableReason).toContain("missing, not zero");
+    const zones = shapeHeartRateZones([]) as Record<string, any>;
+    expect(zones.unavailableReason).toContain("missing, not zero");
+    const weather = shapeActivityWeather({}) as Record<string, any>;
+    expect(weather.unavailableReason).toContain("missing, not zero");
+    const settings = shapeUserSettings({}) as Record<string, any>;
+    expect(settings.unavailableReason).toContain("missing, not zero");
+  });
+
+  it("training status: heat is not duplicated or contradicted", () => {
+    const wrap = (payload: unknown) => ({ successful: true, errorMessage: null, payload });
+    // VO2 payload in an unrecognized shape, carrying heat: heat is
+    // extracted once, not duplicated inside unrecognizedSections.vo2Max
+    const shaped = shapeTrainingStatus({
+      mostRecentVO2Max: wrap({
+        someNewMetric: 3,
+        heatAltitudeAcclimation: { calendarDate: "2026-12-11", heatAcclimationPercentage: 12 },
+      }),
+    }) as Record<string, any>;
+    expect(shaped.heatAltitudeAcclimation.heatAcclimationPercentage).toBe(12);
+    expect(shaped.unrecognizedSections.vo2Max).toEqual({ someNewMetric: 3 });
+    expect(shaped.unavailableSections ?? []).not.toContainEqual(
+      expect.objectContaining({ section: "heatAltitudeAcclimation" }),
+    );
+
+    // Heat envelope empty, but the VO2 payload's copy has the value:
+    // present, and not also reported unavailable
+    const contradicted = shapeTrainingStatus({
+      mostRecentHeatAltitudeAcclimation: wrap({}),
+      mostRecentVO2Max: wrap({
+        generic: { calendarDate: "2026-12-11", vo2MaxPreciseValue: 46.5, vo2MaxValue: 47 },
+        heatAltitudeAcclimation: { calendarDate: "2026-12-11", heatAcclimationPercentage: 9 },
+      }),
+    }) as Record<string, any>;
+    expect(contradicted.heatAltitudeAcclimation.heatAcclimationPercentage).toBe(9);
+    expect(contradicted.unavailableSections ?? []).not.toContainEqual(
+      expect.objectContaining({ section: "heatAltitudeAcclimation" }),
+    );
+  });
+
+  it("splits: a sentinel elapsedDuration alone does not drop a sane lap", () => {
+    const shaped = shapeSplits({
+      activityId: 1,
+      lapDTOs: [
+        { lapIndex: 1, distance: 1000, duration: 300, elapsedDuration: 4294967 },
+        { lapIndex: 2, distance: 0, duration: 4294967, elapsedDuration: 4294967 },
+        { lapIndex: 3, distance: 1000, elapsedDuration: 4294967 },
+      ],
+    }) as Record<string, any>;
+    // Lap 1 kept with the sentinel field dropped; laps 2-3 impossible
+    expect(shaped.lapDTOs).toEqual([{ lapIndex: 1, distance: 1000, duration: 300 }]);
+    expect(shaped.droppedImpossibleLaps).toBe(2);
+  });
+
+  it("personal records: 0 value is null, string activityType only as a type key", () => {
+    const [zero, bare, verbatim] = shapePersonalRecords([
+      { typeId: 1, value: 0, activityType: { typeKey: "running" } },
+      { typeId: 3, value: 1500, activityType: "running" },
+      { typeId: 4, value: 3000, activityType: "https://example.com/secret-user" },
+    ]) as Record<string, any>[];
+    expect(zero.value).toBeNull();
+    expect(bare.activityType).toEqual({ typeKey: "running" });
+    expect(verbatim).not.toHaveProperty("activityType");
+    expect(JSON.stringify(verbatim)).not.toContain("secret-user");
+  });
+
+  it("calendar: a non-list calendarItems is named, not an empty month", () => {
+    for (const raw of [
+      { month: 4, year: 2027 },
+      { month: 4, year: 2027, calendarItems: "nope" },
+      { month: 4, year: 2027, calendarItems: null },
+    ]) {
+      const shaped = shapeCalendar(raw, { year: 2027, month: 5 }) as Record<string, any>;
+      expect(shaped.calendarItems).toEqual([]);
+      expect(shaped.unavailableReason).toContain("not because the month is empty");
+    }
+    const empty = shapeCalendar(
+      { month: 4, year: 2027, calendarItems: [] },
+      { year: 2027, month: 5 },
+    ) as Record<string, any>;
+    expect(empty).not.toHaveProperty("unavailableReason");
+  });
+
+  it("activity details: splitSummaries HR rounded, nested GPS dropped", () => {
+    const shaped = shapeActivityDetails({
+      activityId: 1,
+      splitSummaries: [
+        {
+          splitType: "RUN",
+          averageHR: 140.4,
+          startLatitude: 60.1,
+          lengthDTOs: [{ averageHR: 141.6, latitude: 60.2, distance: 25 }],
+        },
+      ],
+    }) as Record<string, any>;
+    expect(shaped.splitSummaries[0].averageHR).toBe(140);
+    expect(shaped.splitSummaries[0]).not.toHaveProperty("startLatitude");
+    expect(shaped.splitSummaries[0].lengthDTOs[0]).toEqual({ averageHR: 142, distance: 25 });
   });
 });

@@ -8,7 +8,7 @@ import {
   type GarminClient,
 } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
-import { signedIn } from "./data.js";
+import { secondaryFailure, signedIn } from "./data.js";
 import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
@@ -331,21 +331,27 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-personal-records",
     "Get Personal Records",
-    "Personal records (fastest 1K/5K/10K, longest run, etc.), each labeled with a value unit that may be inferred from the label key (seconds for race times, meters for longest distance, steps for step records) or unknown for unknown types. labelSource says whether the label came from Garmin's own type list (garmin-prtypes), the record itself (garmin-record) or a fallback, and unitSource whether the unit was inferred from the label key (Garmin states no unit) or estimated by the fallback; unknown types keep their typeId with label/unit unknown. Costs one extra Garmin request (the prtypes type list) beyond the records request.",
+    "Personal records (fastest 1K/5K/10K, longest run, etc.), each labeled with a value unit that may be inferred from the label key (seconds for race times, meters for longest distance, steps for step records) or unknown for unknown types. labelSource says whether the label came from Garmin's own type list (garmin-prtypes), the record itself (garmin-record) or a fallback, and unitSource whether the unit was inferred from the label key (Garmin states no unit) or estimated by the fallback; unknown types keep their typeId with label/unit unknown. Costs one extra Garmin request (the prtypes type list) beyond the records request; if that secondary fetch fails (403, rate limit), the answer is {records, labelsUnavailableReason} with fallback labels and the status named, rather than an error. A value of null is Garmin's no-record sentinel, not zero.",
     {},
     async (c) => {
       const records = await c.getPersonalRecords();
-      // Label from Garmin's own type definitions; if that fetch fails the
-      // records still answer, with fallback/unknown labels
-      // Only a GarminApiError degrades to fallback labels; a rate limit,
-      // a refused sign-in or a 403 (Garmin refusing this account, not a
-      // transient failure) must surface, not be swallowed
+      // Label from Garmin's own type definitions; if that secondary
+      // fetch fails (403, rate limit, …) the records still answer, with
+      // fallback/unknown labels and the status named — discarding
+      // records already fetched would be worse. Only a refused sign-in
+      // surfaces (see secondaryFailure).
+      let labelsUnavailableReason: string | undefined;
       const types = await c.getPersonalRecordTypes().catch((err: unknown) => {
-        if (err instanceof GarminApiError && err.status !== 403) return undefined;
-        throw err;
+        const failure = secondaryFailure(err);
+        if (failure === null) throw err;
+        labelsUnavailableReason = `Garmin's record-type list (prtypes) unavailable (${failure}), so labels/units are fallback or unknown rather than Garmin's own. The records themselves are as Garmin sent them.`;
+        return undefined;
       });
-      return shapePersonalRecords(records, types);
+      const shaped = shapePersonalRecords(records, types);
+      return labelsUnavailableReason ? { records: shaped, labelsUnavailableReason } : shaped;
     },
+    // A sentinel record value is an explicit null; prune would eat it
+    { keepNulls: true },
   );
   tool(
     "get-progress-summary",

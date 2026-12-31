@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.3](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.2...garmin-mcp-app-v0.19.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **courses:** validate track point coordinates before import, name tracks in merge note ([#119](https://github.com/chenhunghan/garmin-mcp-app/issues/119)) ([c607681](https://github.com/chenhunghan/garmin-mcp-app/commit/c607681f1cdcf763519e477f8454b88f7cf2e705))
+
 ## [0.19.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.1...garmin-mcp-app-v0.19.2) (2026-12-31)
 
 

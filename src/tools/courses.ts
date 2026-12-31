@@ -22,6 +22,16 @@ const MAX_DESCRIPTION_LENGTH = 512;
 export const MAX_GPX_LENGTH = 5_000_000;
 /** Garmin `rulePK` for a private course (1 is public). */
 const RULE_PRIVATE = 2;
+/**
+ * Garmin `sourceTypeId` for a course saved from an imported track: 3 in the
+ * course-save template other Garmin clients send (garminconnect-js, whose
+ * course round-trip was live-verified by that project; Moje Rute fills the
+ * same value). The import record carries it as null, and the save rejects a
+ * null sourceTypeId (live-verified here 2026-12-31: 400
+ * "'createCourse.arg3.sourceTypeId' must not be null"), so the save payload
+ * must supply it. What the enum values mean is Garmin's, unverified here.
+ */
+const SOURCE_TYPE_IMPORTED_TRACK = 3;
 
 export const COURSE_ACTIVITY_TYPES = [
   "running",
@@ -594,6 +604,22 @@ async function resolveActivityType(
   return { id: found, typeKeyById };
 }
 
+/** A geo point Garmin can use: numeric latitude/longitude within range. */
+function isGeoPoint(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { latitude, longitude } = value as { latitude?: unknown; longitude?: unknown };
+  return (
+    typeof latitude === "number" &&
+    Number.isFinite(latitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    typeof longitude === "number" &&
+    Number.isFinite(longitude) &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
+
 /**
  * The save payload: the parsed import record with name, activity type and
  * privacy overlaid — the same record Garmin's web editor posts back on save,
@@ -604,6 +630,17 @@ async function resolveActivityType(
  * privacy under a name not listed here — so privacy ultimately rests on the
  * `rulePK` overlay below, the field the save itself honours. Description is set only when given (trimmed, non-empty):
  * an imported description is removed rather than saved as surprise text.
+ *
+ * The import record leaves `sourceTypeId` and `startPoint` null, and the
+ * save rejects both as null (live-verified 2026-12-31), so both are
+ * overlaid unconditionally with the values other Garmin clients' save
+ * template sends: `sourceTypeId` 3 and `startPoint` the first geo point
+ * (cloned). `coordinateSystem` is likewise overlaid as WGS84, the template
+ * value and the system GPX coordinates are in. Overlaying rather than
+ * keeping an imported value means an import record that one day populates
+ * these with different semantics cannot send unverified values to the save.
+ * Throws when the first geo point is unusable, since no startPoint could
+ * be built from it.
  */
 export function buildCoursePayload(
   imported: GarminCourse,
@@ -632,6 +669,14 @@ export function buildCoursePayload(
   payload.courseName = name;
   payload.activityTypePk = activityTypeId;
   payload.rulePK = RULE_PRIVATE;
+  const first = Array.isArray(payload.geoPoints) ? payload.geoPoints[0] : undefined;
+  if (!isGeoPoint(first)) {
+    throw new Error("Garmin could not parse the GPX into a course track. Nothing was saved.");
+  }
+  payload.sourceTypeId = SOURCE_TYPE_IMPORTED_TRACK;
+  // Clone, so mutating the payload's startPoint cannot mutate geoPoints.
+  payload.startPoint = { ...first };
+  payload.coordinateSystem = "WGS84";
   return payload;
 }
 
@@ -759,7 +804,14 @@ export async function createCourseFromGpx(client: CourseClient, args: CreateCour
         "Nothing was saved: the import step alone does not persist anything, so retrying is safe.",
     );
   }
-  if (!imported || !Array.isArray(imported.geoPoints) || imported.geoPoints.length < 2) {
+  if (
+    !imported ||
+    !Array.isArray(imported.geoPoints) ||
+    imported.geoPoints.length < 2 ||
+    // The save needs the first point as startPoint; without a usable one
+    // Garmin would reject the save, so fail here with the clearer message.
+    !isGeoPoint(imported.geoPoints[0])
+  ) {
     throw new Error("Garmin could not parse the GPX into a course track. Nothing was saved.");
   }
 

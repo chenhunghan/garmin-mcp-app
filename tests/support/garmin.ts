@@ -82,10 +82,30 @@ export class FakeGarmin {
           { latitude: 60.2, longitude: 25, elevation: null, distance: 5840, timestamp: null },
         ],
         coursePoints: [],
+        // Live import leaves these null; the save rejects them as null.
+        sourceTypeId: null,
+        startPoint: null,
       });
     }
     if (url.pathname === "/course-service/course" && request.method === "POST") {
       const body = (await request.json()) as Record<string, unknown>;
+      // Mirror the live save's validation (400 on 2026-12-31): both fields
+      // must be present and usable, not merely non-null.
+      const start = body.startPoint as { latitude?: unknown; longitude?: unknown } | null;
+      const missing = [
+        ...(typeof body.sourceTypeId === "number" && body.sourceTypeId > 0 ? [] : ["sourceTypeId"]),
+        ...(start &&
+        typeof start.latitude === "number" &&
+        typeof start.longitude === "number"
+          ? []
+          : ["startPoint"]),
+      ];
+      if (missing.length) {
+        return Response.json(
+          { errors: missing.map((k) => `'createCourse.arg3.${k}' must not be null`) },
+          { status: 400 },
+        );
+      }
       return Response.json({ ...body, courseId: 12345 });
     }
     if (url.pathname === "/web-gateway/course/owner/" && request.method === "GET") {

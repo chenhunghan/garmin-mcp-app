@@ -42,6 +42,10 @@ const IMPORTED: GarminCourse = {
   ],
   coursePoints: [],
   coordinateSystem: "WGS84",
+  // The live import record leaves these null; the save rejects them as null
+  // (400 on 2026-12-31), so buildCoursePayload must fill them.
+  sourceTypeId: null,
+  startPoint: null,
 };
 
 function fakeClient(overrides: Partial<CourseClient> = {}): CourseClient {
@@ -356,8 +360,71 @@ describe("buildCoursePayload", () => {
       description: "notes",
       distanceMeter: 5840,
       coordinateSystem: "WGS84",
+      sourceTypeId: 3,
+      startPoint: { latitude: 60.189, longitude: 24.976, elevation: null, distance: 0, timestamp: null },
     });
     expect(payload.geoPoints).toEqual(IMPORTED.geoPoints);
+    // startPoint is a clone of the first geo point, not the same object.
+    expect(payload.startPoint).not.toBe((payload.geoPoints as unknown[])[0]);
+  });
+
+  it("fills sourceTypeId, startPoint and coordinateSystem the save requires", () => {
+    // Import record as Garmin returns it live: the three fields null/absent.
+    const imported: GarminCourse = {
+      courseId: null,
+      geoPoints: [
+        { latitude: 60.189, longitude: 24.976, elevation: 12, distance: 0, timestamp: null },
+        { latitude: 60.18, longitude: 24.99, elevation: 9, distance: 5840, timestamp: null },
+      ],
+      sourceTypeId: null,
+      startPoint: null,
+      coordinateSystem: null,
+    };
+    const payload = buildCoursePayload(imported, "My loop", 99);
+    expect(payload.sourceTypeId).toBe(3);
+    expect(payload.startPoint).toEqual({
+      latitude: 60.189,
+      longitude: 24.976,
+      elevation: 12,
+      distance: 0,
+      timestamp: null,
+    });
+    expect(payload.coordinateSystem).toBe("WGS84");
+    // The import record itself is not mutated.
+    expect(imported.sourceTypeId).toBeNull();
+    expect(imported.startPoint).toBeNull();
+  });
+
+  it("overlays sourceTypeId, startPoint and coordinateSystem whatever the import carried", () => {
+    // Even usable-looking imported values are replaced: only the template
+    // values are evidenced, and an imported "3" must not go out as a string.
+    for (const sourceTypeId of [7, "3", 0, -1, 1.5, "x"]) {
+      const imported: GarminCourse = {
+        ...structuredClone(IMPORTED),
+        sourceTypeId,
+        startPoint: { latitude: 1, longitude: 2 },
+        coordinateSystem: " wgs84 ",
+      };
+      const payload = buildCoursePayload(imported, "My loop", 99);
+      expect(payload.sourceTypeId).toBe(3);
+      expect(payload.startPoint).toMatchObject({ latitude: 60.189, longitude: 24.976 });
+      expect(payload.coordinateSystem).toBe("WGS84");
+    }
+  });
+
+  it("throws when the first geo point cannot be the startPoint", () => {
+    for (const geoPoints of [[], [{}, {}], [{ latitude: 91, longitude: 0 }, {}], "junk"]) {
+      const imported = { ...structuredClone(IMPORTED), geoPoints } as GarminCourse;
+      expect(() => buildCoursePayload(imported, "My loop", 99)).toThrow(/could not parse/);
+    }
+  });
+
+  it("replaces an unusable startPoint with the first geo point", () => {
+    for (const startPoint of [{}, { latitude: "60.189", longitude: 24.976 }, { latitude: 91, longitude: 0 }]) {
+      const imported: GarminCourse = { ...structuredClone(IMPORTED), startPoint };
+      const payload = buildCoursePayload(imported, "My loop", 99);
+      expect(payload.startPoint).toMatchObject({ latitude: 60.189, longitude: 24.976 });
+    }
   });
 
   it("omits description when not given", () => {
@@ -475,6 +542,10 @@ describe("createCourseFromGpx", () => {
         courseName: "Home - Mustikkamaa",
         activityTypePk: 99, // trail_running, resolved from the catalogue
         rulePK: 2,
+        // Filled from the import record, whose live values are null.
+        sourceTypeId: 3,
+        startPoint: expect.objectContaining({ latitude: 60.189, longitude: 24.976 }),
+        coordinateSystem: "WGS84",
       }),
     );
     expect(result).toMatchObject({
@@ -492,6 +563,21 @@ describe("createCourseFromGpx", () => {
     await expect(createCourseFromGpx(client, { gpx: "<gpx/>" })).rejects.toThrow(/at least 2/);
     expect(client.getActivityTypes).not.toHaveBeenCalled();
     expect(client.importCourseGpx).not.toHaveBeenCalled();
+    expect(client.createCourse).not.toHaveBeenCalled();
+  });
+
+  it("says nothing was saved when the import has no usable first geo point", async () => {
+    const client = fakeClient({
+      importCourseGpx: vi.fn(async () => ({
+        courseId: null,
+        geoPoints: [{}, { latitude: 60.18, longitude: 24.99 }],
+        sourceTypeId: null,
+        startPoint: { latitude: 60.189, longitude: 24.976 },
+      })),
+    });
+    await expect(createCourseFromGpx(client, { gpx: GPX })).rejects.toThrow(
+      /could not parse.*Nothing was saved/s,
+    );
     expect(client.createCourse).not.toHaveBeenCalled();
   });
 
@@ -1120,7 +1206,16 @@ describe("course tools through connectapi (5xx/404 wiring)", () => {
     const client = await realClient({
       "/activity-service/activity/activityTypes": catalogue,
       "/course-service/course/import": () =>
-        Response.json({ courseId: null, geoPoints: [{}, {}], distanceMeter: 5840 }),
+        Response.json({
+          courseId: null,
+          geoPoints: [
+            { latitude: 60.189, longitude: 24.976 },
+            { latitude: 60.18, longitude: 24.99 },
+          ],
+          distanceMeter: 5840,
+          sourceTypeId: null,
+          startPoint: null,
+        }),
       "/course-service/course": boom,
     });
     const failure = await createCourseFromGpx(client, { gpx: GPX }).catch((e: Error) => e);

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.1...garmin-mcp-app-v0.19.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **courses:** merge GPX track segments before Garmin import ([#117](https://github.com/chenhunghan/garmin-mcp-app/issues/117)) ([f2b9fd9](https://github.com/chenhunghan/garmin-mcp-app/commit/f2b9fd938ea25af7dbc5b0549c8da092948a1fbd))
+
 ## [0.19.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.0...garmin-mcp-app-v0.19.1) (2026-12-31)
 
 

@@ -126,6 +126,7 @@ describe("Skills over MCP", () => {
     expect(result.cacheScope).toBe("public");
     expect(result.skills.map((skill) => skill.frontmatter.name).sort()).toEqual([
       "cardiac-drift",
+      "course-routes",
       "heart-rate-zones",
       "hrv-recovery",
       "lactate-threshold",

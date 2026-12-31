@@ -69,6 +69,7 @@ export const endpoints: EndpointCase[] = [
   { name: "heartRateZones", call: (c) => c.getHeartRateZones() },
   { name: "fitnessAge", call: (c, x) => c.getFitnessAge(x.date) },
   { name: "personalRecords", call: (c) => c.getPersonalRecords() },
+  { name: "personalRecordTypes", call: (c) => c.getPersonalRecordTypes() },
   { name: "progressSummary", call: (c, x) => c.getProgressSummary(x.monthAgo, x.date) },
   { name: "activities", call: (c) => c.getActivities(0, 20) },
   { name: "activitiesByDate", call: (c, x) => c.getActivitiesByDate(x.weekAgo, x.date) },

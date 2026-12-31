@@ -1,19 +1,21 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
 import {
+  GarminApiError,
   GarminAuthError,
   GarminRateLimitError,
   GarminTokenExpiredError,
   type GarminClient,
 } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
-import { signedIn } from "./data.js";
+import { secondaryFailure, signedIn } from "./data.js";
 import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
   prune,
   shapeActivities,
   shapeActivityTypes,
+  shapeActivityWeather,
   shapeCalendar,
   shapeChartData,
   shapeDailySummary,
@@ -21,8 +23,11 @@ import {
   shapeFloors,
   gearToMeasure,
   shapeGear,
+  shapeHeartRateZones,
+  shapeLactateThreshold,
   shapePersonalRecords,
   shapePrimaryDevice,
+  shapeProgressSummary,
   shapeRespiration,
   shapeTrainingPlan,
   shapeTypedSplits,
@@ -33,13 +38,51 @@ import {
  * Data-only tools (no UI). They can't show the sign-in form: when the user
  * isn't signed in, the message with the link is the whole answer.
  */
-async function plainResult(deps: ServerDeps, fn: (client: GarminClient) => Promise<unknown>) {
+async function plainResult(
+  deps: ServerDeps,
+  fn: (client: GarminClient) => Promise<unknown>,
+  keepNulls = false,
+) {
   try {
-    const data = await signedIn(deps, fn);
-    return { content: [{ type: "text" as const, text: JSON.stringify(prune(data ?? null)) }] };
+    const raw = await signedIn(deps, fn);
+    // A 204 from Garmin is missing data, not a null result
+    const data =
+      raw === undefined
+        ? {
+            unavailableReason:
+              "Garmin returned no data for this request (204). Treat as missing, not zero.",
+          }
+        : raw;
+    // Most results prune nulls away; a few shaped payloads use an explicit
+    // null to mean "no estimate" (lactate threshold), which must survive
+    const text = JSON.stringify(keepNulls ? (data ?? null) : prune(data ?? null));
+    return { content: [{ type: "text" as const, text }] };
   } catch (err) {
     if (err instanceof SignInRequiredError) {
       return { isError: true, content: [{ type: "text" as const, text: err.message }] };
+    }
+    throw err;
+  }
+}
+
+/**
+ * An activity-detail failure with its likely meaning attached, when Garmin
+ * only said e.g. "403". Indoor/treadmill activities may simply have no
+ * weather/chart data; that is missing data, not zero, and retrying the
+ * same call won't create it. Auth/rate-limit errors pass through as-is.
+ */
+async function activityDetail<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof GarminApiError) {
+      // A 404 is not evidence of an indoor activity: the activity itself
+      // may not exist or not be visible to this account
+      throw new Error(
+        err.status === 404
+          ? `${what} unavailable (${err.message}). Garmin returned 404, which may mean the activity does not exist or is not visible to this account; it does not by itself mean the activity was indoor. Treat as missing, not zero.`
+          : `${what} unavailable for this activity (${err.message}). Indoor/treadmill activities may not have it; treat as missing, not zero.`,
+      );
     }
     throw err;
   }
@@ -128,9 +171,10 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
     description: string,
     shape: S,
     run: (client: GarminClient, args: z.infer<z.ZodObject<S>>) => Promise<unknown>,
+    opts?: { keepNulls?: boolean },
   ) {
     server.registerTool(name, { title, description, inputSchema: z.object(shape) }, (args) =>
-      plainResult(deps, (client) => run(client, args)),
+      plainResult(deps, (client) => run(client, args), opts?.keepNulls ?? false),
     );
   }
 
@@ -255,9 +299,10 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-lactate-threshold",
     "Get Lactate Threshold",
-    "The user's latest lactate threshold measurement (heart rate and pace), a physiological metric detected by the watch. Not a saved workout: for workouts named like 'LT' use list-workouts.",
+    "The user's latest lactate threshold measurement (heart rate and speed of unknown unit), a physiological metric detected by the watch, with nulls meaning no estimate. Not a saved workout: for workouts named like 'LT' use list-workouts. Returns an array (usually one entry). heartRate, heartRateCycling and heartRateRowing are null when the watch has no estimate for that sport, as are speed/rowSpeed when there is none; Garmin does not label the speed unit, so speedUnit/rowSpeedUnit are unknown — do not assume m/s or pace.",
     {},
-    (c) => c.getLactateThreshold(),
+    async (c) => shapeLactateThreshold(await c.getLactateThreshold()),
+    { keepNulls: true },
   );
   tool(
     "get-cycling-ftp",
@@ -269,9 +314,12 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-heart-rate-zones",
     "Get Heart Rate Zones",
-    "Configured heart rate zones per sport",
+    "Configured heart rate zones per sport (current config, explicit floor/ceiling bpm per zone, Zone 5 ceiling is maxHeartRateUsed whose provenance Garmin does not expose, and null ceilings/floors where none can be derived). These are the current config; an activity's recorded boundaries can differ by a bpm or so, which is not a settings change. Garmin exposes no provenance/auto-detect flag for maxHeartRateUsed.",
     {},
-    (c) => c.getHeartRateZones(),
+    async (c) => shapeHeartRateZones(await c.getHeartRateZones()),
+    // Explicit null ceilings/floors and 0-sentinel "used" rates must
+    // survive; the default prune would eat them
+    { keepNulls: true },
   );
   tool(
     "get-fitness-age",
@@ -283,27 +331,51 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-personal-records",
     "Get Personal Records",
-    "Personal records (fastest 1K/5K/10K, longest run, etc.)",
+    "Personal records (fastest 1K/5K/10K, longest run, etc.), each labeled with a value unit that may be inferred from the label key (seconds for race times, meters for longest distance, steps for step records) or unknown for unknown types. labelSource says whether the label came from Garmin's own type list (garmin-prtypes), the record itself (garmin-record) or a fallback, and unitSource whether the unit was inferred from the label key (Garmin states no unit) or estimated by the fallback; unknown types keep their typeId with label/unit unknown. Costs one extra Garmin request (the prtypes type list) beyond the records request; if that secondary fetch fails (403, rate limit), the answer is {records, labelsUnavailableReason} with fallback labels and the status named, rather than an error. A value of null is Garmin's no-record sentinel, not zero.",
     {},
-    async (c) => shapePersonalRecords(await c.getPersonalRecords()),
+    async (c) => {
+      const records = await c.getPersonalRecords();
+      if (records === undefined) return undefined;
+      // Label from Garmin's own type definitions; if that secondary
+      // fetch fails (403, rate limit, …) the records still answer, with
+      // fallback/unknown labels and the status named — discarding
+      // records already fetched would be worse. Only a refused sign-in
+      // surfaces (see secondaryFailure).
+      let labelsUnavailableReason: string | undefined;
+      const types = await c.getPersonalRecordTypes().catch((err: unknown) => {
+        const failure = secondaryFailure(err);
+        if (failure === null) throw err;
+        labelsUnavailableReason = `Garmin's record-type list (prtypes) unavailable (${failure}), so labels/units are fallback or unknown rather than Garmin's own. The records themselves are as Garmin sent them.`;
+        return undefined;
+      });
+      const shaped = shapePersonalRecords(records, types);
+      return labelsUnavailableReason ? { records: shaped, labelsUnavailableReason } : shaped;
+    },
+    // A sentinel record value is an explicit null; prune would eat it
+    { keepNulls: true },
   );
   tool(
     "get-progress-summary",
     "Get Progress Summary",
-    "Totals per activity type over a date range for a metric",
+    "Totals per activity type over a date range for a metric, as one aggregate for the whole range (aggregation=lifetime, not weekly buckets), grouped by parent activity type with every type present included (walking too), with elevationGain/movingDuration unit conversions inferred rather than corroborated. Units are labeled and converted: distance/elevationGain in meters, duration/movingDuration in seconds (unitSource says which conversions are inferred).",
     {
       startDate,
       endDate,
       metric: z.enum(["distance", "duration", "elevationGain", "movingDuration"]).optional(),
     },
-    (c, a) => c.getProgressSummary(a.startDate, a.endDate, a.metric),
+    async (c, a) =>
+      shapeProgressSummary(await c.getProgressSummary(a.startDate, a.endDate, a.metric), {
+        startDate: a.startDate,
+        endDate: a.endDate,
+        metric: a.metric ?? "distance",
+      }),
   );
 
   // ── Activities ──
   tool(
     "get-activities-by-date",
     "Get Activities by Date",
-    "Activities between two dates, optionally filtered by type (e.g. running, cycling)",
+    "Activities between two dates, optionally filtered by type (e.g. running, cycling). When present, an activity's vO2MaxValue is Garmin's per-activity VO2 max estimate for that activity (not the daily trend from get-vo2-max).",
     {
       startDate,
       endDate: endDate.optional(),
@@ -326,9 +398,12 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-activity-weather",
     "Get Activity Weather",
-    "Weather during an activity",
+    "Weather during an activity, with temperatures converted to Celsius and wind speed/gust raw in an unknown unit. Temperatures are converted to Celsius (tempC, apparentTempC, dewPointC; Garmin sends Fahrenheit regardless of account units). windSpeed/windGust are raw with unit unknown — Garmin does not label them, so do not assume mph or km/h. Indoor/treadmill activities may have no weather; an error means missing, not zero.",
     { activityId },
-    (c, a) => c.getActivityWeather(a.activityId),
+    async (c, a) =>
+      shapeActivityWeather(
+        await activityDetail("Activity weather", () => c.getActivityWeather(a.activityId)),
+      ),
   );
   tool(
     "get-activity-exercise-sets",
@@ -340,7 +415,7 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-activity-chart-data",
     "Get Activity Chart Data",
-    "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled",
+    "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled, where an error for indoor/treadmill activities means missing data, not zero. Indoor/treadmill activities may have no chart data; an error means missing, not zero.",
     {
       activityId,
       maxPoints: z
@@ -352,7 +427,11 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
         .describe("Max samples (default 200)"),
     },
     async (c, a) =>
-      shapeChartData(await c.getActivityChartDetails(a.activityId, a.maxPoints ?? 200)),
+      shapeChartData(
+        await activityDetail("Activity chart data", () =>
+          c.getActivityChartDetails(a.activityId, a.maxPoints ?? 200),
+        ),
+      ),
   );
   tool(
     "get-activity-gear",
@@ -370,9 +449,10 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-user-settings",
     "Get User Settings",
-    "User settings: units, sleep schedule, physiological data (age, weight, height, VO2 max, lactate threshold)",
+    "User settings: units, sleep schedule, physiological data (age, weightKg, heightCm, VO2 max, lactate threshold), with lactateThresholdHeartRate null when there is no estimate and lactateThresholdSpeed in an unknown unit. Weight is current-only; get-weigh-ins has history.",
     {},
     async (c) => shapeUserSettings(await c.getUserSettings()),
+    { keepNulls: true },
   );
   tool("get-devices", "Get Devices", "Registered Garmin devices", {}, async (c) =>
     shapeDevices(await c.getDevices()),
@@ -487,8 +567,9 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
   tool(
     "get-calendar",
     "Get Calendar",
-    "Calendar for a month: scheduled workouts, activities and events",
+    "Calendar for a month (month echoed as requested, 1-12): scheduled workouts, activities and events, with neighbouring-day items flagged inRequestedMonth=false and activity units renamed into the field names. month is echoed as requested (1-12). itemType separates completed activities from scheduled workouts/events; neighbouring-grid-day items are included but flagged inRequestedMonth=false (counted in adjacentMonthItemCount); items with no date are flagged dateMissing and counted in undatedItemCount. Activity duration/distance/elapsed/ascent/speed are durationSeconds/distanceMeters/elapsedDurationSeconds/totalAscentMeters/maxSpeedMetersPerSecond; scheduled items keep raw duration/distance with a unitNote (units unknown).",
     { year: z.number().int(), month: z.number().int().min(1).max(12).describe("Month, 1-12") },
-    async (c, a) => shapeCalendar(await c.getCalendar(a.year, a.month)),
+    async (c, a) =>
+      shapeCalendar(await c.getCalendar(a.year, a.month), { year: a.year, month: a.month }),
   );
 }

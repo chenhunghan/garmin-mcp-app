@@ -460,6 +460,16 @@ export class GarminClient {
     return this.connectapi(`/personalrecord-service/personalrecord/prs/${displayName}`);
   }
 
+  /**
+   * The personal-record type definitions (id, label key, sport) for this
+   * user, so a record's bare `typeId` can be labeled from Garmin's own
+   * list instead of a hardcoded map.
+   */
+  async getPersonalRecordTypes(): Promise<unknown> {
+    const { displayName } = await this.getProfileIds();
+    return this.connectapi(`/personalrecord-service/personalrecordtype/prtypes/${displayName}`);
+  }
+
   async getProgressSummary(
     startDate: string,
     endDate: string,

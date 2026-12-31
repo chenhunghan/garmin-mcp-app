@@ -10,6 +10,12 @@ import { z } from "zod";
  * Training plans: shapes from public recordings (python-garminconnect,
  * endurancetools/garmin-mcp, pyWhooshConnect), since the capture account
  * follows no plan.
+ *
+ * Personal-record types are deliberately NOT here: handwritten entries
+ * are kept out of fixtures:update and schemas:generate, which would
+ * block a live prtypes capture from ever replacing the provisional
+ * fixture/schema. That provisional schema lives in schemas.ts instead,
+ * where schemas:generate overwrites it from the first capture.
  */
 export const handwrittenSchemas: Record<string, z.ZodType> = {
   activeTrainingPlans: z

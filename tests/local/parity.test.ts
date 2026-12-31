@@ -72,6 +72,27 @@ afterAll(async () => {
 const asText = (answer: unknown) =>
   JSON.stringify(answer).replace(/https?:\/\/[^\s"]+?\/signin\?t=[\w.-]+/g, "<link>");
 
+/**
+ * Prompt texts with "today" left out: the week prompt embeds the
+ * current day even when a start date is given, and the two sides can
+ * legitimately straddle midnight UTC (or, before the test command was
+ * pinned to UTC, sit in different time zones) — that is the clock,
+ * not a parity difference. Dates far from today (the fixed argument
+ * date, the computed week start) still compare exactly.
+ */
+const withoutToday = (value: unknown): unknown => {
+  const near = new Set(
+    [-2, -1, 0, 1, 2].map((days) =>
+      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10),
+    ),
+  );
+  return JSON.parse(
+    JSON.stringify(value).replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) =>
+      near.has(date) ? "<today>" : date,
+    ),
+  );
+};
+
 async function answers(client: Client, calls: typeof everyTool) {
   const out: Record<string, string> = {};
   for (const [name, args] of Object.entries(calls)) {
@@ -120,9 +141,11 @@ describe.each(CLIENTS)("%s", (_, name, options) => {
           instructions: client.getInstructions(),
           tools,
           prompts,
-          promptTexts: await Promise.all(
-            prompts.map((prompt) =>
-              client.getPrompt({ name: prompt.name, arguments: { date, startDate: date } }),
+          promptTexts: withoutToday(
+            await Promise.all(
+              prompts.map((prompt) =>
+                client.getPrompt({ name: prompt.name, arguments: { date, startDate: date } }),
+              ),
             ),
           ),
           resources,

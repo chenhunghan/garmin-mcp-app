@@ -5,6 +5,51 @@ import { handwrittenSchemas } from "./handwritten-schemas.ts";
 // present and non-null in every sample; all values may be null (Garmin returns
 // nulls on days without data). Hand-written schemas are merged in last.
 
+// Provisional prtypes entry (see personalRecordTypes below): a type id
+// (numeric, or a numeric string Garmin occasionally sends) and a label
+// key under any of Garmin's plausible field names, sport optional.
+const prTypeEntry = z
+  .looseObject({
+    id: z
+      .union([z.number(), z.string().regex(/^\d+$/)])
+      .nullable()
+      .optional(),
+    typeId: z
+      .union([z.number(), z.string().regex(/^\d+$/)])
+      .nullable()
+      .optional(),
+    prTypeId: z
+      .union([z.number(), z.string().regex(/^\d+$/)])
+      .nullable()
+      .optional(),
+    key: z.string().nullable().optional(),
+    labelKey: z.string().nullable().optional(),
+    prTypeLabelKey: z.string().nullable().optional(),
+    name: z.string().nullable().optional(),
+    sport: z
+      .union([z.string(), z.looseObject({})])
+      .nullable()
+      .optional(),
+    sportType: z
+      .union([z.string(), z.looseObject({})])
+      .nullable()
+      .optional(),
+    activityType: z
+      .union([z.string(), z.looseObject({})])
+      .nullable()
+      .optional(),
+  })
+  .refine(
+    (t) =>
+      [t.id, t.typeId, t.prTypeId].some(
+        (v) => typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)),
+      ) &&
+      [t.key, t.labelKey, t.prTypeLabelKey, t.name].some(
+        (v) => typeof v === "string" && v.length > 0,
+      ),
+    "a prtypes entry needs a type id and a label key",
+  );
+
 export const responseSchemas: Record<string, z.ZodType> = {
   activities: z
     .array(
@@ -2321,6 +2366,18 @@ export const responseSchemas: Record<string, z.ZodType> = {
         })
         .nullable(),
     )
+    .nullable(),
+  // Provisional, NOT generated from a capture: personalRecordTypes has not
+  // been captured live yet, so this is the shape the shaper relies on
+  // (a list, or { prTypes: [...] }, of entries carrying a type id
+  // and a label key under any of Garmin's plausible field names, sport
+  // optional), tolerating variants. It lives in this generated file —
+  // not handwritten-schemas.ts — so the first live capture replaces it:
+  // npm run test:live, then schemas:generate and fixtures:update
+  // (write-fixtures does not keep this endpoint). Until then its fixture
+  // is synthetic and proves only the request path, not Garmin's shape.
+  personalRecordTypes: z
+    .union([z.array(prTypeEntry), z.looseObject({ prTypes: z.array(prTypeEntry) })])
     .nullable(),
   ...handwrittenSchemas,
 };

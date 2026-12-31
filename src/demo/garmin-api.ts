@@ -2885,6 +2885,23 @@ function routes(): Route[] {
     },
     {
       method: "GET",
+      path: /^\/personalrecord-service\/personalrecordtype\/prtypes\/([^/]+)$/,
+      schema: "personalRecordTypes",
+      handle: ([, name]) => {
+        if (name !== PERSONA.displayName) throw new HttpError(403, "Not your profile");
+        return [
+          { id: 1, key: "pr.label.1k.run", sport: "RUNNING" },
+          { id: 2, key: "pr.label.1mile.run", sport: "RUNNING" },
+          { id: 3, key: "pr.label.5k.run", sport: "RUNNING" },
+          { id: 4, key: "pr.label.10k.run", sport: "RUNNING" },
+          { id: 5, key: "pr.label.half.marathon.run", sport: "RUNNING" },
+          { id: 7, key: "pr.label.longest.run", sport: "RUNNING" },
+          { id: 12, key: "pr.label.most.steps", sport: "GENERIC" },
+        ];
+      },
+    },
+    {
+      method: "GET",
       path: /^\/fitnessstats-service\/activity$/,
       schema: "progressSummary",
       handle: (_, params) => {
@@ -2893,8 +2910,8 @@ function routes(): Route[] {
         const metric = params.get("metric") ?? "distance";
         const runs = w().runs.filter((r) => r.plan.date >= s && r.plan.date <= e);
         const value = (r: DemoRun) =>
-          metric === "duration"
-            ? r.summary.duration * 1000
+          metric === "duration" || metric === "movingDuration"
+            ? (metric === "movingDuration" ? r.summary.movingDuration : r.summary.duration) * 1000
             : metric === "elevationGain"
               ? r.summary.elevationGain * 100
               : metric === "calories"

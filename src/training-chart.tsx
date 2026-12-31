@@ -5,6 +5,7 @@ import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { daysUpTo } from "@/lib/dates.ts";
+import { nightlyHrvValue } from "@/lib/chart-data.ts";
 import { newestOnly } from "@/lib/newest.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
@@ -221,16 +222,13 @@ export function TrainingChart({
         if (score != null && score > 0) readiness = Math.round(score);
       }
 
-      // HRV nightly value
+      // HRV nightly value: a null lastNightAvg is a gap, never the
+      // weekly average plotted as a nightly point
       let hrv: number | null = null;
       let hrvStatus: string | null = null;
       if (hEntry) {
-        const val =
-          (hEntry.lastNightAvg as number) ??
-          (hEntry.hrvValue as number) ??
-          (hEntry.nightlyAvg as number) ??
-          (hEntry.weeklyAvg as number);
-        if (val != null && val > 0) hrv = Math.round(val);
+        const val = nightlyHrvValue(hEntry);
+        if (val !== null) hrv = Math.round(val);
         if (hEntry.status) hrvStatus = hEntry.status as string;
       }
 
@@ -334,7 +332,6 @@ export function TrainingChart({
                 strokeWidth={2}
                 dot={{ r: 2.5 }}
                 type="monotone"
-                connectNulls
               />
             </LineChart>
           </ChartContainer>

@@ -14,6 +14,7 @@ import {
   Steps,
 } from "../src/components/workout-steps.tsx";
 import { xTicks } from "../src/dashboard-view.tsx";
+import { hrZonesChartModel, nightlyHrvValue } from "../src/lib/chart-data.ts";
 import { formatDate } from "../src/lib/dates.ts";
 import { shapeStress } from "../src/lib/shape.ts";
 import { formatPace as plannerPace } from "../src/run-planner.tsx";
@@ -234,6 +235,84 @@ describe("what Garmin has no value for", () => {
     for (const no of none) {
       expect(step("time", no)).toBe("Run");
       expect(step("distance", no)).toBe("Run");
+    }
+  });
+});
+
+
+describe("HRV nightly points", () => {
+  it("a null lastNightAvg is a gap, never the weekly average", () => {
+    expect(nightlyHrvValue({ lastNightAvg: null, weeklyAvg: 55 })).toBeNull();
+    expect(nightlyHrvValue({ weeklyAvg: 55 })).toBeNull();
+    expect(nightlyHrvValue({ lastNightAvg: 0, weeklyAvg: 55 })).toBeNull();
+    expect(nightlyHrvValue({ lastNightAvg: 50, weeklyAvg: 55 })).toBe(50);
+    // Alternate nightly field names are still nightly, not weekly
+    expect(nightlyHrvValue({ lastNightAvg: null, hrvValue: 48, weeklyAvg: 55 })).toBe(48);
+  });
+});
+
+describe("HR zones chart model", () => {
+  const zones = [
+    { zoneNumber: 1, secsInZone: 488, zoneLowBoundary: 129 },
+    { zoneNumber: 2, secsInZone: 212, zoneLowBoundary: 143 },
+  ];
+
+  it("percentages are of the activity when duration is known", () => {
+    const model = hrZonesChartModel({
+      zones,
+      totalSecondsInZones: 700,
+      activityDurationSeconds: 2700,
+      belowZone1Seconds: 2000,
+    });
+    expect(model.unavailable).toBeNull();
+    expect(model.totalLabel).toBe("Total");
+    expect(model.totalSeconds).toBe(2700);
+    expect(model.warning).toBeNull();
+    expect(model.points[0]).toMatchObject({ zone: "Below Zone 1", percentageBasis: "activity" });
+    expect(model.points[1]!.percentage).toBeCloseTo((488 / 2700) * 100);
+  });
+
+  it("duration unavailable: zoned time is labeled, never presented as total", () => {
+    const model = hrZonesChartModel({
+      zones,
+      totalSecondsInZones: 700,
+      activityDurationSeconds: null,
+      belowZone1Seconds: null,
+    });
+    expect(model.totalLabel).toBe("Zoned time");
+    expect(model.totalSeconds).toBe(700);
+    expect(model.warning).toContain("percentages are of zoned time only");
+    expect(model.warning).toContain("below-Zone-1 time is unknown");
+    expect(model.points.every((p) => p.percentageBasis === "zoned time")).toBe(true);
+    expect(model.points.some((p) => p.zoneNumber === 0)).toBe(false);
+  });
+
+  it("zone seconds past the duration use the zoned basis with a warning", () => {
+    const model = hrZonesChartModel({
+      zones,
+      totalSecondsInZones: 700,
+      activityDurationSeconds: 600,
+      belowZone1Seconds: null,
+    });
+    expect(model.totalLabel).toBe("Zoned time");
+    expect(model.warning).toContain("exceed the activity duration");
+    expect(model.points.every((p) => p.percentageBasis === "zoned time")).toBe(true);
+  });
+
+  it("missing, zeroed or invalid zones are unavailable, not renormalized", () => {
+    for (const result of [
+      null,
+      { zones: [], unavailableReason: "no zones" },
+      {
+        zones: zones.map((z) => ({ ...z, secsInZone: 0 })),
+        totalSecondsInZones: null,
+        unavailableReason: "zeroed",
+      },
+      { zones: [{ zoneNumber: 1, secsInZone: -5, zoneLowBoundary: 129 }] },
+    ]) {
+      const model = hrZonesChartModel(result as never);
+      expect(model.points).toEqual([]);
+      expect(model.unavailable).toBeTruthy();
     }
   });
 });

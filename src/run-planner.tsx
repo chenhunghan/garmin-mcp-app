@@ -4,6 +4,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { bodyBatteryHigh } from "@/lib/body-battery.ts";
+import { nightlyHrvValue } from "@/lib/chart-data.ts";
 import { formatDate } from "@/lib/dates.ts";
 import { anchorDate, anchorSuffix, rangeLabel, type ToolArgs } from "@/lib/tool-args.ts";
 
@@ -215,22 +216,25 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
       const obj = data.hrv as { hrvSummaries?: HrvEntry[]; entries?: HrvEntry[] };
       entries = obj.hrvSummaries ?? obj.entries ?? [];
     }
+    // A null lastNightAvg stays as a gap point (hrv: null): the weekly
+    // average is never plotted as a nightly reading, and dropping the
+    // day would compress the time axis around the gap
     return entries
       .map((e) => {
         const dateStr = e.calendarDate ?? e.date ?? "";
-        const value = e.lastNightAvg ?? e.hrvValue ?? e.nightlyAvg ?? e.weeklyAvg;
-        if (!dateStr || value == null || value <= 0) return null;
+        if (!dateStr) return null;
+        const value = nightlyHrvValue(e as Record<string, unknown>);
         return {
           label: dateLabel(dateStr),
           date: dateStr,
-          hrv: Math.round(value),
+          hrv: value !== null ? Math.round(value) : null,
         };
       })
       .filter(Boolean)
       .sort((a, b) => (a!.date < b!.date ? -1 : a!.date > b!.date ? 1 : 0)) as Array<{
       label: string;
       date: string;
-      hrv: number;
+      hrv: number | null;
     }>;
   }, [data]);
 
@@ -429,7 +433,7 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
             </span>
           </CardHeader>
           <CardContent>
-            {hrvData.length === 0 ? (
+            {hrvData.every((d) => d.hrv === null) ? (
               <div className="flex items-center justify-center h-[160px] text-sm text-muted-foreground">
                 {failed("HRV") ? NOT_LOADED : "No HRV data available"}
               </div>
@@ -453,7 +457,6 @@ export function RunPlanner({ callTool, args }: { callTool: CallToolFn; args?: To
                     strokeWidth={2}
                     dot={{ r: 2.5 }}
                     type="monotone"
-                    connectNulls
                   />
                 </LineChart>
               </ChartContainer>

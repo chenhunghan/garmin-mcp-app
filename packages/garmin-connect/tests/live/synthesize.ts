@@ -55,6 +55,50 @@ const DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]
 const randomFactor = () =>
   Math.random() < 0.5 ? 0.6 + Math.random() * 0.25 : 1.15 + Math.random() * 0.25;
 
+const PR_TYPE_KEYS = [
+  "id",
+  "typeId",
+  "prTypeId",
+  "key",
+  "labelKey",
+  "prTypeLabelKey",
+  "name",
+  "sport",
+  "sportType",
+  "activityType",
+] as const;
+const PR_SPORT_KEYS = ["sportTypeKey", "typeKey", "key"] as const;
+
+/** One prtypes entry reduced to its id/key/sport-type fields. */
+function prTypeOnly(entry: unknown): unknown {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+  const out: Record<string, unknown> = {};
+  for (const k of PR_TYPE_KEYS) {
+    const v = (entry as Record<string, unknown>)[k];
+    if (v === undefined) continue;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const sport: Record<string, unknown> = {};
+      for (const sk of PR_SPORT_KEYS) {
+        const sv = (v as Record<string, unknown>)[sk];
+        if (typeof sv === "string") sport[sk] = sv;
+      }
+      out[k] = sport;
+    } else if (typeof v === "string" || typeof v === "number" || v === null) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/** A prtypes body (list, or { prTypes: [...] }) with only catalog fields. */
+function prTypesOnly(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(prTypeOnly);
+  if (body && typeof body === "object" && Array.isArray((body as { prTypes?: unknown }).prTypes)) {
+    return { prTypes: (body as { prTypes: unknown[] }).prTypes.map(prTypeOnly) };
+  }
+  return body;
+}
+
 /**
  * @param keepIds fake IDs from the sanitizer, which request URLs depend on
  * @param window epoch-ms range that synthetic timestamps are drawn from
@@ -130,5 +174,13 @@ export function makeSynthesizer(keepIds: Set<number>, window: { from: number; to
     return v;
   }
 
-  return (body: unknown, fixture: string) => synth(body, "", fixture);
+  return (body: unknown, fixture: string) =>
+    // A catalog of record-type definitions, not account data: its small
+    // integer ids and label keys ARE the structure, and scaling either
+    // would make the captured fixture useless for labeling records.
+    // But the body is never kept verbatim: only id/key/sport-type fields
+    // survive, so account data Garmin might nest beside the catalog
+    // (profile IDs, names, URLs) cannot be committed in the fixture.
+    // (The display name in its request URL is scrubbed by sanitize.ts.)
+    fixture === "personalRecordTypes" ? prTypesOnly(body) : synth(body, "", fixture);
 }

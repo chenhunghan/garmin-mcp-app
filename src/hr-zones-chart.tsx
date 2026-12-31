@@ -5,21 +5,16 @@ import type { ChartConfig } from "@/components/ui/chart.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import type { ToolArgs } from "@/lib/tool-args.ts";
 import { resolveActivity } from "@/lib/activity.ts";
+import { hrZonesChartModel, type HrZonePoint } from "@/lib/chart-data.ts";
 
-interface RawHrZone {
-  zoneNumber: number;
-  secsInZone: number;
-  zoneLowBoundary: number;
-}
-
-interface HrZonePoint {
-  zone: string;
-  zoneNumber: number;
-  seconds: number;
-  minutes: number;
-  zoneLowBoundary: number;
-  formatted: string;
-  percentage: number;
+interface HrZonesResult {
+  zones?: Array<{ zoneNumber: number; secsInZone: number; zoneLowBoundary: number }>;
+  totalSecondsInZones?: number | null;
+  activityDurationSeconds?: number | null;
+  belowZone1Seconds?: number | null;
+  zonedSecondsExceedDurationSeconds?: number;
+  unavailableReason?: string;
+  note?: string;
 }
 
 const ZONE_COLORS = [
@@ -33,13 +28,6 @@ const ZONE_COLORS = [
 const chartConfig = {
   minutes: { label: "Time", color: "var(--chart-1)" },
 } satisfies ChartConfig;
-
-function formatSecsToMMSS(secs: number): string {
-  const totalSecs = Math.round(secs);
-  const m = Math.floor(totalSecs / 60);
-  const s = totalSecs % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
 
 function formatDuration(seconds: number): string {
   if (!seconds || seconds <= 0) return "0:00";
@@ -63,22 +51,29 @@ function CustomTooltip({
 
   return (
     <div className="min-w-[160px] rounded-lg border border-border/50 bg-background px-2 py-1.5 text-[10px] leading-tight shadow-xl">
-      <div className="font-medium text-[11px]">Zone {p.zoneNumber}</div>
-      <div className="text-muted-foreground">{p.zoneLowBoundary}+ bpm</div>
+      <div className="font-medium text-[11px]">
+        {p.zoneNumber === 0 ? "Below Zone 1" : `Zone ${p.zoneNumber}`}
+      </div>
+      {p.zoneNumber > 0 && <div className="text-muted-foreground">{p.zoneLowBoundary}+ bpm</div>}
 
       <div className="mt-1 grid gap-px">
         <div className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <span
               className="inline-block h-2 w-2 shrink-0 rounded-[2px]"
-              style={{ backgroundColor: ZONE_COLORS[p.zoneNumber - 1] ?? ZONE_COLORS[0] }}
+              style={{
+                backgroundColor:
+                  p.zoneNumber === 0
+                    ? "var(--muted-foreground)"
+                    : (ZONE_COLORS[p.zoneNumber - 1] ?? ZONE_COLORS[0]),
+              }}
             />
             Time
           </span>
           <span className="font-mono font-medium tabular-nums">{formatDuration(p.seconds)}</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-muted-foreground">% of total</span>
+          <span className="text-muted-foreground">% of {p.percentageBasis}</span>
           <span className="font-mono font-medium tabular-nums">{p.percentage.toFixed(1)}%</span>
         </div>
       </div>
@@ -102,10 +97,15 @@ export function HrZonesChart({
   const [error, setError] = useState<string | null>(null);
   const [activityName, setActivityName] = useState<string | null>(null);
   const [totalSeconds, setTotalSeconds] = useState(0);
+  const [totalLabel, setTotalLabel] = useState("Total");
+  const [warning, setWarning] = useState<string | null>(null);
 
   const fetchHrZones = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setWarning(null);
+    setTotalSeconds(0);
+    setData([]);
     try {
       // The requested activity, else the most recent
       const activity = await resolveActivity(callTool, args);
@@ -117,27 +117,21 @@ export function HrZonesChart({
       setActivityName([activity.name ?? "Activity", activity.date].filter(Boolean).join(" · "));
 
       // Fetch HR zones for that activity
-      const zonesResult = await callTool("get-activity-hr-zones", { activityId });
-      if (!Array.isArray(zonesResult) || zonesResult.length === 0) {
-        setError("No HR zone data available for this activity");
+      const zonesResult = (await callTool("get-activity-hr-zones", {
+        activityId,
+      })) as HrZonesResult | null;
+      // Percentages are of the whole activity only when its duration is
+      // known; otherwise the model labels them as of zoned time and
+      // warns, instead of presenting the zoned total as the total
+      const model = hrZonesChartModel(zonesResult);
+      if (model.unavailable) {
+        setError(model.unavailable);
         return;
       }
-
-      const zones = zonesResult as unknown as RawHrZone[];
-      const total = zones.reduce((sum, z) => sum + (z.secsInZone ?? 0), 0);
-      setTotalSeconds(total);
-
-      const points: HrZonePoint[] = zones.map((z) => ({
-        zone: `Zone ${z.zoneNumber} (${z.zoneLowBoundary}+ bpm)`,
-        zoneNumber: z.zoneNumber,
-        seconds: z.secsInZone,
-        minutes: z.secsInZone / 60,
-        zoneLowBoundary: z.zoneLowBoundary,
-        formatted: formatSecsToMMSS(z.secsInZone),
-        percentage: total > 0 ? (z.secsInZone / total) * 100 : 0,
-      }));
-
-      setData(points);
+      setTotalSeconds(model.totalSeconds);
+      setTotalLabel(model.totalLabel);
+      setWarning(model.warning);
+      setData(model.points);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load HR zone data");
     } finally {
@@ -157,9 +151,12 @@ export function HrZonesChart({
         </CardTitle>
         {totalSeconds > 0 && (
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-            <span>Total: {formatDuration(totalSeconds)}</span>
+            <span>
+              {totalLabel}: {formatDuration(totalSeconds)}
+            </span>
           </div>
         )}
+        {warning && <div className="text-[11px] text-destructive">{warning}</div>}
       </CardHeader>
       <CardContent>
         {loading && (
@@ -226,7 +223,11 @@ export function HrZonesChart({
                 {data.map((entry) => (
                   <Cell
                     key={entry.zoneNumber}
-                    fill={ZONE_COLORS[entry.zoneNumber - 1] ?? ZONE_COLORS[0]}
+                    fill={
+                      entry.zoneNumber === 0
+                        ? "var(--muted-foreground)"
+                        : (ZONE_COLORS[entry.zoneNumber - 1] ?? ZONE_COLORS[0])
+                    }
                   />
                 ))}
               </Bar>

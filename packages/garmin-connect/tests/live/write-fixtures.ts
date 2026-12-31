@@ -48,7 +48,7 @@ for (const [name, exchanges] of Object.entries(raw)) {
   if (KEEP.has(name)) continue;
   const clean = exchanges
     .map((e) => ({ ...e, body: dropPlanItems(e.body) }))
-    .map((e) => sanitizeExchange(e, identity))
+    .map((e) => sanitizeExchange(e, identity, name))
     .map((e) => ({ ...e, body: synthesize(e.body, name) }));
   assertClean(name, clean, identity);
   await writeFile(join(OUT, `${name}.json`), JSON.stringify(clean, null, 2) + "\n");

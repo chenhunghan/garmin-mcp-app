@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dropPlanItems } from "./live/sanitize.ts";
+import { dropPlanItems, sanitizeExchange } from "./live/sanitize.ts";
+import { makeSynthesizer } from "./live/synthesize.ts";
+import { responseSchemas } from "./schemas.ts";
+import { handwrittenSchemas } from "./handwritten-schemas.ts";
 import { endpoints, makeContext } from "./live/endpoints.ts";
 
 describe("dropPlanItems", () => {
@@ -52,5 +55,88 @@ describe("activeTrainingPlans discovery", () => {
     discover(null, ctx);
     expect(ctx.adaptivePlanId).toBeUndefined();
     expect(ctx.phasedPlanId).toBeUndefined();
+  });
+});
+
+describe("personalRecordTypes capture drop-in", () => {
+  it("is not handwritten, so fixtures:update/schemas:generate can replace it", () => {
+    expect(handwrittenSchemas).not.toHaveProperty("personalRecordTypes");
+    expect(responseSchemas.personalRecordTypes).toBeDefined();
+  });
+
+  it("schema tolerates field-name variants but requires id + label key", () => {
+    const schema = responseSchemas.personalRecordTypes!;
+    expect(schema.safeParse([{ id: 3, key: "pr.label.5k.run", sport: "RUNNING" }]).success).toBe(
+      true,
+    );
+    expect(
+      schema.safeParse([
+        { typeId: 3, prTypeLabelKey: "pr.label.5k.run", sportType: { typeKey: "running" } },
+      ]).success,
+    ).toBe(true);
+    expect(schema.safeParse({ prTypes: [{ id: 3, key: "pr.label.5k.run" }] }).success).toBe(true);
+    // String type ids are tolerated (the shaper coerces them)
+    expect(schema.safeParse([{ id: "3", key: "pr.label.5k.run" }]).success).toBe(true);
+    expect(schema.safeParse({ prTypes: [{ id: "3", key: "pr.label.5k.run" }] }).success).toBe(true);
+    expect(schema.safeParse([{ sport: "RUNNING" }]).success).toBe(false);
+    expect(schema.safeParse([{ id: 3 }]).success).toBe(false);
+    // The { prTypes } branch has the same id+label refinement
+    expect(schema.safeParse({ prTypes: [{}] }).success).toBe(false);
+    expect(schema.safeParse({ prTypes: [{ id: 3 }] }).success).toBe(false);
+    expect(schema.safeParse({ prTypes: [{ key: "pr.label.5k.run" }] }).success).toBe(false);
+  });
+
+  it("synthesizer leaves the type catalog's ids and keys intact", () => {
+    const synthesize = makeSynthesizer(new Set(), { from: 0, to: 1 });
+    const body = [{ id: 5, key: "pr.label.half.marathon.run", sport: "RUNNING" }];
+    expect(synthesize(body, "personalRecordTypes")).toEqual(body);
+  });
+
+  it("synthesizer keeps only id/key/sport fields, never the verbatim body", () => {
+    const synthesize = makeSynthesizer(new Set(), { from: 0, to: 1 });
+    const body = [
+      {
+        id: 5,
+        key: "pr.label.half.marathon.run",
+        sport: { sportTypeKey: "running", userId: 42, displayName: "someone" },
+        userProfilePk: 42,
+        accountId: 43,
+        displayName: "someone",
+        profileImageUrl: "https://example.com/a.png",
+      },
+    ];
+    expect(synthesize(body, "personalRecordTypes")).toEqual([
+      {
+        id: 5,
+        key: "pr.label.half.marathon.run",
+        sport: { sportTypeKey: "running" },
+      },
+    ]);
+    const wrapped = synthesize({ prTypes: body, userId: 42 }, "personalRecordTypes") as Record<
+      string,
+      unknown
+    >;
+    expect(wrapped).toEqual({
+      prTypes: [{ id: 5, key: "pr.label.half.marathon.run", sport: { sportTypeKey: "running" } }],
+    });
+  });
+
+  it("scrubber does not truncate the prtypes catalog at 20 types", () => {
+    const types = Array.from({ length: 25 }, (_, i) => ({
+      id: i + 1,
+      key: `pr.label.type${i + 1}`,
+      sport: "RUNNING",
+    }));
+    const exchange = {
+      method: "GET",
+      url: "https://connectapi.garmin.com/personalrecord-service/personalrecordtype/prtypes/test-user",
+      status: 200,
+      body: types,
+    };
+    const clean = sanitizeExchange(exchange, new Map(), "personalRecordTypes");
+    expect(clean.body).toHaveLength(25);
+    // Other fixtures keep the cap
+    const capped = sanitizeExchange(exchange, new Map(), "activities");
+    expect(capped.body).toHaveLength(20);
   });
 });

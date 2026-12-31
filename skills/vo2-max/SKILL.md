@@ -64,8 +64,9 @@ Notes:
 - Trend the precise VO2 max value and report precise start/end; a
   rounded flip (47→46) can be a <1.0 drift crossing a rounding
   boundary, not a drop.
-- `get-user-settings` weight is current-only. It cannot show weight
-  change; ask the user, or mark the weight confounder unverified.
+- `get-user-settings` weight is current-only; check `get-weigh-ins`
+  over the same window for weight history, and if no weigh-ins exist
+  ask the user or mark the weight confounder unverified.
 - Max HR is `maxHeartRateUsed` in the zones payload (settings has no
   max-HR field) and its provenance is not exposed — measured,
   auto-detected, and age-predicted look identical. Give bpm targets
@@ -74,8 +75,9 @@ Notes:
   targets for maximal intervals.
 
 - Single-point changes are noise; judge direction over 6+ weeks.
-- Ask whether weight changed before crediting fitness for a
-  relative-value rise; the settings payload cannot answer this.
+- Check `get-weigh-ins` or ask whether weight changed before crediting
+  fitness for a relative-value rise; `get-user-settings` alone cannot
+  answer this.
 - Check intensity mix with the classification rules below: count
   VO2MAX-labelled sessions separately from other hard-classified
   sessions. A block can have several hard sessions yet zero

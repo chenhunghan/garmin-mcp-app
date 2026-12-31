@@ -372,6 +372,7 @@ describe("buildCoursePayload", () => {
       privacy: "public",
       allowedPrivacyList: ["public"],
       privacyType: "public",
+      privacyRule: { typeId: 1, typeKey: "public" },
       description: "Imported surprise",
       userProfilePk: 555,
     };
@@ -381,6 +382,7 @@ describe("buildCoursePayload", () => {
     expect(payload).not.toHaveProperty("privacy");
     expect(payload).not.toHaveProperty("allowedPrivacyList");
     expect(payload).not.toHaveProperty("privacyType");
+    expect(payload).not.toHaveProperty("privacyRule");
     expect(payload).not.toHaveProperty("description");
     // Owner IDs stay: the save may require them from the import record.
     expect(payload.userProfilePk).toBe(555);
@@ -832,6 +834,64 @@ describe("createCourseFromGpx privacy/activity verification", () => {
     const result = await createCourseFromGpx(client, { gpx: GPX });
     expect(result.privacy).toBe("public");
     expect(result.note).toMatch(/WARNING.*as public, not private/);
+  });
+
+  it("reads privacyRule object from Garmin's save response", async () => {
+    const priv = fakeClient({
+      createCourse: vi.fn(async () => ({
+        courseId: 7,
+        privacyRule: { typeId: 2, typeKey: "private" },
+        activityTypePk: 99,
+      })),
+    });
+    const privResult = await createCourseFromGpx(priv, { gpx: GPX });
+    expect(privResult.privacy).toBe("private");
+    expect(privResult.note).toMatch(/Garmin confirmed it as a private trail_running course/);
+
+    const pub = fakeClient({
+      createCourse: vi.fn(async () => ({
+        courseId: 7,
+        privacyRule: { typeId: 1, typeKey: "public" },
+        activityTypePk: 99,
+      })),
+    });
+    const pubResult = await createCourseFromGpx(pub, { gpx: GPX });
+    expect(pubResult.privacy).toBe("public");
+    expect(pubResult.note).toMatch(/WARNING.*as public, not private/);
+
+    const pubIdOnly = fakeClient({
+      createCourse: vi.fn(async () => ({
+        courseId: 7,
+        privacyRule: { typeId: 1 },
+        activityTypePk: 99,
+      })),
+    });
+    const pubIdResult = await createCourseFromGpx(pubIdOnly, { gpx: GPX });
+    expect(pubIdResult.privacy).toBe("not private (rulePK 1)");
+    expect(pubIdResult.note).toMatch(/WARNING.*not private \(rulePK 1\)/);
+  });
+
+  it("still reports unconfirmed privacy when activity type also mismatches", async () => {
+    const client = fakeClient({
+      createCourse: vi.fn(async () => ({ courseId: 7, activityTypePk: 1 })),
+    });
+    const result = await createCourseFromGpx(client, { gpx: GPX });
+    expect(result.privacy).toBe("not-confirmed");
+    expect(result.activityType).toBe("running");
+    expect(result.note).toMatch(/did not confirm private/);
+    expect(result.note).toMatch(/set it to private if it is not/);
+    expect(result.note).toMatch(/WARNING.*activity type as running, not trail_running/);
+  });
+
+  it("still reports unconfirmed activity type when privacy also mismatches", async () => {
+    const client = fakeClient({
+      createCourse: vi.fn(async () => ({ courseId: 7, rulePK: 1 })),
+    });
+    const result = await createCourseFromGpx(client, { gpx: GPX });
+    expect(result.privacy).toBe("not private (rulePK 1)");
+    expect(result.activityType).toBeNull();
+    expect(result.note).toMatch(/did not confirm trail_running/);
+    expect(result.note).toMatch(/WARNING.*not private \(rulePK 1\)/);
   });
 
   it("softens to not-confirmed when the response carries neither field", async () => {

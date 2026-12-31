@@ -617,6 +617,7 @@ export function buildCoursePayload(
   delete payload.privacy;
   delete payload.allowedPrivacyList;
   delete payload.privacyType;
+  delete payload.privacyRule;
   const trimmed = description?.trim();
   if (trimmed) {
     payload.description = trimmed;
@@ -656,11 +657,28 @@ function verifyCreatedCourse(
   const warnings: string[] = [];
   const unconfirmed: string[] = [];
 
-  // Privacy: rulePK is the field the save sends; privacy/privacyType are
-  // the names other Garmin records carry it under.
+  // Privacy: rulePK is the field the save sends; privacyRule, privacy and
+  // privacyType are the names other Garmin records carry it under.
   let privacy: string | undefined;
-  const rulePk = validId(created.rulePK);
-  if (rulePk !== undefined) {
+  const privacyRule =
+    created.privacyRule &&
+    typeof created.privacyRule === "object" &&
+    !Array.isArray(created.privacyRule)
+      ? (created.privacyRule as { typeId?: unknown; typeKey?: unknown })
+      : undefined;
+  const rulePk = validId(created.rulePK) ?? validId(privacyRule?.typeId);
+  const privacyRuleKey =
+    typeof privacyRule?.typeKey === "string" && privacyRule.typeKey.trim()
+      ? privacyRule.typeKey.trim().toLowerCase()
+      : undefined;
+  if (privacyRuleKey !== undefined) {
+    privacy =
+      privacyRuleKey !== "private"
+        ? privacyRuleKey
+        : rulePk === undefined || rulePk === RULE_PRIVATE
+          ? "private"
+          : `not private (rulePK ${rulePk})`;
+  } else if (rulePk !== undefined) {
     privacy = rulePk === RULE_PRIVATE ? "private" : `not private (rulePK ${rulePk})`;
   } else {
     for (const key of ["privacy", "privacyType"] as const) {
@@ -806,13 +824,13 @@ export async function createCourseFromGpx(client: CourseClient, args: CreateCour
     typeKeyById,
   );
   const confirmation =
-    warnings.length > 0
-      ? ""
+    warnings.length === 0 && unconfirmed.length === 0
+      ? `Garmin confirmed it as a private ${activityType} course. `
       : unconfirmed.length > 0
         ? `Private and ${activityType} were requested, but Garmin's response did not confirm ` +
           `${unconfirmed.join(" or ")}: tell the user to check the course in the Garmin ` +
           "Connect app (and set it to private if it is not) before sharing it. "
-        : `Garmin confirmed it as a private ${activityType} course. `;
+        : "";
 
   return {
     courseId: createdId,

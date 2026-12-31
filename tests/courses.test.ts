@@ -95,12 +95,14 @@ describe("validateCreateCourse", () => {
     expect(validateCreateCourse({ gpx })).toEqual({ name: "Loop" });
   });
 
-  it("only counts track points with both lat and lon attributes", () => {
+  it("rejects a track point missing lat or lon, naming the point", () => {
     const gpx =
       `<gpx><trk><name>Loop</name><trkseg>` +
       `<trkpt lat="1"/><trkpt lon="2"/><trkpt lat="" lon="2"/><trkpt lat="1" lon="2"/>` +
       `</trkseg></trk></gpx>`;
-    expect(() => validateCreateCourse({ gpx })).toThrow(/1 track point/);
+    expect(() => validateCreateCourse({ gpx })).toThrow(
+      /Track point 1 has invalid coordinates \(lat=1, lon=\(missing\)\).*Nothing was sent to Garmin/s,
+    );
   });
 
   it("hints at converting a route when only route points are present", () => {
@@ -170,8 +172,10 @@ describe("coordinate validation", () => {
     ["prefixed lat is not lat", `<trkpt g:lat="60.1" lon="24.9"/>`],
     ["lat inside another attribute value", `<trkpt note="lat='60.1'" lon="24.9"/>`],
     ["unquoted lat", `<trkpt lat=60.1 lon="24.9"/>`],
-  ])("does not count a point with %s", (_label, bad) => {
-    expect(() => validateCreateCourse({ gpx: withPoints(good + bad) })).toThrow(/1 track point/);
+  ])("rejects a point with %s before sending", (_label, bad) => {
+    expect(() => validateCreateCourse({ gpx: withPoints(good + bad) })).toThrow(
+      /Track point 2 has invalid coordinates.*Nothing was sent to Garmin/s,
+    );
   });
 
   it("counts boundary coordinates, but not exponent notation", () => {
@@ -180,7 +184,72 @@ describe("coordinate validation", () => {
     // GPX coordinates are XML Schema decimals; 1.8e2 is not one.
     expect(() =>
       validateCreateCourse({ gpx: withPoints(`${good}<trkpt lat="60.2" lon="1.8e2"/>`) }),
-    ).toThrow(/1 track point/);
+    ).toThrow(/invalid coordinates \(lat=60\.2, lon=1\.8e2\)/);
+    // Just past each boundary is out of range.
+    expect(() =>
+      validateCreateCourse({ gpx: withPoints(`${good}<trkpt lat="-90.0001" lon="24.9"/>`) }),
+    ).toThrow(/invalid coordinates \(lat=-90\.0001, lon=24\.9\)/);
+    expect(() =>
+      validateCreateCourse({ gpx: withPoints(`${good}<trkpt lat="60.2" lon="180.0001"/>`) }),
+    ).toThrow(/invalid coordinates \(lat=60\.2, lon=180\.0001\)/);
+  });
+
+  it("names the first invalid point among otherwise valid points", () => {
+    // Live 2026-12-31: lat=91 among valid points reached Garmin, which
+    // rejected the save with a raw DTO dump in the error.
+    const gpx = withPoints(`${good}<trkpt lat="91" lon="24.9"/><trkpt lat="60.2" lon="25"/>`);
+    expect(() => validateCreateCourse({ gpx })).toThrow(
+      /Track point 2 has invalid coordinates \(lat=91, lon=24\.9\); lat must be a number -90\.\.90 and lon a number -180\.\.180\. Nothing was sent to Garmin\./,
+    );
+  });
+
+  it("counts the invalid point's position across segments", () => {
+    const gpx =
+      `<gpx><trk><name>Loop</name><trkseg>${good}<trkpt lat="60.2" lon="25"/></trkseg>` +
+      `<trkseg><trkpt lat="60.3" lon="181"/></trkseg></trk></gpx>`;
+    expect(() => validateCreateCourse({ gpx })).toThrow(
+      /Track point 3 has invalid coordinates \(lat=60\.3, lon=181\)/,
+    );
+  });
+
+  it("validates a track point in an over-long tag the scanner discards", () => {
+    // The tag is over MAX_TAG_LENGTH, so the scanner discards it — but
+    // Garmin's parser would still see the point and reject the course.
+    const long = `<trkpt lat="91" lon="24.9" note="${"x".repeat(5000)}"/>`;
+    expect(() =>
+      validateCreateCourse({ gpx: withPoints(`${good}${long}<trkpt lat="60.2" lon="25"/>`) }),
+    ).toThrow(/Track point 2 has invalid coordinates \(lat=91, lon=24\.9\)/);
+    // A valid over-long point counts, and keeps later indexes honest.
+    const longValid = `<trkpt lat="60.15" lon="24.95" note="${"x".repeat(5000)}"/>`;
+    expect(() =>
+      validateCreateCourse({ gpx: withPoints(`${good}${longValid}<trkpt lat="91" lon="24.9"/>`) }),
+    ).toThrow(/Track point 3 has invalid coordinates \(lat=91, lon=24\.9\)/);
+  });
+
+  it("rejects a namespace-prefixed point with invalid coordinates", () => {
+    const gpx =
+      `<g:gpx><g:trk><g:name>Loop</g:name><g:trkseg>` +
+      `<g:trkpt lat="60.1" lon="24.9"/><g:trkpt lat="91" lon="24.9"/>` +
+      `</g:trkseg></g:trk></g:gpx>`;
+    expect(() => validateCreateCourse({ gpx })).toThrow(
+      /Track point 2 has invalid coordinates \(lat=91, lon=24\.9\)/,
+    );
+  });
+
+  it("names an over-long coordinate value as too long, not empty", () => {
+    const gpx = withPoints(`${good}<trkpt lat="${"9".repeat(100)}" lon="24.9"/>`);
+    expect(() => validateCreateCourse({ gpx })).toThrow(
+      /invalid coordinates \(lat=\(too long\), lon=24\.9\)/,
+    );
+  });
+
+  it("ignores invalid coordinates outside the track", () => {
+    // Waypoints and route points are not imported as the course track, so
+    // their coordinates do not reject an otherwise valid GPX.
+    const gpx =
+      `<gpx><wpt lat="91" lon="999"/><rte><rtept lat="91" lon="999"/></rte>` +
+      `<trk><name>Loop</name><trkseg>${good}<trkpt lat="60.2" lon="25"/></trkseg></trk></gpx>`;
+    expect(validateCreateCourse({ gpx })).toEqual({ name: "Loop" });
   });
 
   it("counts track points only under trk/trkseg, route points only under rte", () => {
@@ -537,8 +606,8 @@ describe("mergeTrackSegments", () => {
   const pt = (lat: string) => `<trkpt lat="${lat}" lon="24.9"><ele>10</ele></trkpt>`;
 
   it("returns a single-segment GPX unchanged", () => {
-    expect(mergeTrackSegments(GPX)).toEqual({ gpx: GPX, segments: 1 });
-    expect(mergeTrackSegments("<gpx/>")).toEqual({ gpx: "<gpx/>", segments: 0 });
+    expect(mergeTrackSegments(GPX)).toEqual({ gpx: GPX, segments: 1, tracks: 1 });
+    expect(mergeTrackSegments("<gpx/>")).toEqual({ gpx: "<gpx/>", segments: 0, tracks: 0 });
   });
 
   it("concatenates segments in document order, points verbatim", () => {
@@ -561,6 +630,7 @@ describe("mergeTrackSegments", () => {
       `<trk><name>B</name><trkseg>${pt("60.2")}</trkseg><trkseg>${pt("60.3")}</trkseg></trk></gpx>`;
     const merged = mergeTrackSegments(gpx);
     expect(merged.segments).toBe(3);
+    expect(merged.tracks).toBe(2);
     expect(merged.gpx).toBe(
       `<gpx><trk><name>A</name><trkseg>${pt("60.1")}${pt("60.2")}${pt("60.3")}</trkseg></trk></gpx>`,
     );
@@ -571,6 +641,7 @@ describe("mergeTrackSegments", () => {
     expect(mergeTrackSegments(gpx)).toEqual({
       gpx: `<gpx><trk><trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`,
       segments: 2,
+      tracks: 1,
     });
   });
 
@@ -588,7 +659,7 @@ describe("mergeTrackSegments", () => {
     const gpx =
       `<gpx><!-- <trkseg>${pt("60.9")}</trkseg> --><trk><name><![CDATA[<trkseg>]]></name>` +
       `<trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`;
-    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1 });
+    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1, tracks: 1 });
   });
 
   it("does not let a <trk> inside extensions hijack the merge", () => {
@@ -605,7 +676,7 @@ describe("mergeTrackSegments", () => {
 
   it("leaves a nested <trk> untouched instead of duplicating its segment", () => {
     const gpx = `<gpx><trk><trk><trkseg>${pt("60.1")}</trkseg></trk><trkseg>${pt("60.2")}</trkseg></trk></gpx>`;
-    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1 });
+    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1, tracks: 1 });
   });
 
   it("rejects when a segment tag is too long to scan", () => {
@@ -1190,7 +1261,31 @@ describe("createCourseFromGpx privacy/activity verification", () => {
       `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/>` +
         `<trkpt lat="60.2" lon="25.0"/></trkseg></trk></gpx>`,
     );
-    expect(result.note).toMatch(/2 track segments, merged into one track/);
+    // Two tracks, not two segments: the note must say so.
+    expect(result.note).toMatch(/The GPX had 2 tracks, merged into one track/);
+    expect(result.note).not.toMatch(/track segments/);
+  });
+
+  it("names both counts in the note when tracks hold several segments", async () => {
+    const multi =
+      `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/></trkseg>` +
+      `<trkseg><trkpt lat="60.2" lon="25.0"/></trkseg></trk>` +
+      `<trk><trkseg><trkpt lat="60.3" lon="25.1"/></trkseg></trk></gpx>`;
+    const client = fakeClient();
+    const result = await createCourseFromGpx(client, { gpx: multi });
+    expect(result.note).toMatch(/The GPX had 2 tracks \(3 segments\), merged into one track/);
+  });
+
+  it("rejects an out-of-range coordinate before any Garmin request", async () => {
+    const bad =
+      `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/>` +
+      `<trkpt lat="91" lon="24.9"/><trkpt lat="60.2" lon="25"/></trkseg></trk></gpx>`;
+    const client = fakeClient();
+    await expect(createCourseFromGpx(client, { gpx: bad })).rejects.toThrow(
+      /Track point 2 has invalid coordinates \(lat=91, lon=24\.9\).*Nothing was sent to Garmin/s,
+    );
+    expect(client.getActivityTypes).not.toHaveBeenCalled();
+    expect(client.importCourseGpx).not.toHaveBeenCalled();
   });
 
   it("rejects a malformed multi-segment GPX before any Garmin request", async () => {

@@ -87,7 +87,7 @@ routine. For example:
 Data is as new as the watch's last sync. When last night's sleep isn't
 there yet, say so and look again later. Once or twice a day is enough.
 
-Change workouts or the calendar only with the user's yes. Health data is
+Change workouts, courses or the calendar only with the user's yes. Health data is
 never a diagnosis.
 
 When an answer says that Garmin refused, or that the user has to log in,

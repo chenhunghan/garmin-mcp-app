@@ -4,6 +4,7 @@ import { z } from "zod";
 import { registerAuthTools } from "./tools/auth.js";
 import { registerDataTools } from "./tools/data.js";
 import { registerWorkoutTools } from "./tools/workouts.js";
+import { registerCourseTools } from "./tools/courses.js";
 import { registerInsightTools } from "./tools/insights.js";
 import { GARMIN_ICONS } from "./tools/openai.js";
 import { registerBriefingTools } from "./tools/briefing.js";
@@ -20,7 +21,7 @@ const INSTRUCTIONS = [
   "Be proactive: use the tools that only read without asking first, and tell the user what matters without waiting to be asked, such as HRV below baseline for several days.",
   "Offer a routine: a morning briefing or a weekly review.",
   "Data is as new as the watch's last sync: say when last night's sleep isn't there yet.",
-  "Change workouts or the calendar only with the user's yes.",
+  "Change workouts, courses or the calendar only with the user's yes.",
   "Never diagnose.",
 ].join(" ");
 
@@ -85,6 +86,7 @@ export function createServer(version: string, deps: ServerDeps) {
   registerAuthTools(server, resourceUri, deps);
   registerDataTools(server, resourceUri, deps);
   registerWorkoutTools(server, resourceUri, deps);
+  registerCourseTools(server, deps);
   registerInsightTools(server, deps);
   registerBriefingTools(server, resourceUri, deps);
   registerWeekTools(server, resourceUri, deps);

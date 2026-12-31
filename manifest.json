@@ -120,6 +120,18 @@
       "description": "Remove one scheduled workout from the Garmin calendar; the workout itself and its other dates are kept"
     },
     {
+      "name": "create-course-from-gpx",
+      "description": "Save a GPX track as a course (route) in Garmin Connect, requesting private visibility, so the user can send it to their watch and follow it with breadcrumb navigation"
+    },
+    {
+      "name": "list-courses",
+      "description": "List the user's saved Garmin Connect courses (routes): courseId, name, distance in meters, activity type, and created date"
+    },
+    {
+      "name": "delete-course",
+      "description": "Permanently delete a saved course from Garmin Connect by courseId (from list-courses)"
+    },
+    {
       "name": "get-daily-summary",
       "description": "Daily totals: steps, calories, distance, floors, intensity minutes, stress and body battery for a date"
     },

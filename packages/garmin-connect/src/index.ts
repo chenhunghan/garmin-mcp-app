@@ -1,4 +1,4 @@
-export { GarminClient } from "./client.ts";
+export { GarminClient, type GarminCourse } from "./client.ts";
 
 export { computeKmSplits, type KmSplit } from "./splits.ts";
 export {

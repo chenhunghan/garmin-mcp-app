@@ -60,7 +60,52 @@ export class FakeGarmin {
     const email = auth.replace(/^Bearer acc-/, "");
     if (!email || this.revoked.has(email)) return new Response("", { status: 401 });
     if (this.outage) return new Response("", { status: this.outage });
+    const course = await this.course(request, url);
+    if (course) return course;
     return fixtureAnswer(request.method, request.url);
+  }
+
+  /**
+   * The course endpoints, which have no recordings: import parses (saves
+   * nothing), create echoes the record back with an ID, list returns the
+   * envelope, delete answers 204 — the shapes the course tools shape.
+   */
+  private async course(request: Request, url: URL): Promise<Response | null> {
+    if (url.pathname === "/course-service/course/import" && request.method === "POST") {
+      return Response.json({
+        courseId: null,
+        courseName: "Loop",
+        distanceMeter: 5840,
+        elevationGainMeter: 42,
+        geoPoints: [
+          { latitude: 60.1, longitude: 24.9, elevation: null, distance: 0, timestamp: null },
+          { latitude: 60.2, longitude: 25, elevation: null, distance: 5840, timestamp: null },
+        ],
+        coursePoints: [],
+      });
+    }
+    if (url.pathname === "/course-service/course" && request.method === "POST") {
+      const body = (await request.json()) as Record<string, unknown>;
+      return Response.json({ ...body, courseId: 12345 });
+    }
+    if (url.pathname === "/web-gateway/course/owner/" && request.method === "GET") {
+      return Response.json({
+        coursesForUser: [
+          {
+            courseId: 12345,
+            courseName: "Loop",
+            distanceMeter: 5840,
+            // trail_running in the recorded activityTypes fixture
+            activityTypePk: 4,
+            createDate: "2026-12-30",
+          },
+        ],
+      });
+    }
+    if (/^\/course-service\/course\/\d+$/.test(url.pathname) && request.method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+    return null;
   }
 
   private async signIn(request: Request, url: URL): Promise<Response> {

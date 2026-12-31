@@ -161,6 +161,12 @@ it("both ask Garmin for the same data", () => {
     "POST workout",
     "PUT workout/1",
   ]);
+  const courseWrites = data(garminHere).filter((c) => /^(?!GET).*course-service/.test(c));
+  expect(courseWrites.map((c) => c.replace("connectapi.garmin.com/course-service/", ""))).toEqual([
+    "DELETE course/12345",
+    "POST course",
+    "POST course/import",
+  ]);
 });
 
 it("the most a dashboard can ask for fits in one call of the Worker too", async () => {

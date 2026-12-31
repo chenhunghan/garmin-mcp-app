@@ -74,15 +74,28 @@ const MAX_CLOSE_SEARCH = 32;
 type GpxToken =
   | { type: "text"; text: string; cdata: boolean }
   | {
+      /** An open/self-closing tag over MAX_TAG_LENGTH, scanned but dropped. */
+      type: "discarded";
+      local: string;
+      start: number;
+      end: number;
+    }
+  | {
       type: "open" | "selfclose" | "close";
       /** Local name, namespace prefix stripped (`gpx:trkpt` -> `trkpt`). */
       local: string;
       /** Only lat/lon are recorded, and only when quoted (XML requires it). */
       attrs: Map<string, string>;
+      /** Span of the raw tag in the source: `start` at `<`, `end` past `>`. */
+      start: number;
+      end: number;
     };
 
 function isNameStart(c: string): boolean {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
+  // XML names are Unicode; approximating NameStartChar with "any non-ASCII"
+  // keeps a prefixed tag like <ü:trkseg> scanning as the segment it is,
+  // instead of silently uncounted text.
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_" || c >= "\u0080";
 }
 
 function isNameChar(c: string): boolean {
@@ -188,7 +201,7 @@ function* scanGpx(xml: string): Generator<GpxToken> {
       let j = name.end;
       while (j < n && isSpace(xml[j]!)) j++;
       if (xml[j] === ">" && j - i <= MAX_TAG_LENGTH) {
-        yield { type: "close", local: name.local, attrs: new Map() };
+        yield { type: "close", local: name.local, attrs: new Map(), start: i, end: j + 1 };
         i = j + 1;
       } else if (j >= n) {
         return;
@@ -279,10 +292,14 @@ function* scanGpx(xml: string): Generator<GpxToken> {
     }
     if (kind === null) return; // EOF inside a tag: nothing more to find
     if (j - i <= MAX_TAG_LENGTH) {
-      yield { type: kind, local: name.local, attrs };
+      yield { type: kind, local: name.local, attrs, start: i, end: j };
+    } else {
+      // Over-long tags are discarded, but were scanned quote-aware to their
+      // real end above, so their contents cannot be mistaken for tags. The
+      // local name still surfaces: a discarded <trkseg> is a segment Garmin
+      // would see, and silently uncounting it would truncate the course.
+      yield { type: "discarded", local: name.local, start: i, end: j };
     }
-    // Over-long tags are discarded, but were scanned quote-aware to their
-    // real end above, so their contents cannot be mistaken for tags.
     i = j;
   }
 }
@@ -355,6 +372,246 @@ export function normalizeGpxEncoding(gpx: string): string {
   );
 }
 
+interface TrackSegmentSpan {
+  /** Whole `<trkseg>…</trkseg>` element (or the self-closing tag). */
+  elementStart: number;
+  elementEnd: number;
+  /** Inner XML between the tags; empty for a self-closing segment. */
+  contentStart: number;
+  contentEnd: number;
+  selfClosing: boolean;
+  /** The matching `</trkseg>` was seen (always true when self-closing). */
+  closed: boolean;
+  track: TrackSpan;
+}
+
+interface TrackSpan {
+  elementStart: number;
+  /** Past the `<trk …>` open tag. */
+  openEnd: number;
+  /** Past `</trk>`; undefined while the track is still open. */
+  elementEnd?: number;
+}
+
+/** Namespace declarations (`xmlns`, `xmlns:x`) in a raw open tag. */
+function namespaceDeclarations(rawTag: string): Map<string, { attr: string; uri: string }> {
+  const declarations = new Map<string, { attr: string; uri: string }>();
+  for (const match of rawTag.matchAll(
+    /\s(xmlns(?::([^\s=/>]+))?\s*=\s*(?:"([^"]*)"|'([^']*)'))/g,
+  )) {
+    declarations.set(match[2] ?? "", { attr: match[1]!, uri: match[3] ?? match[4] ?? "" });
+  }
+  return declarations;
+}
+
+/**
+ * The GPX with every track segment merged into the first one.
+ *
+ * Garmin's course import keeps only the first `<trkseg>` and silently drops
+ * the rest (live-verified 2026-12-31: a 95-point track in 3 segments saved
+ * as its 1,572 m first segment, no warning; the same points in one segment
+ * saved as 5,320 m). A paused recording is exactly a multi-segment GPX, so
+ * the segments are concatenated — points in document order, each point's
+ * raw XML (ele/time children included) untouched — before import, and the
+ * caller reports the merge. Segments in later `<trk>` elements merge the
+ * same way; those tracks are then removed whole. Everything outside the
+ * top-level tracks (metadata, waypoints, routes, extensions) is preserved
+ * verbatim, including any `<trk>` nested inside it: only a `<trk>` directly
+ * under `<gpx>` (or at the root of a fragment) is a track Garmin imports,
+ * and only its direct `<trkseg>` children are segments.
+ *
+ * A GPX with at most one segment is returned unchanged. A GPX whose
+ * segments cannot be merged confidently — unclosed track/segment nesting, a
+ * `<trk>`/`<trkseg>` tag too long for the scanner to count, namespace
+ * declarations that would not survive the transplant — is rejected instead
+ * of sent: sending it would silently truncate or corrupt the course.
+ */
+export function mergeTrackSegments(gpx: string): { gpx: string; segments: number } {
+  const segments: TrackSegmentSpan[] = [];
+  const tracks: TrackSpan[] = [];
+  let malformed = false;
+  let unscannedSegment = false;
+  interface Frame {
+    local: string;
+    track?: TrackSpan;
+    segment?: TrackSegmentSpan;
+  }
+  const stack: Frame[] = [];
+  const cannotMerge = (reason: string): Error =>
+    new Error(
+      `GPX has ${segments.length} track segment(s), but they cannot be merged safely ` +
+        `(${reason}), and Garmin's import would keep only the first segment. Merge the ` +
+        "segments into one well-formed <trkseg> and retry. Nothing was sent to Garmin.",
+    );
+
+  for (const token of scanGpx(gpx)) {
+    if (token.type === "text") continue;
+    if (token.type === "discarded") {
+      // A track/segment tag too long to scan, in a position Garmin would
+      // import from: it may hold points this merge cannot see, so merging
+      // (or passing through) could silently drop them.
+      const parent = stack[stack.length - 1];
+      if (
+        (token.local === "trkseg" && parent?.track) ||
+        (token.local === "trk" && (!parent || parent.local === "gpx"))
+      ) {
+        unscannedSegment = true;
+      }
+      continue;
+    }
+    if (token.type === "close") {
+      // Pop to the matching open tag, bounded like parseGpx. Frames popped
+      // above the match were never closed; if one is a track or segment its
+      // span is unknown, so merging cannot be done safely.
+      let matched = false;
+      for (let k = stack.length - 1; k >= 0 && k >= stack.length - MAX_CLOSE_SEARCH; k--) {
+        if (stack[k]!.local === token.local) {
+          for (let m = stack.length - 1; m > k; m--) {
+            if (stack[m]!.track || stack[m]!.segment) malformed = true;
+          }
+          const frame = stack[k]!;
+          if (frame.track) frame.track.elementEnd = token.end;
+          if (frame.segment) {
+            frame.segment.contentEnd = token.start;
+            frame.segment.elementEnd = token.end;
+            frame.segment.closed = true;
+          }
+          stack.length = k;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched && (token.local === "trk" || token.local === "trkseg")) malformed = true;
+      continue;
+    }
+    // open / selfclose
+    const parent = stack[stack.length - 1];
+    const frame: Frame = { local: token.local };
+    if (token.local === "trk" && (!parent || parent.local === "gpx")) {
+      const track: TrackSpan = {
+        elementStart: token.start,
+        openEnd: token.end,
+        ...(token.type === "selfclose" ? { elementEnd: token.end } : {}),
+      };
+      tracks.push(track);
+      frame.track = track;
+    } else if (token.local === "trkseg" && parent?.track) {
+      const segment: TrackSegmentSpan = {
+        elementStart: token.start,
+        elementEnd: token.end,
+        contentStart: token.end,
+        contentEnd: token.end,
+        selfClosing: token.type === "selfclose",
+        closed: token.type === "selfclose",
+        track: parent.track,
+      };
+      segments.push(segment);
+      frame.segment = segment;
+    }
+    if (token.type === "open") {
+      if (stack.length < MAX_DEPTH) {
+        stack.push(frame);
+      } else if (frame.track || frame.segment) {
+        malformed = true;
+      }
+    }
+  }
+  if (unscannedSegment) {
+    throw cannotMerge("a <trk> or <trkseg> tag is too long to scan");
+  }
+  if (segments.length <= 1) return { gpx, segments: segments.length };
+  if (
+    malformed ||
+    segments.some((s) => !s.closed) ||
+    tracks.some((t) => t.elementEnd === undefined)
+  ) {
+    throw cannotMerge("unclosed or malformed <trk>/<trkseg> nesting");
+  }
+
+  const target = segments[0]!;
+  const otherTracks = tracks.filter((t) => t !== target.track);
+  // Namespace declarations on the tags being removed would be lost when
+  // their points move into the target segment, leaving prefixed points
+  // undeclared. Carry them onto the target segment's open tag; a
+  // declaration that conflicts with what the target segment already has in
+  // scope cannot be carried, so reject instead of emitting invalid XML.
+  const targetOpenTag = gpx.slice(target.elementStart, target.contentStart);
+  const targetDeclarations = namespaceDeclarations(targetOpenTag);
+  const targetContent = gpx.slice(target.contentStart, target.contentEnd);
+  const carried = new Map<string, { attr: string; uri: string }>();
+  const removedTags = [
+    ...segments.slice(1).map((s) => gpx.slice(s.elementStart, s.contentStart)),
+    ...otherTracks.map((t) => gpx.slice(t.elementStart, t.openEnd)),
+  ];
+  for (const rawTag of removedTags) {
+    for (const [prefix, declaration] of namespaceDeclarations(rawTag)) {
+      const existing = carried.get(prefix);
+      if (existing && existing.uri !== declaration.uri) {
+        throw cannotMerge("conflicting namespace declarations on the merged segments");
+      }
+      carried.set(prefix, declaration);
+    }
+  }
+  const carryAttrs: string[] = [];
+  for (const [prefix, declaration] of carried) {
+    const onTarget = targetDeclarations.get(prefix);
+    if (onTarget) {
+      if (onTarget.uri !== declaration.uri) {
+        throw cannotMerge("conflicting namespace declarations on the merged segments");
+      }
+      continue;
+    }
+    if (prefix === "" && targetContent.trim() !== "") {
+      // A default-namespace redeclaration carried onto the target segment
+      // would also renamespace the target's own points.
+      throw cannotMerge("a default-namespace redeclaration on a merged segment");
+    }
+    if (
+      prefix !== "" &&
+      (targetContent.includes(`<${prefix}:`) || targetContent.includes(` ${prefix}:`))
+    ) {
+      // The target's points already use this prefix under an ancestor
+      // declaration this scan cannot see; shadowing it could renamespace
+      // them.
+      throw cannotMerge("conflicting namespace declarations on the merged segments");
+    }
+    carryAttrs.push(` ${declaration.attr}`);
+  }
+
+  const mergedContent = segments.map((s) => gpx.slice(s.contentStart, s.contentEnd)).join("");
+  const rawName = /^<([^\s/>]+)/.exec(targetOpenTag)![1]!;
+  const newOpenTag = target.selfClosing
+    ? `${targetOpenTag.slice(0, -2).trimEnd()}${carryAttrs.join("")}>`
+    : `${targetOpenTag.slice(0, -1)}${carryAttrs.join("")}>`;
+  // Counted tracks are siblings under <gpx> and segments are siblings
+  // within a track, so these spans are disjoint by construction; the check
+  // below is a guard, and the result is built in one pass.
+  const edits: Array<{ start: number; end: number; replacement: string }> = [
+    {
+      start: target.elementStart,
+      end: target.selfClosing ? target.elementEnd : target.contentEnd,
+      replacement: newOpenTag + mergedContent + (target.selfClosing ? `</${rawName}>` : ""),
+    },
+    ...segments
+      .slice(1)
+      .filter((s) => s.track === target.track)
+      .map((s) => ({ start: s.elementStart, end: s.elementEnd, replacement: "" })),
+    ...otherTracks.map((t) => ({ start: t.elementStart, end: t.elementEnd!, replacement: "" })),
+  ];
+  edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    if (edit.start < cursor) {
+      throw cannotMerge("unclosed or malformed <trk>/<trkseg> nesting");
+    }
+    parts.push(gpx.slice(cursor, edit.start), edit.replacement);
+    cursor = edit.end;
+  }
+  parts.push(gpx.slice(cursor));
+  return { gpx: parts.join(""), segments: segments.length };
+}
+
 interface ParsedGpx {
   /** `<trkpt>` elements with a valid lat/lon pair. */
   trackPoints: number;
@@ -384,6 +641,7 @@ function parseGpx(gpx: string): ParsedGpx {
   let capturing: { slot: keyof typeof names; depth: number; parts: string[] } | null = null;
 
   for (const token of scanGpx(gpx)) {
+    if (token.type === "discarded") continue;
     if (token.type === "text") {
       if (capturing) {
         capturing.parts.push(token.cdata ? token.text : decodeXmlEntities(token.text));
@@ -781,11 +1039,14 @@ function verifyCreatedCourse(
 export async function createCourseFromGpx(client: CourseClient, args: CreateCourseArgs) {
   const { name, description } = validateCreateCourse(args);
   const activityType = args.activityType ?? "trail_running";
+  // Before any Garmin request: a malformed multi-segment GPX is rejected
+  // here, and a well-formed one is merged so import cannot truncate it.
+  const merged = mergeTrackSegments(normalizeGpxEncoding(args.gpx));
   const { id: activityTypeId, typeKeyById } = await resolveActivityType(client, activityType);
 
   let imported: GarminCourse;
   try {
-    imported = await client.importCourseGpx(normalizeGpxEncoding(args.gpx));
+    imported = await client.importCourseGpx(merged.gpx);
   } catch (err) {
     // The import step alone persists nothing, so any failure here —
     // including an auth failure — definitively saved nothing.
@@ -901,6 +1162,10 @@ export async function createCourseFromGpx(client: CourseClient, args: CreateCour
     ...(elevationGainMeter !== undefined ? { elevationGainMeter } : {}),
     note:
       `Saved to Garmin Connect. ${confirmation}${warnings.join(" ")}${warnings.length ? " " : ""}` +
+      (merged.segments > 1
+        ? `The GPX had ${merged.segments} track segments, merged into one track before ` +
+          "import so Garmin would not drop the later segments. "
+        : "") +
       "It is not on the watch yet: " +
       "the user sends it from the Garmin Connect app (Training & Planning > Courses > " +
       "this course > Send to Device), then syncs the watch.",
@@ -1123,6 +1388,7 @@ export function registerCourseTools(server: McpServer, deps: ServerDeps) {
         "Save a GPX track as a course (route) in Garmin Connect, requesting private visibility, so the user can send it to their watch and follow it with breadcrumb navigation. " +
         "Pass the GPX XML text itself in `gpx` (not a file path), at most 5,000,000 characters, with at least 2 <trkpt> track points (under <trk>/<trkseg>) with valid lat/lon. " +
         "Route points (<rtept>) do not count toward the track: a GPX with fewer than 2 track points is rejected (convert the route to a track first). " +
+        "A GPX whose track points span several <trkseg> segments or tracks (a paused recording) is merged into a single track before import (later tracks are removed), because Garmin's import keeps only the first segment; the result note says when this happened. " +
         "The course name defaults to the GPX track/metadata <name>; name max 128 characters, description max 512 — all checked before anything is sent. " +
         "activityType defaults to trail_running. " +
         'The result reports what Garmin confirmed: `privacy` is "private" only when Garmin\'s response confirms it, and `activityType` is the type Garmin reported (null when it reported none), with `requestedActivityType` for what was asked. ' +

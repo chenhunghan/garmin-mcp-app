@@ -20,6 +20,7 @@ import {
   gpxName,
   listCourses,
   MAX_GPX_LENGTH,
+  mergeTrackSegments,
   normalizeGpxEncoding,
   registerCourseTools,
   resolveActivityTypeId,
@@ -532,6 +533,134 @@ describe("resolveActivityTypeId catalogue hygiene", () => {
   });
 });
 
+describe("mergeTrackSegments", () => {
+  const pt = (lat: string) => `<trkpt lat="${lat}" lon="24.9"><ele>10</ele></trkpt>`;
+
+  it("returns a single-segment GPX unchanged", () => {
+    expect(mergeTrackSegments(GPX)).toEqual({ gpx: GPX, segments: 1 });
+    expect(mergeTrackSegments("<gpx/>")).toEqual({ gpx: "<gpx/>", segments: 0 });
+  });
+
+  it("concatenates segments in document order, points verbatim", () => {
+    const gpx =
+      `<gpx><metadata><name>M</name></metadata><wpt lat="60" lon="24"/>` +
+      `<trk><name>Loop</name><trkseg>${pt("60.1")}</trkseg>` +
+      `<trkseg>${pt("60.2")}<trkpt lat="60.3" lon="24.9"><time>2026-12-31T10:00:00Z</time></trkpt></trkseg></trk></gpx>`;
+    const merged = mergeTrackSegments(gpx);
+    expect(merged.segments).toBe(2);
+    expect(merged.gpx).toBe(
+      `<gpx><metadata><name>M</name></metadata><wpt lat="60" lon="24"/>` +
+        `<trk><name>Loop</name><trkseg>${pt("60.1")}${pt("60.2")}` +
+        `<trkpt lat="60.3" lon="24.9"><time>2026-12-31T10:00:00Z</time></trkpt></trkseg></trk></gpx>`,
+    );
+  });
+
+  it("merges segments from later tracks and removes those tracks", () => {
+    const gpx =
+      `<gpx><trk><name>A</name><trkseg>${pt("60.1")}</trkseg></trk>` +
+      `<trk><name>B</name><trkseg>${pt("60.2")}</trkseg><trkseg>${pt("60.3")}</trkseg></trk></gpx>`;
+    const merged = mergeTrackSegments(gpx);
+    expect(merged.segments).toBe(3);
+    expect(merged.gpx).toBe(
+      `<gpx><trk><name>A</name><trkseg>${pt("60.1")}${pt("60.2")}${pt("60.3")}</trkseg></trk></gpx>`,
+    );
+  });
+
+  it("expands a self-closing first segment", () => {
+    const gpx = `<gpx><trk><trkseg/><trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`;
+    expect(mergeTrackSegments(gpx)).toEqual({
+      gpx: `<gpx><trk><trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`,
+      segments: 2,
+    });
+  });
+
+  it("keeps namespace prefixes on the merged document", () => {
+    const gpx =
+      `<g:gpx><g:trk><g:trkseg><g:trkpt lat="60.1" lon="24.9"/></g:trkseg>` +
+      `<g:trkseg><g:trkpt lat="60.2" lon="24.9"/></g:trkseg></g:trk></g:gpx>`;
+    expect(mergeTrackSegments(gpx).gpx).toBe(
+      `<g:gpx><g:trk><g:trkseg><g:trkpt lat="60.1" lon="24.9"/>` +
+        `<g:trkpt lat="60.2" lon="24.9"/></g:trkseg></g:trk></g:gpx>`,
+    );
+  });
+
+  it("ignores segment-looking text in comments and CDATA", () => {
+    const gpx =
+      `<gpx><!-- <trkseg>${pt("60.9")}</trkseg> --><trk><name><![CDATA[<trkseg>]]></name>` +
+      `<trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`;
+    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1 });
+  });
+
+  it("does not let a <trk> inside extensions hijack the merge", () => {
+    const gpx =
+      `<gpx><extensions><trk><trkseg>${pt("60.9")}</trkseg></trk></extensions>` +
+      `<trk><trkseg>${pt("60.1")}</trkseg><trkseg>${pt("60.2")}</trkseg></trk></gpx>`;
+    const merged = mergeTrackSegments(gpx);
+    expect(merged.segments).toBe(2);
+    expect(merged.gpx).toBe(
+      `<gpx><extensions><trk><trkseg>${pt("60.9")}</trkseg></trk></extensions>` +
+        `<trk><trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`,
+    );
+  });
+
+  it("leaves a nested <trk> untouched instead of duplicating its segment", () => {
+    const gpx = `<gpx><trk><trk><trkseg>${pt("60.1")}</trkseg></trk><trkseg>${pt("60.2")}</trkseg></trk></gpx>`;
+    expect(mergeTrackSegments(gpx)).toEqual({ gpx, segments: 1 });
+  });
+
+  it("rejects when a segment tag is too long to scan", () => {
+    // The scanner discards tags over MAX_TAG_LENGTH; Garmin's parser would
+    // still see this segment and drop its points, so passing the GPX
+    // through would silently truncate the course.
+    const gpx =
+      `<gpx><trk><name>L</name><trkseg>${pt("60.1")}${pt("60.2")}</trkseg>` +
+      `<trkseg data="${"x".repeat(5000)}">${pt("60.3")}</trkseg></trk></gpx>`;
+    expect(() => mergeTrackSegments(gpx)).toThrow(/cannot be merged safely.*too long to scan/s);
+  });
+
+  it("carries namespace declarations from removed tracks onto the target segment", () => {
+    const gpx =
+      `<gpx><trk><trkseg>${pt("60.1")}</trkseg></trk>` +
+      `<trk xmlns:x="urn:x"><trkseg><x:trkpt lat="60.2" lon="24.9"/></trkseg></trk></gpx>`;
+    expect(mergeTrackSegments(gpx).gpx).toBe(
+      `<gpx><trk><trkseg xmlns:x="urn:x">${pt("60.1")}<x:trkpt lat="60.2" lon="24.9"/></trkseg></trk></gpx>`,
+    );
+  });
+
+  it("keeps declarations on a self-closing first segment", () => {
+    const gpx =
+      `<gpx xmlns:g="urn:g"><trk><g:trkseg xmlns:g="urn:g"/>` +
+      `<trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`;
+    expect(mergeTrackSegments(gpx).gpx).toBe(
+      `<gpx xmlns:g="urn:g"><trk><g:trkseg xmlns:g="urn:g">${pt("60.1")}${pt("60.2")}</g:trkseg></trk></gpx>`,
+    );
+  });
+
+  it("rejects conflicting namespace declarations instead of emitting invalid XML", () => {
+    const gpx =
+      `<gpx><trk><trkseg xmlns:x="urn:a">${pt("60.1")}</trkseg></trk>` +
+      `<trk xmlns:x="urn:b"><trkseg><x:trkpt lat="60.2" lon="24.9"/></trkseg></trk></gpx>`;
+    expect(() => mergeTrackSegments(gpx)).toThrow(/cannot be merged safely.*namespace/s);
+  });
+
+  it("merges past many empty tracks", () => {
+    const gpx =
+      `<gpx><trk><trkseg>${pt("60.1")}</trkseg><trkseg>${pt("60.2")}</trkseg></trk>` +
+      `<trk/>`.repeat(5000) +
+      `</gpx>`;
+    const merged = mergeTrackSegments(gpx);
+    expect(merged.segments).toBe(2);
+    expect(merged.gpx).toBe(`<gpx><trk><trkseg>${pt("60.1")}${pt("60.2")}</trkseg></trk></gpx>`);
+  });
+
+  it("rejects unclosed segment or track nesting instead of truncating", () => {
+    const unclosedSegment = `<gpx><trk><trkseg>${pt("60.1")}</trkseg><trkseg>${pt("60.2")}</trk></gpx>`;
+    expect(() => mergeTrackSegments(unclosedSegment)).toThrow(/cannot be merged safely/);
+    const unclosedTrack = `<gpx><trk><trkseg>${pt("60.1")}</trkseg><trkseg>${pt("60.2")}</trkseg></gpx>`;
+    expect(() => mergeTrackSegments(unclosedTrack)).toThrow(/cannot be merged safely/);
+  });
+});
+
 describe("createCourseFromGpx", () => {
   it("imports, then saves with the resolved activity type, and shapes the result", async () => {
     const client = fakeClient();
@@ -1030,6 +1159,50 @@ describe("createCourseFromGpx privacy/activity verification", () => {
       expect.stringContaining(`encoding="UTF-8"`),
     );
     expect(client.importCourseGpx).not.toHaveBeenCalledWith(expect.stringContaining("ISO-8859-1"));
+  });
+
+  it("merges track segments before import and says so in the note", async () => {
+    // Garmin import keeps only the first segment (live 2026-12-31: a
+    // 3-segment track saved as its first segment alone), so the merged
+    // single-segment GPX is what must reach import.
+    const multi =
+      `<gpx version="1.1"><trk><name>Loop</name>` +
+      `<trkseg><trkpt lat="60.1" lon="24.9"/></trkseg>` +
+      `<trkseg><trkpt lat="60.2" lon="25.0"/></trkseg>` +
+      `<trkseg><trkpt lat="60.3" lon="25.1"/></trkseg></trk></gpx>`;
+    const client = fakeClient();
+    const result = await createCourseFromGpx(client, { gpx: multi });
+    expect(client.importCourseGpx).toHaveBeenCalledWith(
+      `<gpx version="1.1"><trk><name>Loop</name><trkseg>` +
+        `<trkpt lat="60.1" lon="24.9"/><trkpt lat="60.2" lon="25.0"/><trkpt lat="60.3" lon="25.1"/>` +
+        `</trkseg></trk></gpx>`,
+    );
+    expect(result.note).toMatch(/3 track segments, merged into one track/);
+  });
+
+  it("merges segments across tracks before import and says so in the note", async () => {
+    const multiTrack =
+      `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/></trkseg></trk>` +
+      `<trk><trkseg><trkpt lat="60.2" lon="25.0"/></trkseg></trk></gpx>`;
+    const client = fakeClient();
+    const result = await createCourseFromGpx(client, { gpx: multiTrack });
+    expect(client.importCourseGpx).toHaveBeenCalledWith(
+      `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/>` +
+        `<trkpt lat="60.2" lon="25.0"/></trkseg></trk></gpx>`,
+    );
+    expect(result.note).toMatch(/2 track segments, merged into one track/);
+  });
+
+  it("rejects a malformed multi-segment GPX before any Garmin request", async () => {
+    const malformed =
+      `<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/></trkseg>` +
+      `<trkseg><trkpt lat="60.2" lon="25.0"/></trk></gpx>`;
+    const client = fakeClient();
+    await expect(createCourseFromGpx(client, { gpx: malformed })).rejects.toThrow(
+      /cannot be merged safely.*Nothing was sent to Garmin/s,
+    );
+    expect(client.getActivityTypes).not.toHaveBeenCalled();
+    expect(client.importCourseGpx).not.toHaveBeenCalled();
   });
 
   it("does not contradict itself when the import answer is unconfirmed (5xx)", async () => {

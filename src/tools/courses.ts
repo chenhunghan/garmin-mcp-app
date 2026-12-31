@@ -66,6 +66,8 @@ export interface CourseClient {
  * counted points in through a quoted attribute value either.
  */
 const MAX_TAG_LENGTH = 4096;
+/** Recorded instead of a lat/lon value over 64 characters (see scanGpx). */
+const TOO_LONG_COORDINATE = "\u0000too-long";
 /** Element-stack cap: real GPX nests a handful deep; this bounds memory. */
 const MAX_DEPTH = 1024;
 /** How far a close tag searches for its open tag (malformed nesting). */
@@ -77,6 +79,8 @@ type GpxToken =
       /** An open/self-closing tag over MAX_TAG_LENGTH, scanned but dropped. */
       type: "discarded";
       local: string;
+      /** lat/lon as scanned, so a discarded <trkpt> can still be validated. */
+      attrs: Map<string, string>;
       start: number;
       end: number;
     }
@@ -274,9 +278,10 @@ function* scanGpx(xml: string): Generator<GpxToken> {
           break;
         }
         if ((rawAttr === "lat" || rawAttr === "lon") && !attrs.has(rawAttr)) {
-          // First occurrence wins; an over-long value is recorded as empty
-          // so it still wins over a later duplicate and fails validation.
-          attrs.set(rawAttr, close - j - 1 <= 64 ? xml.slice(j + 1, close) : "");
+          // First occurrence wins; an over-long value is recorded as a
+          // sentinel so it still wins over a later duplicate, fails
+          // validation, and can be named as too long in the error.
+          attrs.set(rawAttr, close - j - 1 <= 64 ? xml.slice(j + 1, close) : TOO_LONG_COORDINATE);
         }
         j = close + 1;
       } else {
@@ -298,7 +303,7 @@ function* scanGpx(xml: string): Generator<GpxToken> {
       // real end above, so their contents cannot be mistaken for tags. The
       // local name still surfaces: a discarded <trkseg> is a segment Garmin
       // would see, and silently uncounting it would truncate the course.
-      yield { type: "discarded", local: name.local, start: i, end: j };
+      yield { type: "discarded", local: name.local, attrs, start: i, end: j };
     }
     i = j;
   }
@@ -426,7 +431,12 @@ function namespaceDeclarations(rawTag: string): Map<string, { attr: string; uri:
  * declarations that would not survive the transplant — is rejected instead
  * of sent: sending it would silently truncate or corrupt the course.
  */
-export function mergeTrackSegments(gpx: string): { gpx: string; segments: number } {
+export function mergeTrackSegments(gpx: string): {
+  gpx: string;
+  segments: number;
+  /** Top-level tracks the segments came from (for the result note). */
+  tracks: number;
+} {
   const segments: TrackSegmentSpan[] = [];
   const tracks: TrackSpan[] = [];
   let malformed = false;
@@ -519,7 +529,7 @@ export function mergeTrackSegments(gpx: string): { gpx: string; segments: number
   if (unscannedSegment) {
     throw cannotMerge("a <trk> or <trkseg> tag is too long to scan");
   }
-  if (segments.length <= 1) return { gpx, segments: segments.length };
+  if (segments.length <= 1) return { gpx, segments: segments.length, tracks: segments.length };
   if (
     malformed ||
     segments.some((s) => !s.closed) ||
@@ -609,7 +619,11 @@ export function mergeTrackSegments(gpx: string): { gpx: string; segments: number
     cursor = edit.end;
   }
   parts.push(gpx.slice(cursor));
-  return { gpx: parts.join(""), segments: segments.length };
+  return {
+    gpx: parts.join(""),
+    segments: segments.length,
+    tracks: new Set(segments.map((s) => s.track)).size,
+  };
 }
 
 interface ParsedGpx {
@@ -617,6 +631,14 @@ interface ParsedGpx {
   trackPoints: number;
   /** `<rtept>` elements with a valid lat/lon pair (for the route hint). */
   routePoints: number;
+  /**
+   * The first in-context `<trkpt>` whose lat/lon is missing, non-numeric or
+   * out of range, with its 1-based position among in-context track points.
+   * Garmin rejects the whole course for one such point (live-verified
+   * 2026-12-31: lat=91 saved nothing and the 400 carried a raw DTO dump),
+   * so validation names it instead of sending the GPX.
+   */
+  invalidTrackPoint?: { index: number; lat?: string; lon?: string };
   name?: string;
 }
 
@@ -631,6 +653,8 @@ interface ParsedGpx {
 function parseGpx(gpx: string): ParsedGpx {
   let trackPoints = 0;
   let routePoints = 0;
+  let trackPointIndex = 0;
+  let invalidTrackPoint: ParsedGpx["invalidTrackPoint"];
   const names: Record<"trk" | "metadata" | "fallback", string | undefined> = {
     trk: undefined,
     metadata: undefined,
@@ -641,7 +665,7 @@ function parseGpx(gpx: string): ParsedGpx {
   let capturing: { slot: keyof typeof names; depth: number; parts: string[] } | null = null;
 
   for (const token of scanGpx(gpx)) {
-    if (token.type === "discarded") continue;
+    if (token.type === "discarded" && token.local !== "trkpt") continue;
     if (token.type === "text") {
       if (capturing) {
         capturing.parts.push(token.cdata ? token.text : decodeXmlEntities(token.text));
@@ -688,12 +712,18 @@ function parseGpx(gpx: string): ParsedGpx {
           ? parent?.local === "rte"
           : false;
     if (inContext) {
-      if (
-        validCoordinate(token.attrs.get("lat"), -90, 90) &&
-        validCoordinate(token.attrs.get("lon"), -180, 180)
-      ) {
-        if (token.local === "trkpt") trackPoints++;
-        else routePoints++;
+      const lat = token.attrs.get("lat");
+      const lon = token.attrs.get("lon");
+      const valid = validCoordinate(lat, -90, 90) && validCoordinate(lon, -180, 180);
+      if (token.local === "trkpt") {
+        trackPointIndex++;
+        if (valid) {
+          trackPoints++;
+        } else if (!invalidTrackPoint) {
+          invalidTrackPoint = { index: trackPointIndex, lat, lon };
+        }
+      } else if (valid) {
+        routePoints++;
       }
     }
     if (token.local === "name" && token.type === "open") {
@@ -715,7 +745,12 @@ function parseGpx(gpx: string): ParsedGpx {
       stack.push({ local: token.local, seenTrkseg: false });
     }
   }
-  return { trackPoints, routePoints, name: names.trk ?? names.metadata ?? names.fallback };
+  return {
+    trackPoints,
+    routePoints,
+    ...(invalidTrackPoint ? { invalidTrackPoint } : {}),
+    name: names.trk ?? names.metadata ?? names.fallback,
+  };
 }
 
 /**
@@ -743,6 +778,30 @@ export function validateCreateCourse(args: CreateCourseArgs): {
     );
   }
   const parsed = parseGpx(args.gpx);
+  const invalid = parsed.invalidTrackPoint;
+  if (invalid) {
+    // One bad point makes Garmin reject the whole course with a raw DTO
+    // dump in the error; name the point here instead. The raw attribute
+    // values are truncated so a huge value cannot bloat the message.
+    const show = (value: string | undefined): string => {
+      if (value === undefined) return "(missing)";
+      if (value === "") return "(empty)";
+      if (value === TOO_LONG_COORDINATE) return "(too long)";
+      const trimmed = value.length > 24 ? `${value.slice(0, 24)}…` : value;
+      // Quote values with whitespace/control characters so the problem
+      // (e.g. a leading space) is visible and the message stays one line.
+      const needsQuoting = [...trimmed].some((c) => {
+        const code = c.charCodeAt(0);
+        return code <= 32 || code === 127;
+      });
+      return needsQuoting ? JSON.stringify(trimmed) : trimmed;
+    };
+    throw new Error(
+      `Track point ${invalid.index} has invalid coordinates ` +
+        `(lat=${show(invalid.lat)}, lon=${show(invalid.lon)}); ` +
+        "lat must be a number -90..90 and lon a number -180..180. Nothing was sent to Garmin.",
+    );
+  }
   const points = parsed.trackPoints;
   if (points < 2) {
     const routePoints = parsed.routePoints;
@@ -1163,8 +1222,12 @@ export async function createCourseFromGpx(client: CourseClient, args: CreateCour
     note:
       `Saved to Garmin Connect. ${confirmation}${warnings.join(" ")}${warnings.length ? " " : ""}` +
       (merged.segments > 1
-        ? `The GPX had ${merged.segments} track segments, merged into one track before ` +
-          "import so Garmin would not drop the later segments. "
+        ? `The GPX had ${
+            merged.tracks > 1
+              ? `${merged.tracks} tracks` +
+                (merged.segments > merged.tracks ? ` (${merged.segments} segments)` : "")
+              : `${merged.segments} track segments`
+          }, merged into one track before import so Garmin would not drop the later segments. `
         : "") +
       "It is not on the watch yet: " +
       "the user sends it from the Garmin Connect app (Training & Planning > Courses > " +

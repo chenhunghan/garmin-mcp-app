@@ -121,7 +121,7 @@
     },
     {
       "name": "create-course-from-gpx",
-      "description": "Save a GPX track as a private course (route) in Garmin Connect, so the user can send it to their watch and follow it with breadcrumb navigation"
+      "description": "Save a GPX track as a course (route) in Garmin Connect, requesting private visibility, so the user can send it to their watch and follow it with breadcrumb navigation"
     },
     {
       "name": "list-courses",

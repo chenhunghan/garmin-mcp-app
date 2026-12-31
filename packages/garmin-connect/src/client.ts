@@ -103,7 +103,6 @@ export class GarminClient {
    * logouts and refreshes.
    */
   async resume(): Promise<void> {
-    this.invalidateActivityTypes();
     const epoch = this.tokenEpoch;
     const saved = await this.serialized(() => this.storage.load());
     if (epoch !== this.tokenEpoch) {
@@ -140,7 +139,6 @@ export class GarminClient {
   async logout(): Promise<void> {
     this.tokenEpoch++;
     this.profileIds = null;
-    this.invalidateActivityTypes();
     this.oauth1Token = null;
     this.oauth2Token = null;
     await this.serialized(() => this.storage.clear());
@@ -517,29 +515,12 @@ export class GarminClient {
   }
 
   async getActivityTypes(): Promise<unknown> {
-    // The catalogue is effectively static; cache it for the session (course
-    // tools resolve type IDs and label list results from it). The promise
-    // itself is cached so concurrent callers share one fetch, but only a
-    // non-empty array stays cached: an empty or malformed catalogue must
-    // not poison the session, and a failed fetch must be retryable.
-    if (!this.activityTypesPromise) {
-      const generation = this.activityTypesGeneration;
-      const promise: Promise<unknown> = this.connectapi("/activity-service/activity/activityTypes");
-      this.activityTypesPromise = promise;
-      // Attached before any caller awaits, so an uncacheable result (or a
-      // failure) is evicted before the next call can see it.
-      promise.then(
-        (result) => {
-          if (!Array.isArray(result) || result.length === 0) {
-            this.clearActivityTypesPromise(promise, generation);
-          }
-        },
-        () => this.clearActivityTypesPromise(promise, generation),
-      );
-    }
-    const result = await this.activityTypesPromise;
-    // A copy, so a caller mutating the array cannot corrupt the cache.
-    return Array.isArray(result) ? [...result] : result;
+    // No cache: every tool call resumes (re-reading the saved tokens) and
+    // works on a pinned clone, so a per-client cache could never be hit on
+    // that path — it only added invalidation machinery. The catalogue is
+    // fetched when a call needs it, once per call at most by construction
+    // of the callers.
+    return this.connectapi("/activity-service/activity/activityTypes");
   }
 
   // ── Devices, Gear, Goals & Plans ────────────────────
@@ -667,24 +648,6 @@ export class GarminClient {
   // ── Private ───────────────────────────────────────────
 
   private profileIds: { displayName: string; profileId: number } | null = null;
-  private activityTypesPromise: Promise<unknown> | null = null;
-  /**
-   * Bumped whenever the session identity changes (logout, login, resume),
-   * so a fetch that was in flight across the change cannot repopulate —
-   * or clear — the new session's cache when it settles.
-   */
-  private activityTypesGeneration = 0;
-
-  private invalidateActivityTypes(): void {
-    this.activityTypesGeneration++;
-    this.activityTypesPromise = null;
-  }
-
-  private clearActivityTypesPromise(promise: Promise<unknown>, generation: number): void {
-    if (generation === this.activityTypesGeneration && this.activityTypesPromise === promise) {
-      this.activityTypesPromise = null;
-    }
-  }
 
   /** displayName and numeric profile ID, needed in some endpoint paths. */
   private async getProfileIds(
@@ -712,7 +675,6 @@ export class GarminClient {
     // during the sign-in sees the change and drops its result
     this.tokenEpoch++;
     this.profileIds = null;
-    this.invalidateActivityTypes();
     this.oauth1Token = oauth1;
     this.oauth2Token = oauth2;
     await this.serialized(() => this.storage.save(oauth1, oauth2));
@@ -853,7 +815,10 @@ async function readErrorDetail(resp: Response): Promise<string | undefined> {
   } catch {
     // Not JSON: fall through to the raw text.
   }
-  return text.slice(0, 500);
+  // Raw text, bounded — an HTML error page much harder: its markup is
+  // noise in a tool result, and the status already says what happened.
+  const collapsed = text.replace(/\s+/g, " ");
+  return collapsed.startsWith("<") ? collapsed.slice(0, 120) : text.slice(0, 500);
 }
 
 /** Read at most `maxBytes` of a response body, cancelling the rest. */

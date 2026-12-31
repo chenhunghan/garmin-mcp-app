@@ -21,7 +21,7 @@ const INSTRUCTIONS = [
   "Be proactive: use the tools that only read without asking first, and tell the user what matters without waiting to be asked, such as HRV below baseline for several days.",
   "Offer a routine: a morning briefing or a weekly review.",
   "Data is as new as the watch's last sync: say when last night's sleep isn't there yet.",
-  "Change workouts or the calendar only with the user's yes.",
+  "Change workouts, courses or the calendar only with the user's yes.",
   "Never diagnose.",
 ].join(" ");
 

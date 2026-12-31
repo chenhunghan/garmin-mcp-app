@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GarminApiError, GarminClient, GarminNetworkError } from "../src/index.ts";
+import {
+  GarminApiError,
+  GarminClient,
+  GarminNetworkError,
+  GarminUnconfirmedError,
+} from "../src/index.ts";
 import { fakeTokenStorage } from "./helpers/msw.ts";
 
 async function client() {
@@ -142,20 +147,6 @@ describe("connectapi error surfacing", () => {
     const failure = await (await client()).getCourses().catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(SyntaxError);
   });
-
-  it("caches activity types until logout", async () => {
-    const fetchMock = vi.fn(async () => Response.json([{ typeId: 1, typeKey: "running" }]));
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    await c.getActivityTypes();
-    await c.getActivityTypes();
-    expect(fetchMock).toHaveBeenCalledOnce();
-
-    await c.logout();
-    await c.resume();
-    await c.getActivityTypes();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe("connectapi empty bodies", () => {
@@ -248,89 +239,54 @@ describe("deleteCourse guard", () => {
   );
 });
 
-describe("activity-type cache", () => {
-  const catalogue = [{ typeId: 1, typeKey: "running" }];
-
-  it("does not cache a malformed or empty catalogue", async () => {
-    const responses: unknown[] = [{}, [], catalogue];
-    const fetchMock = vi.fn(async () => Response.json(responses.shift() as object));
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    await expect(c.getActivityTypes()).resolves.toEqual({});
-    await expect(c.getActivityTypes()).resolves.toEqual([]);
-    await expect(c.getActivityTypes()).resolves.toEqual(catalogue);
-    await expect(c.getActivityTypes()).resolves.toEqual(catalogue);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("returns a copy, so caller mutation cannot poison the cache", async () => {
-    const fetchMock = vi.fn(async () => Response.json(catalogue));
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    const first = (await c.getActivityTypes()) as unknown[];
-    first.push({ typeId: 2, typeKey: "hiking" });
-    first.length = 0;
-    await expect(c.getActivityTypes()).resolves.toEqual(catalogue);
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it("dedupes concurrent callers into one fetch", async () => {
-    let release!: (resp: Response) => void;
-    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (release = resolve)));
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    const a = c.getActivityTypes();
-    const b = c.getActivityTypes();
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    release(Response.json(catalogue));
-    await expect(a).resolves.toEqual(catalogue);
-    await expect(b).resolves.toEqual(catalogue);
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it("clears a failed fetch so the next call retries", async () => {
-    let attempts = 0;
-    const fetchMock = vi.fn(async () => {
-      attempts++;
-      return attempts === 1
-        ? new Response("boom", { status: 500, statusText: "Internal Server Error" })
-        : Response.json(catalogue);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    await expect(c.getActivityTypes()).rejects.toThrow(/500/);
-    await expect(c.getActivityTypes()).resolves.toEqual(catalogue);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not repopulate the cache from a fetch in flight across logout", async () => {
-    let release!: (resp: Response) => void;
-    let attempts = 0;
-    const fetchMock = vi.fn(() => {
-      attempts++;
-      return attempts === 1
-        ? new Promise<Response>((resolve) => (release = resolve))
-        : Promise.resolve(Response.json(catalogue));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const c = await client();
-    const inFlight = c.getActivityTypes();
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    await c.logout();
-    release(Response.json(catalogue));
-    await expect(inFlight).resolves.toEqual(catalogue);
-    await c.resume();
-    await expect(c.getActivityTypes()).resolves.toEqual(catalogue);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("refetches after resume", async () => {
-    const fetchMock = vi.fn(async () => Response.json(catalogue));
+describe("activity types (no cache)", () => {
+  it("fetches on every call, also through resume() + pinned() as tools run", async () => {
+    const fetchMock = vi.fn(async () => Response.json([{ typeId: 1, typeKey: "running" }]));
     vi.stubGlobal("fetch", fetchMock);
     const c = await client();
     await c.getActivityTypes();
-    await c.resume();
     await c.getActivityTypes();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The production path: each tool call resumes, then pins a clone.
+    await c.resume();
+    await c.pinned().getActivityTypes();
+    await c.resume();
+    await c.pinned().getActivityTypes();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("course writes answered 5xx", () => {
+  it.each([
+    ["import", (c: GarminClient) => c.importCourseGpx("<gpx/>")],
+    ["create", (c: GarminClient) => c.createCourse({ courseName: "Loop" })],
+    ["delete", (c: GarminClient) => c.deleteCourse(42)],
+  ] as const)("surfaces %s as unconfirmed, with Garmin's detail", async (_label, call) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ message: "boom" }, { status: 500, statusText: "Internal Server Error" }),
+      ),
+    );
+    const failure = await call(await client()).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(GarminUnconfirmedError);
+    expect((failure as Error).message).toBe(
+      "Garmin didn't confirm this change (API error: 500 Internal Server Error: boom).",
+    );
+  });
+
+  it("truncates an HTML error page harder than plain text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(`<html><body>${"x".repeat(2000)}</body></html>`, {
+            status: 502,
+            statusText: "Bad Gateway",
+          }),
+      ),
+    );
+    const failure = await (await client()).getCourses().catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(GarminApiError);
+    expect((failure as GarminApiError).detail!.length).toBeLessThanOrEqual(120);
   });
 });

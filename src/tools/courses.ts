@@ -4,6 +4,7 @@ import {
   GarminApiError,
   GarminAuthError,
   GarminTokenExpiredError,
+  GarminUnconfirmedError,
   type GarminClient,
   type GarminCourse,
 } from "garmin-connect";
@@ -146,10 +147,23 @@ function* scanGpx(xml: string): Generator<GpxToken> {
       continue;
     }
     if (xml.startsWith("<!", i)) {
-      // Declaration / DOCTYPE: skip to ">", restarting at an inner "<"
-      // (e.g. an ENTITY inside a DOCTYPE subset) so scanning stays linear.
+      // Declaration / DOCTYPE: skip to ">", quote-aware (a quoted ">" or
+      // "<trkpt ...>" inside it is declaration text, never a tag), and
+      // restarting at an inner "<" outside quotes (e.g. an ENTITY inside a
+      // DOCTYPE subset) so scanning stays linear.
       let j = i + 2;
-      while (j < n && xml[j] !== ">" && xml[j] !== "<") j++;
+      let quote: string | null = null;
+      while (j < n) {
+        const c = xml[j]!;
+        if (quote) {
+          if (c === quote) quote = null;
+        } else if (c === '"' || c === "'") {
+          quote = c;
+        } else if (c === ">" || c === "<") {
+          break;
+        }
+        j++;
+      }
       if (j >= n) return;
       i = xml[j] === ">" ? j + 1 : j;
       continue;
@@ -306,14 +320,29 @@ function decodeXmlEntities(s: string): string {
 }
 
 /**
- * A coordinate attribute: a plain decimal number within range. Whitespace,
- * hex, `Infinity`, trailing junk and out-of-range values are all rejected —
- * `Number()` alone would accept several of those.
+ * A coordinate attribute: a plain decimal number within range, as GPX
+ * (XML Schema decimal) writes it. Whitespace, hex, exponent notation
+ * (`1.8e2`), `Infinity`, trailing junk and out-of-range values are all
+ * rejected — `Number()` alone would accept several of those.
  */
 function validCoordinate(value: string | undefined, min: number, max: number): boolean {
-  if (!value || /[^0-9eE+\-.]/.test(value)) return false;
+  if (!value || !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value)) return false;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= min && parsed <= max;
+}
+
+/**
+ * The GPX text as it is sent to Garmin: UTF-8 bytes (the import Blob), so
+ * an XML declaration naming another encoding is rewritten to UTF-8 —
+ * otherwise Garmin's parser would decode the bytes as that encoding and
+ * mangle or reject names. Only the declaration at the very start counts;
+ * the rest of the document is untouched.
+ */
+export function normalizeGpxEncoding(gpx: string): string {
+  return gpx.replace(
+    /^(\uFEFF?<\?xml\s[^?>]{0,200}?encoding\s*=\s*)(["'])[^"']*\2/,
+    (_match, prefix: string, quote: string) => `${prefix}${quote}UTF-8${quote}`,
+  );
 }
 
 interface ParsedGpx {
@@ -378,7 +407,19 @@ function parseGpx(gpx: string): ParsedGpx {
     if (token.local === "trkseg" && parent?.local === "trk") {
       parent.seenTrkseg = true;
     }
-    if (token.local === "trkpt" || token.local === "rtept") {
+    // Points count only in their GPX context: a <trkpt> under
+    // <trk>/<trkseg>, a <rtept> under <rte>. A stray point element
+    // elsewhere (extensions, a waypoint, the top level) is not a track
+    // Garmin would import, so counting it would pass validation for a
+    // GPX with no usable track.
+    const grandparent = stack[stack.length - 2];
+    const inContext =
+      token.local === "trkpt"
+        ? parent?.local === "trkseg" && grandparent?.local === "trk"
+        : token.local === "rtept"
+          ? parent?.local === "rte"
+          : false;
+    if (inContext) {
       if (
         validCoordinate(token.attrs.get("lat"), -90, 90) &&
         validCoordinate(token.attrs.get("lon"), -180, 180)
@@ -507,6 +548,18 @@ export async function resolveActivityTypeId(
   client: Pick<CourseClient, "getActivityTypes">,
   activityType: CourseActivityType,
 ): Promise<number> {
+  return (await resolveActivityType(client, activityType)).id;
+}
+
+/**
+ * As resolveActivityTypeId, plus the catalogue's ID-to-typeKey map, so the
+ * save response's activity type can be reported and checked against what
+ * was requested.
+ */
+async function resolveActivityType(
+  client: Pick<CourseClient, "getActivityTypes">,
+  activityType: CourseActivityType,
+): Promise<{ id: number; typeKeyById: Map<number, string> }> {
   let types: unknown;
   try {
     types = await client.getActivityTypes();
@@ -517,22 +570,28 @@ export async function resolveActivityTypeId(
         `(${err instanceof Error ? err.message : String(err)}).`,
     );
   }
-  const found = Array.isArray(types)
-    ? (types as unknown[]).find(
-        (t): t is { typeId: number; typeKey: string } =>
-          !!t &&
-          typeof t === "object" &&
-          (t as { typeKey?: unknown }).typeKey === activityType &&
-          (t as { isHidden?: unknown }).isHidden !== true &&
-          validId((t as { typeId?: unknown }).typeId) !== undefined,
-      )
-    : undefined;
-  if (!found) {
+  const typeKeyById = new Map<number, string>();
+  let found: number | undefined;
+  if (Array.isArray(types)) {
+    for (const t of types as unknown[]) {
+      if (!t || typeof t !== "object") continue;
+      const { typeId, typeKey, isHidden } = t as {
+        typeId?: unknown;
+        typeKey?: unknown;
+        isHidden?: unknown;
+      };
+      const id = validId(typeId);
+      if (id === undefined || typeof typeKey !== "string" || !typeKey) continue;
+      if (!typeKeyById.has(id)) typeKeyById.set(id, typeKey);
+      if (found === undefined && typeKey === activityType && isHidden !== true) found = id;
+    }
+  }
+  if (found === undefined) {
     throw new Error(
       `Garmin's activity-type catalogue has no "${activityType}"; cannot create the course. Nothing was saved.`,
     );
   }
-  return validId(found.typeId)!;
+  return { id: found, typeKeyById };
 }
 
 /**
@@ -575,19 +634,108 @@ export function buildCoursePayload(
   return payload;
 }
 
+/**
+ * What Garmin's save response says about privacy and activity type, checked
+ * against what was requested (`rulePK` private, the resolved activity-type
+ * ID). The field names are Garmin's web client's, unverified against a live
+ * save: if Garmin ignores them, the course could be public or the wrong
+ * type while the request looked right, so a mismatch is reported loudly
+ * and an absent field is "not confirmed", never asserted as requested.
+ */
+function verifyCreatedCourse(
+  created: GarminCourse,
+  activityType: CourseActivityType,
+  activityTypeId: number,
+  typeKeyById: Map<number, string>,
+): {
+  privacy: string;
+  reportedActivityType: string | number | null;
+  warnings: string[];
+  unconfirmed: string[];
+} {
+  const warnings: string[] = [];
+  const unconfirmed: string[] = [];
+
+  // Privacy: rulePK is the field the save sends; privacy/privacyType are
+  // the names other Garmin records carry it under.
+  let privacy: string | undefined;
+  const rulePk = validId(created.rulePK);
+  if (rulePk !== undefined) {
+    privacy = rulePk === RULE_PRIVATE ? "private" : `not private (rulePK ${rulePk})`;
+  } else {
+    for (const key of ["privacy", "privacyType"] as const) {
+      const value = created[key];
+      if (typeof value === "string" && value.trim()) {
+        privacy = value.trim().toLowerCase();
+        break;
+      }
+    }
+  }
+  if (privacy === undefined) {
+    privacy = "not-confirmed";
+    unconfirmed.push("private");
+  } else if (privacy !== "private") {
+    warnings.push(
+      `WARNING: Garmin reports this course as ${privacy}, not private, although private was ` +
+        "requested. Tell the user at once: the route (which may start at home) may be visible " +
+        "to others until they set it to private in the Garmin Connect app or delete it.",
+    );
+  }
+
+  // Activity type: activityTypePk, or an embedded activityType key/ID.
+  const reportedPk =
+    validId(created.activityTypePk) ??
+    (created.activityType && typeof created.activityType === "object"
+      ? validId((created.activityType as { typeId?: unknown }).typeId)
+      : validId(created.activityType));
+  const embeddedKey =
+    typeof created.activityType === "string" && created.activityType.trim()
+      ? created.activityType.trim()
+      : created.activityType && typeof created.activityType === "object"
+        ? typeof (created.activityType as { typeKey?: unknown }).typeKey === "string" &&
+          ((created.activityType as { typeKey: string }).typeKey as string).trim()
+          ? ((created.activityType as { typeKey: string }).typeKey as string).trim()
+          : undefined
+        : undefined;
+  const reportedActivityType: string | number | null =
+    embeddedKey ?? (reportedPk !== undefined ? (typeKeyById.get(reportedPk) ?? reportedPk) : null);
+  if (reportedActivityType === null) {
+    unconfirmed.push(activityType);
+  } else if (
+    (embeddedKey !== undefined && embeddedKey !== activityType) ||
+    (reportedPk !== undefined && reportedPk !== activityTypeId)
+  ) {
+    warnings.push(
+      `WARNING: Garmin reports this course's activity type as ${reportedActivityType}, not ` +
+        `${activityType} as requested. Tell the user; they can change it in the Garmin ` +
+        "Connect app or delete the course and retry.",
+    );
+  }
+
+  return { privacy, reportedActivityType, warnings, unconfirmed };
+}
+
 export async function createCourseFromGpx(client: CourseClient, args: CreateCourseArgs) {
   const { name, description } = validateCreateCourse(args);
   const activityType = args.activityType ?? "trail_running";
-  const activityTypeId = await resolveActivityTypeId(client, activityType);
+  const { id: activityTypeId, typeKeyById } = await resolveActivityType(client, activityType);
 
   let imported: GarminCourse;
   try {
-    imported = await client.importCourseGpx(args.gpx);
+    imported = await client.importCourseGpx(normalizeGpxEncoding(args.gpx));
   } catch (err) {
     // The import step alone persists nothing, so any failure here —
     // including an auth failure — definitively saved nothing.
     if (isAuthError(err)) throw authErrorWithNothingSaved(err);
-    const detail = err instanceof Error ? err.message : String(err);
+    // connectapi calls a 5xx/lost answer to a change "Garmin didn't
+    // confirm this change (...)"; for the import step that phrasing would
+    // contradict the nothing-saved fact below, so keep only its reason.
+    const detail =
+      err instanceof GarminUnconfirmedError
+        ? err.message.replace(/^Garmin didn't confirm this change \((.*)\)\.$/s, "$1")
+        : err instanceof Error
+          ? err.message
+          : String(err);
     throw new Error(
       `Importing the GPX into Garmin failed (${detail}). ` +
         "Nothing was saved: the import step alone does not persist anything, so retrying is safe.",
@@ -651,17 +799,39 @@ export async function createCourseFromGpx(client: CourseClient, args: CreateCour
         ? imported.elevationGainMeter
         : undefined;
 
+  const { privacy, reportedActivityType, warnings, unconfirmed } = verifyCreatedCourse(
+    created,
+    activityType,
+    activityTypeId,
+    typeKeyById,
+  );
+  const confirmation =
+    warnings.length > 0
+      ? ""
+      : unconfirmed.length > 0
+        ? `Private and ${activityType} were requested, but Garmin's response did not confirm ` +
+          `${unconfirmed.join(" or ")}: tell the user to check the course in the Garmin ` +
+          "Connect app (and set it to private if it is not) before sharing it. "
+        : `Garmin confirmed it as a private ${activityType} course. `;
+
   return {
     courseId: createdId,
     name:
       typeof created.courseName === "string" && created.courseName.trim()
         ? created.courseName
         : name,
-    activityType,
+    // What Garmin reported, not what was requested; null when its response
+    // carried no activity type. requestedActivityType is what was asked for.
+    activityType: reportedActivityType,
+    requestedActivityType: activityType,
+    // "private" only when Garmin's response confirms it; otherwise the
+    // reported value, or "not-confirmed".
+    privacy,
     distanceMeter,
     ...(elevationGainMeter !== undefined ? { elevationGainMeter } : {}),
     note:
-      "Saved to Garmin Connect as a private course. It is not on the watch yet: " +
+      `Saved to Garmin Connect. ${confirmation}${warnings.join(" ")}${warnings.length ? " " : ""}` +
+      "It is not on the watch yet: " +
       "the user sends it from the Garmin Connect app (Training & Planning > Courses > " +
       "this course > Send to Device), then syncs the watch.",
   };
@@ -746,6 +916,51 @@ export async function listCourses(client: CourseClient) {
   return courses.map((c) => shapeCourse(c, typeKeyById));
 }
 
+const NOTHING_DELETED_SIGN_IN = "Nothing was deleted; safe to retry after sign-in.";
+
+/**
+ * Delete one saved course, wording each failure by what it proves:
+ * an auth rejection and a definitive 4xx prove nothing was deleted; a 404
+ * proves Garmin has no such course now (it may have been deleted by this
+ * very call — on Workers, fetch retries a DELETE whose connection broke,
+ * and the retry meets the already-deleted course); anything else (5xx,
+ * 408/425/429, network, unconfirmed) leaves the outcome unknown.
+ */
+export async function deleteCourse(client: CourseClient, courseId: number) {
+  try {
+    await client.deleteCourse(courseId);
+  } catch (err) {
+    if (isAuthError(err)) {
+      // Preserve the class for the sign-in handling, context attached once.
+      if (err.message.includes("Nothing was deleted")) throw err;
+      const message = `${err.message} ${NOTHING_DELETED_SIGN_IN}`;
+      throw err instanceof GarminTokenExpiredError
+        ? new GarminTokenExpiredError(message)
+        : new GarminAuthError(message);
+    }
+    const detail = err instanceof Error ? err.message : String(err);
+    if (err instanceof GarminApiError && err.status === 404) {
+      throw new Error(
+        `${detail.trim()}. Garmin has no course with this ID: already deleted, or ID wrong — ` +
+          "check list-courses.",
+      );
+    }
+    const definitiveRejection =
+      err instanceof GarminApiError &&
+      err.status >= 400 &&
+      err.status < 500 &&
+      ![408, 425, 429].includes(err.status);
+    if (definitiveRejection) {
+      throw new Error(`Deleting the course failed (${detail}). Nothing was deleted.`);
+    }
+    throw new Error(
+      `Deleting the course failed (${detail}). The outcome is unknown: ` +
+        "the course may already have been deleted. Check list-courses before retrying.",
+    );
+  }
+  return { deleted: true, courseId };
+}
+
 /** Same auth handling as the insight tools: no UI, so point at sign-in. */
 async function plainResult(
   deps: ServerDeps,
@@ -764,7 +979,12 @@ async function plainResult(
         content: [
           {
             type: "text" as const,
-            text: err.message + (signInContext ? ` ${signInContext}` : ""),
+            // signedIn replaces the auth error with the sign-in answer, so
+            // the context is attached here — exactly once, even if the
+            // sign-in answer somehow already carries it.
+            text:
+              err.message +
+              (signInContext && !err.message.includes(signInContext) ? ` ${signInContext}` : ""),
           },
         ],
       };
@@ -830,11 +1050,13 @@ export function registerCourseTools(server: McpServer, deps: ServerDeps) {
     {
       title: "Create Course from GPX",
       description:
-        "Save a GPX track as a private course (route) in Garmin Connect, so the user can send it to their watch and follow it with breadcrumb navigation. " +
-        "Pass the GPX XML text itself in `gpx` (not a file path), at most 5,000,000 characters, with at least 2 <trkpt> track points with valid lat/lon. " +
+        "Save a GPX track as a course (route) in Garmin Connect, requesting private visibility, so the user can send it to their watch and follow it with breadcrumb navigation. " +
+        "Pass the GPX XML text itself in `gpx` (not a file path), at most 5,000,000 characters, with at least 2 <trkpt> track points (under <trk>/<trkseg>) with valid lat/lon. " +
         "Route points (<rtept>) do not count toward the track: a GPX with fewer than 2 track points is rejected (convert the route to a track first). " +
         "The course name defaults to the GPX track/metadata <name>; name max 128 characters, description max 512 — all checked before anything is sent. " +
         "activityType defaults to trail_running. " +
+        'The result reports what Garmin confirmed: `privacy` is "private" only when Garmin\'s response confirms it, and `activityType` is the type Garmin reported (null when it reported none), with `requestedActivityType` for what was asked. ' +
+        "If the note warns the course is not private or the type differs, or says private/type were not confirmed, tell the user at once and have them check the course in the Garmin Connect app. " +
         "This only saves the course to the account: it is not on the watch until the user sends it from the Garmin Connect app (Training & Planning > Courses > this course > Send to Device) and syncs, so tell them that step. " +
         "Check list-courses first if the same route may already be saved, to avoid duplicates.",
       inputSchema: createCourseInputSchema,
@@ -857,6 +1079,7 @@ export function registerCourseTools(server: McpServer, deps: ServerDeps) {
         "List the user's saved Garmin Connect courses (routes): courseId, name, distance in meters, activity type, and created date. " +
         "Any of these fields can be null when Garmin does not provide a usable value. " +
         "activityType is usually a type key like trail_running, but can be a numeric Garmin activity-type ID when it cannot be resolved. " +
+        "Whether Garmin's list is complete (no pagination) is unverified, so a course missing here may still exist in Garmin Connect; do not treat absence as proof it was deleted or never saved. " +
         "Use it to find a course by name, check whether a route is already saved before creating it again, or get the courseId delete-course needs.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
@@ -876,35 +1099,6 @@ export function registerCourseTools(server: McpServer, deps: ServerDeps) {
       annotations: { destructiveHint: true },
     },
     ({ courseId }) =>
-      plainResult(
-        deps,
-        async (client) => {
-          try {
-            await client.deleteCourse(courseId);
-          } catch (err) {
-            if (isAuthError(err)) {
-              const message = `${err.message} Nothing was deleted; safe to retry after sign-in.`;
-              throw err instanceof GarminTokenExpiredError
-                ? new GarminTokenExpiredError(message)
-                : new GarminAuthError(message);
-            }
-            const detail = err instanceof Error ? err.message : String(err);
-            const definitiveRejection =
-              err instanceof GarminApiError &&
-              err.status >= 400 &&
-              err.status < 500 &&
-              ![408, 425, 429].includes(err.status);
-            if (definitiveRejection) {
-              throw new Error(`Deleting the course failed (${detail}). Nothing was deleted.`);
-            }
-            throw new Error(
-              `Deleting the course failed (${detail}). The outcome is unknown: ` +
-                "the course may already have been deleted. Check list-courses before retrying.",
-            );
-          }
-          return { deleted: true, courseId };
-        },
-        "Nothing was deleted; safe to retry after sign-in.",
-      ),
+      plainResult(deps, (client) => deleteCourse(client, courseId), NOTHING_DELETED_SIGN_IN),
   );
 }

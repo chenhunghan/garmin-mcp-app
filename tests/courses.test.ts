@@ -1,25 +1,33 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 import {
   GarminApiError,
   GarminAuthError,
   GarminNetworkError,
+  GarminClient,
   GarminRateLimitError,
   GarminTokenExpiredError,
+  GarminUnconfirmedError,
   type GarminCourse,
 } from "garmin-connect";
 import {
   buildCoursePayload,
   createCourseFromGpx,
   createCourseInputSchema,
+  deleteCourse,
   deleteCourseInputSchema,
   gpxName,
   listCourses,
   MAX_GPX_LENGTH,
+  normalizeGpxEncoding,
+  registerCourseTools,
   resolveActivityTypeId,
   shapeCourse,
   validateCreateCourse,
   type CourseClient,
 } from "../src/tools/courses.ts";
+import { SignInRequiredError, type ServerDeps } from "../src/deps.ts";
 
 const GPX = `<?xml version="1.0"?><gpx version="1.1"><trk><name>Home - Mustikkamaa</name><trkseg><trkpt lat="60.189" lon="24.976"/><trkpt lat="60.180" lon="24.990"/></trkseg></trk></gpx>`;
 
@@ -161,11 +169,33 @@ describe("coordinate validation", () => {
     expect(() => validateCreateCourse({ gpx: withPoints(good + bad) })).toThrow(/1 track point/);
   });
 
-  it("counts boundary and exponent coordinates", () => {
-    const gpx = withPoints(
-      `<trkpt lat="90" lon="-180"/><trkpt lat="-90.0" lon="1.8e2"/><trkpt lat="+.5" lon="24"/>`,
-    );
+  it("counts boundary coordinates, but not exponent notation", () => {
+    const gpx = withPoints(`<trkpt lat="90" lon="-180"/><trkpt lat="-90.0" lon="180"/>`);
     expect(validateCreateCourse({ gpx })).toEqual({ name: "Loop" });
+    // GPX coordinates are XML Schema decimals; 1.8e2 is not one.
+    expect(() =>
+      validateCreateCourse({ gpx: withPoints(`${good}<trkpt lat="60.2" lon="1.8e2"/>`) }),
+    ).toThrow(/1 track point/);
+  });
+
+  it("counts track points only under trk/trkseg, route points only under rte", () => {
+    const stray =
+      `<gpx><trk><name>Loop</name><trkpt lat="1" lon="2"/><trkpt lat="3" lon="4"/></trk>` +
+      `<extensions><trkpt lat="1" lon="2"/><trkpt lat="3" lon="4"/></extensions></gpx>`;
+    expect(() => validateCreateCourse({ gpx: stray })).toThrow(/0 track point/);
+    const strayRoute = `<gpx><trk><name>Loop</name><trkseg>${good}</trkseg></trk><rtept lat="1" lon="2"/></gpx>`;
+    expect(() => validateCreateCourse({ gpx: strayRoute })).toThrow(/1 track point(?!.*route)/s);
+  });
+
+  it("skips a DOCTYPE quote-aware, so quoted markup is not counted", () => {
+    const gpx =
+      `<?xml version="1.0"?><!DOCTYPE gpx [ <!ENTITY x "a>b <trkpt lat='1' lon='2'/>"> ]>` +
+      `<gpx><trk><name>Loop</name><trkseg>${good}<trkpt lat="60.2" lon="25"/></trkseg></trk></gpx>`;
+    expect(validateCreateCourse({ gpx })).toEqual({ name: "Loop" });
+    const onlyQuoted =
+      `<!DOCTYPE gpx "<trkpt lat='1' lon='2'/><trkpt lat='3' lon='4'/>">` +
+      `<gpx><trk><name>Loop</name><trkseg>${good}</trkseg></trk></gpx>`;
+    expect(() => validateCreateCourse({ gpx: onlyQuoted })).toThrow(/1 track point/);
   });
 
   it("does not count track points inside CDATA", () => {
@@ -766,5 +796,287 @@ describe("deleteCourseInputSchema", () => {
     undefined,
   ])("rejects %j", (courseId) => {
     expect(deleteCourseInputSchema.safeParse({ courseId }).success).toBe(false);
+  });
+});
+
+describe("createCourseFromGpx privacy/activity verification", () => {
+  it("reports private and the type only when Garmin's response confirms them", async () => {
+    const result = await createCourseFromGpx(fakeClient(), { gpx: GPX });
+    expect(result).toMatchObject({
+      privacy: "private",
+      activityType: "trail_running",
+      requestedActivityType: "trail_running",
+    });
+    expect(result.note).toMatch(/Garmin confirmed it as a private trail_running course/);
+  });
+
+  it("warns loudly when Garmin reports the course as not private (rulePK)", async () => {
+    const client = fakeClient({
+      createCourse: vi.fn(async (payload: Record<string, unknown>) => ({
+        ...payload,
+        courseId: 7,
+        rulePK: 1,
+      })),
+    });
+    const result = await createCourseFromGpx(client, { gpx: GPX });
+    expect(result.privacy).toBe("not private (rulePK 1)");
+    expect(result.note).toMatch(/WARNING: Garmin reports this course as not private/);
+    expect(result.note).toMatch(/may be visible to others/);
+    expect(result.note).not.toMatch(/confirmed it as a private/);
+  });
+
+  it("warns when Garmin reports a public privacy string", async () => {
+    const client = fakeClient({
+      createCourse: vi.fn(async () => ({ courseId: 7, privacy: "public", activityTypePk: 99 })),
+    });
+    const result = await createCourseFromGpx(client, { gpx: GPX });
+    expect(result.privacy).toBe("public");
+    expect(result.note).toMatch(/WARNING.*as public, not private/);
+  });
+
+  it("softens to not-confirmed when the response carries neither field", async () => {
+    const client = fakeClient({
+      createCourse: vi.fn(async () => ({ courseId: 7, courseName: "Loop" })),
+    });
+    const result = await createCourseFromGpx(client, { gpx: GPX });
+    expect(result.privacy).toBe("not-confirmed");
+    expect(result.activityType).toBeNull();
+    expect(result.requestedActivityType).toBe("trail_running");
+    expect(result.note).toMatch(/did not confirm private or trail_running/);
+    expect(result.note).toMatch(/check the course in the Garmin Connect app/);
+    expect(result.note).not.toMatch(/as a private/);
+  });
+
+  it("reports the response activity type and warns on a mismatch", async () => {
+    const byPk = fakeClient({
+      createCourse: vi.fn(async () => ({ courseId: 7, rulePK: 2, activityTypePk: 1 })),
+    });
+    const result = await createCourseFromGpx(byPk, { gpx: GPX });
+    expect(result.activityType).toBe("running");
+    expect(result.privacy).toBe("private");
+    expect(result.note).toMatch(/WARNING.*activity type as running, not trail_running/);
+
+    const embedded = fakeClient({
+      createCourse: vi.fn(async () => ({
+        courseId: 7,
+        rulePK: 2,
+        activityType: { typeKey: "hiking" },
+      })),
+    });
+    await expect(createCourseFromGpx(embedded, { gpx: GPX })).resolves.toMatchObject({
+      activityType: "hiking",
+    });
+  });
+
+  it("sends the GPX with a UTF-8 encoding declaration", async () => {
+    expect(normalizeGpxEncoding(`<?xml version="1.0" encoding="ISO-8859-1"?><gpx/>`)).toBe(
+      `<?xml version="1.0" encoding="UTF-8"?><gpx/>`,
+    );
+    expect(normalizeGpxEncoding(`<?xml version='1.0' encoding='windows-1252'?>`)).toContain(
+      "encoding='UTF-8'",
+    );
+    expect(normalizeGpxEncoding(GPX)).toBe(GPX);
+    const client = fakeClient();
+    await createCourseFromGpx(client, {
+      gpx: GPX.replace(`<?xml version="1.0"?>`, `<?xml version="1.0" encoding="ISO-8859-1"?>`),
+    });
+    expect(client.importCourseGpx).toHaveBeenCalledWith(
+      expect.stringContaining(`encoding="UTF-8"`),
+    );
+    expect(client.importCourseGpx).not.toHaveBeenCalledWith(expect.stringContaining("ISO-8859-1"));
+  });
+
+  it("does not contradict itself when the import answer is unconfirmed (5xx)", async () => {
+    const client = fakeClient({
+      importCourseGpx: vi.fn(async () => {
+        throw new GarminUnconfirmedError("API error: 500 Internal Server Error: boom");
+      }),
+    });
+    const failure = await createCourseFromGpx(client, { gpx: GPX }).catch((e: Error) => e);
+    expect(failure.message).toMatch(
+      /Importing the GPX into Garmin failed \(API error: 500 Internal Server Error: boom\)/,
+    );
+    expect(failure.message).toMatch(/Nothing was saved.*retrying is safe/s);
+    expect(failure.message).not.toMatch(/didn't confirm this change/);
+  });
+});
+
+describe("deleteCourse", () => {
+  it("deletes and reports the ID", async () => {
+    const client = fakeClient();
+    await expect(deleteCourse(client, 42)).resolves.toEqual({ deleted: true, courseId: 42 });
+    expect(client.deleteCourse).toHaveBeenCalledWith(42);
+  });
+
+  it.each([
+    ["auth", new GarminAuthError("nope"), GarminAuthError],
+    ["token expired", new GarminTokenExpiredError("gone"), GarminTokenExpiredError],
+  ] as const)("preserves the %s class, context exactly once", async (_label, err, klass) => {
+    const client = fakeClient({
+      deleteCourse: vi.fn(async () => {
+        throw err;
+      }),
+    });
+    const failure = await deleteCourse(client, 42).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(klass);
+    const message = (failure as Error).message;
+    expect(message.match(/Nothing was deleted; safe to retry after sign-in\./g)).toHaveLength(1);
+  });
+
+  it("reports a 404 as already deleted or wrong ID, never as nothing deleted", async () => {
+    const client = fakeClient({
+      deleteCourse: vi.fn(async () => {
+        throw new GarminApiError(404, "Not Found");
+      }),
+    });
+    const failure = await deleteCourse(client, 42).catch((e: Error) => e);
+    expect(failure.message).toContain(
+      "Garmin has no course with this ID: already deleted, or ID wrong — check list-courses.",
+    );
+    expect(failure.message).not.toMatch(/Nothing was deleted/);
+  });
+
+  it("reports a definitive 4xx as nothing deleted", async () => {
+    const client = fakeClient({
+      deleteCourse: vi.fn(async () => {
+        throw new GarminApiError(400, "Bad Request", "nope");
+      }),
+    });
+    await expect(deleteCourse(client, 42)).rejects.toThrow(/Nothing was deleted\./);
+  });
+
+  it.each([
+    ["5xx", new GarminApiError(503, "Service Unavailable")],
+    ["408", new GarminApiError(408, "Request Timeout")],
+    ["429 API error", new GarminApiError(429, "Too Many Requests")],
+    ["rate limit", new GarminRateLimitError()],
+    ["network", new GarminNetworkError("socket reset")],
+    ["unconfirmed", new GarminUnconfirmedError("API error: 500 Internal Server Error")],
+    ["unknown", new Error("boom")],
+  ])("reports an unknown outcome on %s", async (_label, err) => {
+    const client = fakeClient({
+      deleteCourse: vi.fn(async () => {
+        throw err;
+      }),
+    });
+    const failure = await deleteCourse(client, 42).catch((e: Error) => e);
+    expect(failure.message).toMatch(/outcome is unknown.*may already have been deleted/s);
+    expect(failure.message).toMatch(/Check list-courses before retrying/);
+    expect(failure.message).not.toMatch(/Nothing was deleted/);
+  });
+});
+
+describe("delete-course handler sign-in context", () => {
+  async function callDelete(courseClient: CourseClient, resumeFails = false) {
+    const server = new McpServer({ name: "test", version: "0" });
+    const deps = {
+      getClient: () => ({
+        resume: async () => {
+          if (resumeFails) throw new GarminAuthError("no saved tokens");
+        },
+        pinned: () => courseClient,
+      }),
+      auth: { signInRequired: async () => new SignInRequiredError(undefined, 10) },
+    } as unknown as ServerDeps;
+    registerCourseTools(server, deps);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientTransport);
+    const result = await client.callTool({ name: "delete-course", arguments: { courseId: 42 } });
+    return (result.content as Array<{ text: string }>)[0]!.text;
+  }
+
+  it("appends the context exactly once when the delete itself hits an auth failure", async () => {
+    const text = await callDelete(
+      fakeClient({
+        deleteCourse: vi.fn(async () => {
+          throw new GarminTokenExpiredError("Token rejected after refresh");
+        }),
+      }),
+    );
+    expect(text).toMatch(/Not signed in/);
+    expect(text.match(/Nothing was deleted; safe to retry after sign-in\./g)).toHaveLength(1);
+  });
+
+  it("appends the context exactly once when resuming fails first", async () => {
+    const text = await callDelete(fakeClient(), true);
+    expect(text.match(/Nothing was deleted; safe to retry after sign-in\./g)).toHaveLength(1);
+  });
+});
+
+describe("course tools through connectapi (5xx/404 wiring)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function realClient(routes: Record<string, () => Response>) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const { pathname } = new URL(url);
+        const route = routes[pathname];
+        if (!route) throw new Error(`unexpected fetch ${url}`);
+        return route();
+      }),
+    );
+    const far = Math.floor(Date.now() / 1000) + 365 * 86_400;
+    const client = new GarminClient({
+      storage: {
+        load: async () => ({
+          oauth1: { oauth_token: "t", oauth_token_secret: "s", domain: "garmin.com" },
+          oauth2: {
+            access_token: "tok",
+            token_type: "Bearer",
+            refresh_token: "r",
+            expires_in: 3600,
+            expires_at: far,
+            refresh_token_expires_in: 3600,
+            refresh_token_expires_at: far,
+          },
+        }),
+        save: async () => {},
+        clear: async () => {},
+      },
+    });
+    await client.resume();
+    return client;
+  }
+
+  const catalogue = () => Response.json([{ typeId: 99, typeKey: "trail_running" }]);
+  const boom = () =>
+    Response.json({ message: "boom" }, { status: 500, statusText: "Internal Server Error" });
+
+  it("import 5xx: nothing saved, no unconfirmed-change phrasing", async () => {
+    const client = await realClient({
+      "/activity-service/activity/activityTypes": catalogue,
+      "/course-service/course/import": boom,
+    });
+    const failure = await createCourseFromGpx(client, { gpx: GPX }).catch((e: Error) => e);
+    expect(failure.message).toMatch(/Nothing was saved.*retrying is safe/s);
+    expect(failure.message).not.toMatch(/didn't confirm this change/);
+    expect(failure.message).toContain("API error: 500");
+  });
+
+  it("create 5xx: outcome unknown, check list-courses", async () => {
+    const client = await realClient({
+      "/activity-service/activity/activityTypes": catalogue,
+      "/course-service/course/import": () =>
+        Response.json({ courseId: null, geoPoints: [{}, {}], distanceMeter: 5840 }),
+      "/course-service/course": boom,
+    });
+    const failure = await createCourseFromGpx(client, { gpx: GPX }).catch((e: Error) => e);
+    expect(failure.message).toMatch(/outcome is unknown.*Check list-courses/s);
+    expect(failure.message).not.toMatch(/Nothing was saved/);
+  });
+
+  it("delete 5xx: outcome unknown; delete 404: already deleted or wrong ID", async () => {
+    const failing = await realClient({ "/course-service/course/42": boom });
+    await expect(deleteCourse(failing, 42)).rejects.toThrow(/outcome is unknown/);
+
+    const missing = await realClient({
+      "/course-service/course/42": () => new Response("", { status: 404, statusText: "Not Found" }),
+    });
+    const failure = await deleteCourse(missing, 42).catch((e: Error) => e);
+    expect(failure.message).toContain("already deleted, or ID wrong — check list-courses.");
+    expect(failure.message).not.toMatch(/Nothing was deleted/);
   });
 });

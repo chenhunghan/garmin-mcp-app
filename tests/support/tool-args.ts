@@ -109,6 +109,11 @@ export const unrecordedToolArgs: Record<string, Record<string, unknown>> = {
   "delete-workout": { workoutId: 1 },
   "schedule-workout": { workoutId: 1, date: "2026-10-05" },
   "unschedule-workout": { scheduleId: 1 },
+  "create-course-from-gpx": {
+    gpx: '<gpx><trk><name>Loop</name><trkseg><trkpt lat="60.1" lon="24.9"/><trkpt lat="60.2" lon="25"/></trkseg></trk></gpx>',
+  },
+  "list-courses": {},
+  "delete-course": { courseId: 12345 },
   "garmin-get-run-map": { activityId: 1 },
   "garmin-get-replay-asset": { file: "manifest.json" },
 };

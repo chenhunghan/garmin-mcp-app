@@ -231,7 +231,8 @@ describe("MCP tools", () => {
   });
 
   it("get-training-plan keeps the active list's name when details leave it out", async () => {
-    const real = await import("../packages/garmin-connect/tests/fixtures/trainingPlanAdaptive.json");
+    const real =
+      await import("../packages/garmin-connect/tests/fixtures/trainingPlanAdaptive.json");
     mock.use(
       http.get(/\/trainingplan-service\/trainingplan\/fbt-adaptive\//, () =>
         HttpResponse.json({ ...real.default[0]!.body, name: null, trainingPlanCategory: null }),
@@ -590,5 +591,322 @@ describe("MCP tools", () => {
       arguments: { activityId: Number(ctx.activityId) },
     });
     expect(result.isError).toBeFalsy();
+  });
+
+  // Labeled payloads: the fixtures answer the extra requests these tools
+  // now make (prtypes for record labels — a provisional synthetic fixture,
+  // not a live recording — and activity details for the below-Zone-1
+  // remainder)
+  async function callJson(name: string, args: Record<string, unknown> = {}) {
+    const result = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    expect(result.isError, result.content[0]?.text).toBeFalsy();
+    return JSON.parse(result.content[0]!.text);
+  }
+
+  it("get-personal-records labels records from the provisional prtypes fixture", async () => {
+    const records = await callJson("get-personal-records");
+    const byType = new Map(records.map((r: any) => [r.typeId, r]));
+    expect(byType.get(1)).toMatchObject({
+      label: "1k run",
+      unit: "seconds",
+      labelSource: "garmin-prtypes",
+    });
+    expect(byType.get(4)).toMatchObject({ label: "10k run", unit: "seconds" });
+    // Types the provisional prtypes fixture doesn't define stay unknown
+    expect(byType.get(8)).toMatchObject({ label: "unknown", unit: "unknown" });
+  });
+
+  it("get-personal-records still answers when prtypes fails", async () => {
+    mock.use(
+      http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 500 })),
+    );
+    const records = await callJson("get-personal-records");
+    const byType = new Map(records.map((r: any) => [r.typeId, r]));
+    expect(byType.get(1)).toMatchObject({ label: "1 km run", unit: "seconds" });
+    expect(byType.get(8)).toMatchObject({ label: "unknown", unit: "unknown" });
+  });
+
+  it("get-activity-hr-zones includes the below-zone-1 remainder", async () => {
+    // Hardcoded from the fixtures, not recomputed from the result:
+    // activityHrZones.json zone seconds 988.0032 + 0*4, boundaries
+    // 80/94/107/120/119; activityDetails.json summary duration 1589.1115
+    const data = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
+    expect(data.zones).toHaveLength(5);
+    expect(data.totalSecondsInZones).toBe(988.003);
+    expect(data.activityDurationSeconds).toBe(1589.112);
+    expect(data.belowZone1Seconds).toBe(601.109);
+    expect(data.zones.map((z: any) => z.zoneLowBoundary)).toEqual([80, 94, 107, 120, 119]);
+    // Zone 4's next floor (119) is below its own (120): no ceiling
+    expect(data.zones.map((z: any) => z.zoneHighBoundary)).toEqual([93, 106, 119, null, null]);
+  });
+
+  it("get-personal-records surfaces a prtypes rate limit instead of degrading", async () => {
+    mock.use(
+      http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 429 })),
+    );
+    const result = (await client.callTool({
+      name: "get-personal-records",
+      arguments: {},
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/rate limit/i);
+  });
+
+  it("get-activity-hr-zones degrades on a details API error, not on a rate limit", async () => {
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 500 })),
+    );
+    const degraded = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
+    expect(degraded.zones).toHaveLength(5);
+    expect(degraded.belowZone1Seconds).toBeNull();
+    expect(degraded.note).toContain("Do not renormalize");
+
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 429 })),
+    );
+    const limited = (await client.callTool({
+      name: "get-activity-hr-zones",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(limited.isError).toBe(true);
+    expect(limited.content[0]!.text).toMatch(/rate limit/i);
+  });
+
+  it("secondary fetches surface a 403 instead of degrading", async () => {
+    // prtypes labels: a 403 is Garmin refusing this account, not the
+    // transient failure fallback labels are for
+    mock.use(
+      http.get(/\/personalrecordtype\/prtypes\//, () => new HttpResponse(null, { status: 403 })),
+    );
+    const records = (await client.callTool({
+      name: "get-personal-records",
+      arguments: {},
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(records.isError).toBe(true);
+    expect(records.content[0]!.text).toContain("403");
+
+    // HR-zones details (for the below-Zone-1 remainder)
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 403 })),
+    );
+    const zones = (await client.callTool({
+      name: "get-activity-hr-zones",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(zones.isError).toBe(true);
+    expect(zones.content[0]!.text).toContain("403");
+
+    // Splits km fallback chart data (the fixture activity has one lap)
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 403 }),
+      ),
+    );
+    const splits = (await client.callTool({
+      name: "get-activity-splits",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(splits.isError).toBe(true);
+    expect(splits.content[0]!.text).toContain("403");
+  });
+
+  it("get-activity-splits marks kmSplits unavailable when the fallback degrades", async () => {
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    const data = await callJson("get-activity-splits", { activityId: ctx.activityId });
+    expect(data.lapDTOs).toHaveLength(1);
+    expect(data.kmSplits).toBeUndefined();
+    expect(data.kmSplitsUnavailable).toContain("500");
+    expect(data.kmSplitsUnavailable).toContain("missing, not zero");
+  });
+
+  it("get-activity-splits does not relabel a 404 as indoor", async () => {
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/splits$/,
+        () => new HttpResponse(null, { status: 404 }),
+      ),
+    );
+    const result = (await client.callTool({
+      name: "get-activity-splits",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain("404");
+    expect(result.content[0]!.text).toContain("does not by itself mean");
+  });
+
+  it("get-training-status returns no transport envelopes or IDs", async () => {
+    const data = await callJson("get-training-status", { date: ctx.date });
+    const text = JSON.stringify(data);
+    expect(text).not.toContain("requestUrl");
+    expect(text).not.toContain("imageURL");
+    expect(data.trainingStatuses[0].trainingStatusFeedbackPhrase).toBeDefined();
+    expect(data.trainingStatuses[0].acuteTrainingLoad.dailyAcuteChronicWorkloadRatio).toBeDefined();
+  });
+
+  it("get-lactate-threshold renames hearRate and nulls the 0 estimate", async () => {
+    const [entry] = await callJson("get-lactate-threshold");
+    expect(entry).not.toHaveProperty("hearRate");
+    expect(entry.heartRate).toBeNull();
+    expect(entry).not.toHaveProperty("userProfilePK");
+  });
+
+  it("get-calendar echoes the requested month 1-indexed", async () => {
+    const [year, month] = ctx.date.split("-").map(Number);
+    const data = await callJson("get-calendar", { year, month });
+    expect(data.month).toBe(month);
+    expect(data.year).toBe(year);
+  });
+
+  it("get-activity-weather labels Celsius and unknown wind unit", async () => {
+    const data = await callJson("get-activity-weather", { activityId: ctx.activityId });
+    expect(typeof data.tempC).toBe("number");
+    expect(data).not.toHaveProperty("temp");
+    expect(data.windSpeedUnit).toBe("unknown");
+    expect(data).not.toHaveProperty("latitude");
+  });
+
+  it("get-progress-summary labels the lifetime aggregate and meters", async () => {
+    const data = await callJson("get-progress-summary", {
+      startDate: ctx.monthAgo,
+      endDate: ctx.date,
+    });
+    expect(data).toMatchObject({ aggregation: "lifetime", metric: "distance", unit: "meters" });
+    expect(data.rows[0].stats.running.distance.unit).toBe("meters");
+  });
+
+  it("get-heart-rates summaryOnly omits hourly buckets", async () => {
+    const data = await callJson("get-heart-rates", { date: ctx.date, summaryOnly: true });
+    expect(data).not.toHaveProperty("hourly");
+    expect(data.dailyMaxHeartRate).toBe(data.maxHeartRate);
+  });
+
+  it("get-heart-rates summaryOnly over a range omits hourly every day", async () => {
+    mock.use(
+      http.get(/\/wellness-service\/wellness\/dailyHeartRate/, ({ request }) => {
+        const date = new URL(request.url).searchParams.get("date");
+        return HttpResponse.json({
+          calendarDate: date,
+          restingHeartRate: 50,
+          minHeartRate: 45,
+          maxHeartRate: 175,
+          heartRateValues: [[Date.UTC(2026, 9, 3, 8), 60]],
+        });
+      }),
+    );
+    const data = await callJson("get-heart-rates", {
+      date: "2026-10-01",
+      endDate: "2026-10-03",
+      summaryOnly: true,
+    });
+    expect(data.map((d: any) => d.date)).toEqual(["2026-10-01", "2026-10-02", "2026-10-03"]);
+    for (const day of data) {
+      expect(day.data).not.toHaveProperty("hourly");
+      expect(day.data.dailyMaxHeartRate).toBe(175);
+      expect(day.data.dailyMinHeartRate).toBe(45);
+    }
+  });
+
+  it("get-user-settings returns weightKg/heightCm, not grams", async () => {
+    const data = await callJson("get-user-settings");
+    expect(typeof data.userData.weightKg).toBe("number");
+    expect(data.userData).not.toHaveProperty("weight");
+    expect(typeof data.userData.heightCm).toBe("number");
+  });
+
+  it("get-hrv labels metric, unit and status basis", async () => {
+    const data = await callJson("get-hrv", { startDate: ctx.twoWeeksAgo, endDate: ctx.date });
+    expect(data).toMatchObject({
+      metric: "overnight HRV",
+      unit: "ms",
+      statusBasis:
+        "Garmin's status is understood to compare weeklyAvg against the baseline band, not last night alone (inferred; the payload does not state this)",
+    });
+    expect(data.hrvSummaries[0]).not.toHaveProperty("lastNight5MinHigh");
+    expect(data.hrvSummaries[0]).not.toHaveProperty("feedbackPhrase");
+  });
+
+  it("get-heart-rate-zones keeps explicit null ceilings and sentinel nulls", async () => {
+    mock.use(
+      http.get(/\/biometric-service\/heartRateZones$/, () =>
+        HttpResponse.json([
+          {
+            sport: "RUNNING",
+            restingHeartRateUsed: 0,
+            lactateThresholdHeartRateUsed: 0,
+            maxHeartRateUsed: 0,
+            zone1Floor: 129,
+            zone2Floor: 129,
+            zone3Floor: 156,
+            zone4Floor: 166,
+            zone5Floor: 176,
+          },
+        ]),
+      ),
+    );
+    const [entry] = await callJson("get-heart-rate-zones");
+    // Prune must not eat these: null is the answer, not an absent field
+    expect(entry.zones[0].ceilingBpm).toBeNull();
+    expect(entry.zones[4].ceilingBpm).toBeNull();
+    expect(entry.restingHeartRateUsed).toBeNull();
+    expect(entry.maxHeartRateUsed).toBeNull();
+  });
+
+  it("get-activity-hr-zones zeroed zones with hasHrTimeInZones false stay missing", async () => {
+    mock.use(
+      http.get(/\/hrTimeInZones$/, () =>
+        HttpResponse.json(
+          [1, 2, 3, 4, 5].map((zoneNumber) => ({
+            zoneNumber,
+            secsInZone: 0,
+            zoneLowBoundary: 100 + zoneNumber * 10,
+          })),
+        ),
+      ),
+      http.get(/\/activity-service\/activity\/\d+$/, () =>
+        HttpResponse.json({
+          summaryDTO: { duration: 2700 },
+          metadataDTO: { hasHrTimeInZones: false },
+        }),
+      ),
+    );
+    const data = await callJson("get-activity-hr-zones", { activityId: ctx.activityId });
+    expect(data.belowZone1Seconds).toBeNull();
+    expect(data.totalSecondsInZones).toBeNull();
+    expect(data.unavailableReason).toContain("hasHrTimeInZones is false");
+  });
+
+  it("a Garmin 204 is missing data with a reason, not null/undefined", async () => {
+    mock.use(http.get(/\/hrv-service\/hrv\/daily\//, () => new HttpResponse(null, { status: 204 })));
+    const hrv = await callJson("get-hrv", { startDate: ctx.twoWeeksAgo, endDate: ctx.date });
+    expect(hrv.hrvSummaries).toEqual([]);
+    expect(hrv.unavailableReason).toContain("missing");
+
+    mock.use(http.get(/\/weather$/, () => new HttpResponse(null, { status: 204 })));
+    const weather = await callJson("get-activity-weather", { activityId: ctx.activityId });
+    expect(weather.unavailableReason).toContain("204");
+  });
+
+  it("first sentences carry the caveats the manifest shows", async () => {
+    const { tools } = await client.listTools();
+    const first = (name: string) =>
+      tools.find((t) => t.name === name)!.description!.split(/(?<!e\.g)\.\s|\n/)[0]!;
+    expect(first("get-activity-hr-zones")).toContain("must not be renormalized");
+    expect(first("get-activity-weather")).toContain("unknown unit");
+    expect(first("get-activity-splits")).toContain("missing data, not zero");
+    expect(first("get-heart-rate-zones")).toContain("provenance Garmin does not expose");
+    expect(first("get-personal-records")).toContain("inferred");
+    expect(first("get-progress-summary")).toContain("inferred");
+    expect(first("get-training-status")).toContain("unavailableSections");
+    expect(first("get-hrv")).toContain("null averages meaning no reading");
   });
 });

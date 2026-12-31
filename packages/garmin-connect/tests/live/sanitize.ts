@@ -157,7 +157,12 @@ function replaceInString(s: string, identity: Map<string, string>): string {
   return out.replace(EMAIL_RE, "user@example.com").replace(UUID_RE, FAKE_UUID);
 }
 
-function scrub(v: unknown, identity: Map<string, string>, key = ""): unknown {
+function scrub(
+  v: unknown,
+  identity: Map<string, string>,
+  key = "",
+  maxArray: number = MAX_ARRAY,
+): unknown {
   if (key in REDACT) {
     const r = REDACT[key];
     // Keep Garmin's type: some IDs are strings in one endpoint, numbers in another
@@ -171,13 +176,16 @@ function scrub(v: unknown, identity: Map<string, string>, key = ""): unknown {
     return fake !== undefined && /^\d+$/.test(fake) ? Number(fake) : v;
   }
   if (typeof v === "string") return replaceInString(v, identity);
-  if (Array.isArray(v)) return v.slice(0, MAX_ARRAY).map((x) => scrub(x, identity));
+  if (Array.isArray(v)) return v.slice(0, maxArray).map((x) => scrub(x, identity, "", maxArray));
   if (v && typeof v === "object") {
     const obj = v as Record<string, unknown>;
     const coords = coordinateColumns(obj);
     const out = Object.fromEntries(
       // Keys too: some maps are keyed by device ID
-      Object.entries(obj).map(([k, x]) => [replaceInString(k, identity), scrub(x, identity, k)]),
+      Object.entries(obj).map(([k, x]) => [
+        replaceInString(k, identity),
+        scrub(x, identity, k, maxArray),
+      ]),
     );
     if (coords.length) {
       out.activityDetailMetrics = (out.activityDetailMetrics as { metrics: unknown[] }[]).map(
@@ -192,12 +200,19 @@ function scrub(v: unknown, identity: Map<string, string>, key = ""): unknown {
   return v;
 }
 
-export function sanitizeExchange(e: Exchange, identity: Map<string, string>): Exchange {
+export function sanitizeExchange(
+  e: Exchange,
+  identity: Map<string, string>,
+  fixture?: string,
+): Exchange {
   return {
     method: e.method,
     url: replaceInString(e.url, identity),
     status: e.status,
-    body: scrub(e.body, identity),
+    // The prtypes catalog is exempt from the array cap: truncating it at
+    // 20 would silently drop record types the fixture exists to label,
+    // and the synthesizer reduces it to id/key/sport fields anyway
+    body: scrub(e.body, identity, "", fixture === "personalRecordTypes" ? Infinity : MAX_ARRAY),
   };
 }
 

@@ -53,11 +53,11 @@
     },
     {
       "name": "get-training-status",
-      "description": "Get training status including acute/chronic load, ACWR, and load status for a given date"
+      "description": "Get training status including acute/chronic load, ACWR, and load status for a given date, with failed or empty sections named in unavailableSections rather than shown as empty"
     },
     {
       "name": "get-hrv",
-      "description": "Get heart rate variability data (nightly avg, weekly avg, baseline, status) for a date range"
+      "description": "Get heart rate variability data (nightly avg, weekly avg, baseline, status) for a date range, in ms with null averages meaning no reading and statusBasis an inferred reading of Garmin's status"
     },
     {
       "name": "get-body-battery",
@@ -69,15 +69,15 @@
     },
     {
       "name": "get-activity-splits",
-      "description": "Get splits (pace, HR, cadence) for a specific activity"
+      "description": "Get splits (pace, HR, cadence) for a specific activity — lapDTOs are recorded laps and kmSplits computed per-km splits, with impossible laps dropped and counted and missing splits meaning missing data, not zero"
     },
     {
       "name": "get-activity-hr-zones",
-      "description": "Get heart rate time-in-zones breakdown for a specific activity"
+      "description": "Get heart rate time-in-zones breakdown for a specific activity, where belowZone1Seconds is null with unavailableReason when zones are missing, zeroed or invalid and zone seconds must not be renormalized to the duration"
     },
     {
       "name": "get-vo2-max",
-      "description": "Get VO2 Max trend data for a date range"
+      "description": "Get VO2 Max trend data for a date range, trending vo2MaxPrecise over Garmin's rounded display value and treating heatAltitudeAcclimation (whose currentAltitude unit is unknown) as descriptive only"
     },
     {
       "name": "get-race-predictions",
@@ -185,7 +185,7 @@
     },
     {
       "name": "get-lactate-threshold",
-      "description": "The user's latest lactate threshold measurement (heart rate and pace), a physiological metric detected by the watch"
+      "description": "The user's latest lactate threshold measurement (heart rate and speed of unknown unit), a physiological metric detected by the watch, with nulls meaning no estimate"
     },
     {
       "name": "get-cycling-ftp",
@@ -193,7 +193,7 @@
     },
     {
       "name": "get-heart-rate-zones",
-      "description": "Configured heart rate zones per sport"
+      "description": "Configured heart rate zones per sport (current config, explicit floor/ceiling bpm per zone, Zone 5 ceiling is maxHeartRateUsed whose provenance Garmin does not expose, and null ceilings/floors where none can be derived)"
     },
     {
       "name": "get-fitness-age",
@@ -201,11 +201,11 @@
     },
     {
       "name": "get-personal-records",
-      "description": "Personal records (fastest 1K/5K/10K, longest run, etc.)"
+      "description": "Personal records (fastest 1K/5K/10K, longest run, etc.), each labeled with a value unit that may be inferred from the label key (seconds for race times, meters for longest distance, steps for step records) or unknown for unknown types"
     },
     {
       "name": "get-progress-summary",
-      "description": "Totals per activity type over a date range for a metric"
+      "description": "Totals per activity type over a date range for a metric, as one aggregate for the whole range (aggregation=lifetime, not weekly buckets), grouped by parent activity type with every type present included (walking too), with elevationGain/movingDuration unit conversions inferred rather than corroborated"
     },
     {
       "name": "get-activities-by-date",
@@ -217,7 +217,7 @@
     },
     {
       "name": "get-activity-weather",
-      "description": "Weather during an activity"
+      "description": "Weather during an activity, with temperatures converted to Celsius and wind speed/gust raw in an unknown unit"
     },
     {
       "name": "get-activity-exercise-sets",
@@ -225,7 +225,7 @@
     },
     {
       "name": "get-activity-chart-data",
-      "description": "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled"
+      "description": "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled, where an error for indoor/treadmill activities means missing data, not zero"
     },
     {
       "name": "get-activity-gear",
@@ -237,7 +237,7 @@
     },
     {
       "name": "get-user-settings",
-      "description": "User settings: units, sleep schedule, physiological data (age, weight, height, VO2 max, lactate threshold)"
+      "description": "User settings: units, sleep schedule, physiological data (age, weightKg, heightCm, VO2 max, lactate threshold), with lactateThresholdHeartRate null when there is no estimate and lactateThresholdSpeed in an unknown unit"
     },
     {
       "name": "get-devices",
@@ -269,7 +269,7 @@
     },
     {
       "name": "get-calendar",
-      "description": "Calendar for a month: scheduled workouts, activities and events"
+      "description": "Calendar for a month (month echoed as requested, 1-12): scheduled workouts, activities and events, with neighbouring-day items flagged inRequestedMonth=false and activity units renamed into the field names"
     },
     {
       "name": "get-daily-briefing",

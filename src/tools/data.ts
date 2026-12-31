@@ -19,12 +19,14 @@ import {
   shapeActivities,
   shapeActivity,
   shapeActivityDetails,
+  shapeActivityHrZones,
   shapeBodyBattery,
   shapeHeartRates,
   shapeHrv,
   shapeSleep,
   shapeSplits,
   shapeStress,
+  shapeTrainingStatus,
   shapeVo2Max,
 } from "../lib/shape.js";
 
@@ -101,7 +103,16 @@ export function authed(server: McpServer, deps: ServerDeps) {
     const structured = view ? viewRouting(server, view, args) : {};
     try {
       const data = await signedIn(deps, fn);
-      return { content: [{ type: "text", text: JSON.stringify(data) }], ...structured };
+      // A 204 from Garmin is missing data, not a result: say so instead
+      // of serializing undefined (which is not even valid JSON text)
+      const result =
+        data === undefined
+          ? {
+              unavailableReason:
+                "Garmin returned no data for this request (204). Treat as missing, not zero.",
+            }
+          : data;
+      return { content: [{ type: "text", text: JSON.stringify(result) }], ...structured };
     } catch (err) {
       // The view opens with the sign-in form, the text carries a sign-in link
       if (err instanceof SignInRequiredError) return { ...notAuthenticated(err), ...structured };
@@ -157,10 +168,24 @@ async function splitsWithKmFallback(client: GarminClient, activityId: string | n
       >[0],
     );
     if (kmSplits.length >= 2) return { ...splits, kmSplits };
-  } catch {
-    // Laps alone are still a valid answer
+    // Chart data answered but holds too little to split per km: say so,
+    // rather than kmSplits silently being absent
+    return {
+      ...splits,
+      kmSplitsUnavailable:
+        "Per-km splits could not be computed: the activity's chart data holds fewer than two kilometre splits (too short, or no distance/duration series). Treat kmSplits as missing, not zero.",
+    };
+  } catch (err) {
+    // Laps alone are still a valid answer when Garmin has no chart data
+    // for this activity; a rate limit, a refused sign-in or a 403
+    // (Garmin refusing this account, not a transient failure) is not
+    // that, and must not be swallowed into a thinner answer
+    if (!(err instanceof GarminApiError) || err.status === 403) throw err;
+    return {
+      ...splits,
+      kmSplitsUnavailable: `Per-km splits could not be computed: Garmin chart data unavailable (${err.message}). Treat kmSplits as missing, not zero.`,
+    };
   }
-  return splits;
 }
 
 const MAX_RANGE_DAYS = 14;
@@ -245,14 +270,24 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Heart Rates",
       description:
-        "Get heart rate data (resting, min/max, intraday samples) for a day, or for each day from date to endDate in one call. The chart shows the days ending at the last requested date.",
-      inputSchema: z.object(dayOrRangeSchema),
+        "Get heart rate data (resting, min/max, intraday samples) for a day, or for each day from date to endDate in one call. The chart shows the days ending at the last requested date. Each day carries restingHeartRate, minHeartRate/maxHeartRate and dailyMinHeartRate/dailyMaxHeartRate (the highest HR reached that day); pass summaryOnly to omit the hourly buckets when only those daily figures are needed, e.g. over a range.",
+      inputSchema: z.object({
+        ...dayOrRangeSchema,
+        summaryOnly: z
+          .boolean()
+          .optional()
+          .describe("Omit hourly buckets, returning only each day's resting/min/max heart rate"),
+      }),
       _meta: { ui: { resourceUri } },
     },
-    async ({ date, endDate }) =>
+    async ({ date, endDate, summaryOnly }) =>
       withAuth(
         (client) =>
-          perDay(async (d) => shapeHeartRates(await client.getHeartRates(d)), date, endDate),
+          perDay(
+            async (d) => shapeHeartRates(await client.getHeartRates(d), summaryOnly ?? false),
+            date,
+            endDate,
+          ),
         "heart-rate",
         {
           date,
@@ -308,7 +343,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     "get-activities",
     {
       title: "Get Activities",
-      description: "Get recent activities from Garmin Connect",
+      description:
+        "Get recent activities from Garmin Connect. When present, an activity's vO2MaxValue is Garmin's per-activity VO2 max estimate for that activity (not the daily trend from get-vo2-max).",
       inputSchema: z.object({
         start: z.number().optional().describe("Start index (default 0)"),
         limit: z.number().optional().describe("Max results (default 20)"),
@@ -347,12 +383,16 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Training Status",
       description:
-        "Get training status including acute/chronic load, ACWR, and load status for a given date",
+        "Get training status including acute/chronic load, ACWR, and load status for a given date, with failed or empty sections named in unavailableSections rather than shown as empty. Shaped server-side: trainingStatuses (feedback phrase, acuteTrainingLoad with dailyAcuteChronicWorkloadRatio), trainingLoadBalance (monthly loads vs target ranges), vo2Max and heatAltitudeAcclimation. A section Garmin failed or returned empty appears in unavailableSections with a generic reason and statusCode (Garmin's error text is never echoed); a section in an unrecognized shape passes through in unrecognizedSections.",
       inputSchema: z.object(dateSchema),
       _meta: { ui: { resourceUri } },
     },
     async ({ date }) =>
-      withAuth(async (client) => prune(await client.getTrainingStatus(date)), "training", { date }),
+      withAuth(
+        async (client) => shapeTrainingStatus(await client.getTrainingStatus(date)),
+        "training",
+        { date },
+      ),
   );
 
   registerAppTool(
@@ -361,7 +401,7 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get HRV",
       description:
-        "Get heart rate variability data (nightly avg, weekly avg, baseline, status) for a date range",
+        "Get heart rate variability data (nightly avg, weekly avg, baseline, status) for a date range, in ms with null averages meaning no reading and statusBasis an inferred reading of Garmin's status. Values are overnight HRV (Garmin does not name the statistic); statusBasis is understood to compare weeklyAvg against the baseline band, not last night alone, but the payload does not state this.",
       inputSchema: z.object(dateRangeSchema),
       _meta: { ui: { resourceUri } },
     },
@@ -419,13 +459,28 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     {
       title: "Get Activity Splits",
       description:
-        "Get splits (pace, HR, cadence) for a specific activity. Returns the laps recorded by the watch (lapDTOs); when the activity was recorded as a single lap (auto-lap off), also per-km splits computed from the time series (kmSplits).",
+        "Get splits (pace, HR, cadence) for a specific activity — lapDTOs are recorded laps and kmSplits computed per-km splits, with impossible laps dropped and counted and missing splits meaning missing data, not zero. lapDTOs are the laps the watch recorded, workout steps included when the activity followed a workout; when the activity was recorded as a single lap (auto-lap off), kmSplits adds per-km splits computed from the time series. Impossible laps/km splits (e.g. a sentinel duration with zero distance) are dropped and counted in droppedImpossibleLaps/droppedImpossibleKmSplits, non-record entries in droppedNonRecordLaps/droppedNonRecordKmSplits. Indoor/treadmill activities may have no splits; an error means missing data, not zero. A single-lap activity costs one extra Garmin request (chart data, to compute kmSplits). When kmSplits cannot be computed for a single-lap activity, kmSplitsUnavailable says why instead of kmSplits silently being absent.",
       inputSchema: z.object(activityIdSchema),
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
       withAuth(
-        async (client) => shapeSplits(await splitsWithKmFallback(client, activityId)),
+        async (client) => {
+          try {
+            return shapeSplits(await splitsWithKmFallback(client, activityId));
+          } catch (err) {
+            if (err instanceof GarminApiError) {
+              // A 404 is not evidence of an indoor activity: the activity
+              // itself may not exist or not be visible to this account
+              throw new Error(
+                err.status === 404
+                  ? `Activity splits unavailable (${err.message}). Garmin returned 404, which may mean the activity does not exist or is not visible to this account; it does not by itself mean the activity was indoor. Treat as missing, not zero.`
+                  : `Activity splits unavailable for this activity (${err.message}). Indoor/treadmill activities may not have splits; treat as missing, not zero.`,
+              );
+            }
+            throw err;
+          }
+        },
         "splits",
         { activityId },
       ),
@@ -436,14 +491,78 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     "get-activity-hr-zones",
     {
       title: "Get Activity HR Zones",
-      description: "Get heart rate time-in-zones breakdown for a specific activity",
+      description:
+        "Get heart rate time-in-zones breakdown for a specific activity, where belowZone1Seconds is null with unavailableReason when zones are missing, zeroed or invalid and zone seconds must not be renormalized to the duration. Zones carry explicit floor/ceiling bpm; belowZone1Seconds is the timer duration the zones don't account for (mostly below Zone 1), so zone seconds need not sum to the duration — do not renormalize. It is null with unavailableReason when Garmin recorded no zones, returned all-zero/invalid zones, and null with zonedSecondsExceedDurationSeconds when zone seconds exceed the duration. Boundaries are the ones recorded for this activity and can differ slightly from current config (get-heart-rate-zones). Costs one extra Garmin request (activity details, for the timer duration) beyond the zones request.",
       inputSchema: z.object(activityIdSchema),
       _meta: { ui: { resourceUri } },
     },
     async ({ activityId }) =>
-      withAuth(async (client) => prune(await client.getActivityHrZones(activityId)), "hr-zones", {
-        activityId,
-      }),
+      withAuth(
+        async (client) => {
+          // The zones endpoint alone can't say how much time fell below
+          // Zone 1; the activity's timer duration can. Fetch both, and
+          // let a details failure degrade to zones without the remainder
+          // rather than failing the call.
+          const [zonesResult, detailsResult] = await Promise.allSettled([
+            client.getActivityHrZones(activityId),
+            client.getActivityDetails(activityId),
+          ]);
+          // The details fetch is secondary: its GarminApiError degrades
+          // to zones without the remainder, but a rate limit, a refused
+          // sign-in or a 403 (Garmin refusing this account, not a
+          // transient failure) must surface, not be swallowed into a
+          // thinner answer
+          if (
+            detailsResult.status === "rejected" &&
+            (!(detailsResult.reason instanceof GarminApiError) ||
+              detailsResult.reason.status === 403)
+          )
+            throw detailsResult.reason;
+          const details =
+            detailsResult.status === "fulfilled" &&
+            typeof detailsResult.value === "object" &&
+            detailsResult.value !== null
+              ? (detailsResult.value as Record<string, unknown>)
+              : null;
+          const summary =
+            details && typeof details.summaryDTO === "object" && details.summaryDTO !== null
+              ? (details.summaryDTO as Record<string, unknown>)
+              : null;
+          const duration = typeof summary?.duration === "number" ? summary.duration : null;
+          const metadata =
+            details && typeof details.metadataDTO === "object" && details.metadataDTO !== null
+              ? (details.metadataDTO as Record<string, unknown>)
+              : null;
+          const noZonesRecorded = metadata?.hasHrTimeInZones === false;
+          if (zonesResult.status === "rejected") {
+            // Distinguish "Garmin recorded no zones for this activity"
+            // (common indoors) from an opaque API failure, when we can
+            if (noZonesRecorded && zonesResult.reason instanceof GarminApiError) {
+              return shapeActivityHrZones(
+                [],
+                duration,
+                "Garmin recorded no HR time-in-zones for this activity (hasHrTimeInZones is false); indoor/treadmill activities may not have it. Treat as missing, not zero.",
+              );
+            }
+            throw zonesResult.reason;
+          }
+          const zones = zonesResult.value;
+          const empty = !Array.isArray(zones) || zones.length === 0;
+          return shapeActivityHrZones(
+            zones,
+            duration,
+            empty && noZonesRecorded
+              ? "Garmin recorded no HR time-in-zones for this activity (hasHrTimeInZones is false); indoor/treadmill activities may not have it. Treat as missing, not zero."
+              : undefined,
+            {
+              hasHrTimeInZones:
+                typeof metadata?.hasHrTimeInZones === "boolean" ? metadata.hasHrTimeInZones : null,
+            },
+          );
+        },
+        "hr-zones",
+        { activityId },
+      ),
   );
 
   // ── Fitness Benchmarks ──────────────────────────────
@@ -453,7 +572,8 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
     "get-vo2-max",
     {
       title: "Get VO2 Max",
-      description: "Get VO2 Max trend data for a date range",
+      description:
+        "Get VO2 Max trend data for a date range, trending vo2MaxPrecise over Garmin's rounded display value and treating heatAltitudeAcclimation (whose currentAltitude unit is unknown) as descriptive only. Each entry labels vo2MaxPrecise (the estimate to trend) vs vo2MaxRounded (Garmin's rounded display value, which can flip by a point on the same precise value). heatAltitudeAcclimation is reported descriptively; Garmin does not state that it adjusts the estimate, so do not explain a VO2 move with it.",
       inputSchema: z.object(dateRangeSchema),
       _meta: { ui: { resourceUri } },
     },
@@ -586,13 +706,15 @@ export function registerDataTools(server: McpServer, resourceUri: string, deps: 
             recentRuns: noRuns ? null : recentRuns.map(shapeActivity),
             daysSinceLastRun,
             weeklyVolume: noRuns ? null : weeklyVolume,
-            sleep: shapeSleep(val(sleepResult)),
-            hrv: shapeHrv(val(hrvResult)),
+            sleep: shapeSleep(val(sleepResult)) ?? null,
+            // Null when the fetch failed (named in `failed`); a fulfilled
+            // 204 shapes to an explicit unavailable HRV object
+            hrv: hrvResult.status === "fulfilled" ? shapeHrv(hrvResult.value) : null,
             // Garmin returns readiness as a list of readings and training status
             // nested per device; hand both over parsed (same logic as the briefing)
             trainingReadiness: readinessForContext(val(readinessResult), date),
-            bodyBattery: shapeBodyBattery(val(batteryResult)),
-            vo2Max: shapeVo2Max(val(vo2Result)),
+            bodyBattery: shapeBodyBattery(val(batteryResult)) ?? null,
+            vo2Max: shapeVo2Max(val(vo2Result)) ?? null,
             trainingStatus: statusForContext(val(statusResult)),
           };
         },

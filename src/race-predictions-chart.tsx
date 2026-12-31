@@ -140,8 +140,8 @@ function extractPredictions(raw: unknown): RacePrediction[] {
 
 /**
  * Transform VO2 Max API response into chart-ready data.
- * The API returns an array where each entry has a nested `generic` object:
- * { generic: { calendarDate, vo2MaxPreciseValue, vo2MaxValue } }
+ * The tool returns an array where each entry has a nested `generic` object:
+ * { generic: { calendarDate, vo2MaxPrecise, vo2MaxRounded } }
  */
 function transformVo2Data(raw: unknown): Vo2Point[] {
   if (!Array.isArray(raw)) return [];
@@ -154,9 +154,9 @@ function transformVo2Data(raw: unknown): Vo2Point[] {
     // VO2 data may be at top level or nested under `generic`
     const generic = e.generic as Record<string, unknown> | undefined;
     const vo2 =
-      (generic?.vo2MaxPreciseValue as number) ??
-      (generic?.vo2MaxValue as number) ??
-      (e.vo2MaxPreciseValue as number) ??
+      (generic?.vo2MaxPrecise as number) ??
+      (generic?.vo2MaxRounded as number) ??
+      (e.vo2MaxPrecise as number) ??
       0;
     const dateStr = (generic?.calendarDate as string) ?? (e.calendarDate as string) ?? "";
 

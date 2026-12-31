@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.1](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.0...garmin-mcp-app-v0.19.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **courses:** fill sourceTypeId and startPoint on course save ([#115](https://github.com/chenhunghan/garmin-mcp-app/issues/115)) ([f76cdb3](https://github.com/chenhunghan/garmin-mcp-app/commit/f76cdb3fe102ea8797cba2ffad1b7891be7e6825))
+* **deps:** bump the npm_and_yarn group across 1 directory with 3 updates ([#114](https://github.com/chenhunghan/garmin-mcp-app/issues/114)) ([ce93e83](https://github.com/chenhunghan/garmin-mcp-app/commit/ce93e83c4ef943abae86d00a951daaaacd0764c5))
+
 ## [0.19.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.3...garmin-mcp-app-v0.19.0) (2026-12-31)
 
 

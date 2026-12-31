@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.3...garmin-mcp-app-v0.19.0) (2026-12-31)
+
+
+### Features
+
+* add course tools to create courses from GPX ([#110](https://github.com/chenhunghan/garmin-mcp-app/issues/110)) ([9ad7738](https://github.com/chenhunghan/garmin-mcp-app/commit/9ad7738b8f99694bf3db4330207be5230067634b))
+* add eight knowledge skills with references over MCP ([#109](https://github.com/chenhunghan/garmin-mcp-app/issues/109)) ([708bb40](https://github.com/chenhunghan/garmin-mcp-app/commit/708bb40d6fe26544105b9c4d17aee559f1fb377b))
+
+
+### Bug Fixes
+
+* **deps-dev:** bump axios ([#108](https://github.com/chenhunghan/garmin-mcp-app/issues/108)) ([5057a12](https://github.com/chenhunghan/garmin-mcp-app/commit/5057a1274730ebd39c40d8f48eb0f6c63d714ffc))
+* label units and shape payloads across tools ([#111](https://github.com/chenhunghan/garmin-mcp-app/issues/111)) ([6f39e0a](https://github.com/chenhunghan/garmin-mcp-app/commit/6f39e0a7a08b76497de1ed22cc5169fea65fc4a5))
+
 ## [0.18.3](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.18.2...garmin-mcp-app-v0.18.3) (2026-12-25)
 
 

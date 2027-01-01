@@ -42,6 +42,7 @@ const untested: Record<string, string> = {
   "create-course-from-gpx": "write operation, no recording; unit-tested in courses.test.ts",
   "list-courses": "no recording; shaping unit-tested in courses.test.ts",
   "delete-course": "write operation, no recording",
+  "get-activity-track": "recorded chart fixture scrubs GPS to (0, 0); covered by dedicated track tests",
 };
 
 const mock = garminMockServer();
@@ -939,5 +940,147 @@ describe("MCP tools", () => {
     expect(first("get-progress-summary")).toContain("inferred");
     expect(first("get-training-status")).toContain("unavailableSections");
     expect(first("get-hrv")).toContain("null averages meaning no reading");
+  });
+
+  it("get-activity-track returns 6-decimal GPS tuples, downsamples to maxPoints and uses maxChartSize=2000", async () => {
+    const requestedUrls: string[] = [];
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+\/details/, ({ request }) => {
+        requestedUrls.push(request.url);
+        return HttpResponse.json({
+          activityId: Number(ctx.activityId),
+          metricDescriptors: [
+            { metricsIndex: 0, key: "directLatitude", unit: { key: "dd" } },
+            { metricsIndex: 1, key: "directLongitude", unit: { key: "dd" } },
+            { metricsIndex: 2, key: "sumDistance", unit: { key: "meter" } },
+            { metricsIndex: 3, key: "sumElapsedDuration", unit: { key: "second" } },
+          ],
+          activityDetailMetrics: Array.from({ length: 50 }, (_, i) => ({
+            metrics: [60.186512 + i * 0.000111, 24.977123 + i * 0.000222, i * 88.19, i * 32.43],
+          })),
+        });
+      }),
+    );
+    const data = await callJson("get-activity-track", {
+      activityId: ctx.activityId,
+      maxPoints: 12,
+    });
+    expect(requestedUrls).toHaveLength(1);
+    expect(requestedUrls[0]).toContain("maxChartSize=2000");
+    expect(requestedUrls[0]).toContain("maxPolylineSize=0");
+    expect(data.activityId).toBe(Number(ctx.activityId));
+    expect(data.activityName).toBe("Activity");
+    expect(data.startTimeLocal).toBe("2026-09-24T06:09:42.0");
+    // Matches activityDetails.json summaryDTO (distance 4321.391, duration 1589.1115)
+    expect(data.distanceMeters).toBe(4321);
+    expect(data.durationSeconds).toBe(1589);
+    expect(data.pointCount).toBe(12);
+    expect(data.sourcePointCount).toBe(50);
+    // 6-decimal precision must survive plainResult (not rounded to 3 decimals by prune)
+    expect(data.points[0]).toEqual([60.186512, 24.977123, 0, 0]);
+    expect(data.points.at(-1)).toEqual([60.191951, 24.988001, 4321, 1589]);
+  });
+
+  it("get-activity-track errors on indoor/no-GPS/204/403 and distinguishes 404", async () => {
+    // No GPS coordinates (all 0,0)
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+\/details/, () =>
+        HttpResponse.json({
+          activityId: Number(ctx.activityId),
+          metricDescriptors: [
+            { metricsIndex: 0, key: "directLatitude" },
+            { metricsIndex: 1, key: "directLongitude" },
+          ],
+          activityDetailMetrics: [{ metrics: [0, 0] }],
+        }),
+      ),
+    );
+    const noGps = (await client.callTool({
+      name: "get-activity-track",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(noGps.isError).toBe(true);
+    expect(noGps.content[0]!.text).toContain("No GPS track");
+
+    // 204 No Content must also error, never return empty points
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const empty204 = (await client.callTool({
+      name: "get-activity-track",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(empty204.isError).toBe(true);
+    expect(empty204.content[0]!.text).toContain("No GPS track");
+
+    // 403 (treadmill chart data)
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 403 }),
+      ),
+    );
+    const forbidden = (await client.callTool({
+      name: "get-activity-track",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(forbidden.isError).toBe(true);
+    expect(forbidden.content[0]!.text).toContain("403");
+    expect(forbidden.content[0]!.text).toContain("Indoor/treadmill");
+
+    // 404 must not be relabeled as indoor
+    mock.use(
+      http.get(
+        /\/activity-service\/activity\/\d+\/details/,
+        () => new HttpResponse(null, { status: 404 }),
+      ),
+    );
+    const notFound = (await client.callTool({
+      name: "get-activity-track",
+      arguments: { activityId: ctx.activityId },
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(notFound.isError).toBe(true);
+    expect(notFound.content[0]!.text).toContain("404");
+    expect(notFound.content[0]!.text).toContain("does not by itself mean");
+  });
+
+  it("get-activity-track degrades when summary details fail (403/429/500)", async () => {
+    mock.use(
+      http.get(/\/activity-service\/activity\/\d+\/details/, () =>
+        HttpResponse.json({
+          activityId: Number(ctx.activityId),
+          metricDescriptors: [
+            { metricsIndex: 0, key: "directLatitude" },
+            { metricsIndex: 1, key: "directLongitude" },
+            { metricsIndex: 2, key: "sumDistance" },
+            { metricsIndex: 3, key: "sumElapsedDuration" },
+          ],
+          activityDetailMetrics: [
+            { metrics: [60.186512, 24.977123, 0, 0] },
+            { metrics: [60.187204, 24.978451, 250.4, 75.2] },
+          ],
+        }),
+      ),
+      http.get(/\/activity-service\/activity\/\d+$/, () => new HttpResponse(null, { status: 429 })),
+    );
+    const data = await callJson("get-activity-track", { activityId: ctx.activityId });
+    expect(data.pointCount).toBe(2);
+    expect(data.distanceMeters).toBe(250);
+    expect(data.durationSeconds).toBe(75);
+    expect(data.summaryUnavailableReason).toContain("429");
+    expect(data).not.toHaveProperty("activityName");
+  });
+
+  it("get-activity-track rejects maxPoints outside [10, 1000]", async () => {
+    for (const maxPoints of [9, 1001, 50.5]) {
+      const result = (await client.callTool({
+        name: "get-activity-track",
+        arguments: { activityId: ctx.activityId, maxPoints },
+      })) as { isError?: boolean };
+      expect(result.isError, `maxPoints=${maxPoints}`).toBe(true);
+    }
   });
 });

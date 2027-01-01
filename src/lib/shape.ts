@@ -405,6 +405,223 @@ export function shapeChartData(raw: unknown): unknown {
   };
 }
 
+function round6(n: number): number {
+  return Math.round(n * 1e6) / 1e6 || 0;
+}
+
+export type TrackPoint = [lat: number, lon: number, distanceMeters: number, elapsedSeconds: number];
+
+export interface ActivityTrackResult {
+  activityId: string | number;
+  activityName?: string;
+  startTimeLocal?: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  pointCount: number;
+  sourcePointCount: number;
+  summaryUnavailableReason?: string;
+  points: TrackPoint[];
+}
+
+const NO_GPS_TRACK_ERROR =
+  "No GPS track available for this activity. Indoor/treadmill activities have no GPS track; treat as missing, not zero.";
+
+/**
+ * Downsampled GPS track from `/activity-service/activity/{id}/details`,
+ * paired with optional activity summary metadata from `/activity/{id}`.
+ * Preserves 6-decimal WGS84 coordinates (~0.1 m); callers must NOT pass
+ * the result through `prune()`, which rounds floats to 3 decimals (~111 m).
+ */
+export function shapeActivityTrack(
+  raw: unknown,
+  opts: {
+    activityId: string | number;
+    maxPoints: number;
+    details?: unknown;
+    summaryUnavailableReason?: string;
+  },
+): ActivityTrackResult {
+  if (
+    !isRec(raw) ||
+    !Array.isArray(raw.metricDescriptors) ||
+    !Array.isArray(raw.activityDetailMetrics)
+  ) {
+    throw new Error(NO_GPS_TRACK_ERROR);
+  }
+  const idxOf = new Map<string, number>();
+  for (const d of raw.metricDescriptors) {
+    if (
+      isRec(d) &&
+      typeof d.key === "string" &&
+      typeof d.metricsIndex === "number" &&
+      Number.isInteger(d.metricsIndex) &&
+      d.metricsIndex >= 0
+    ) {
+      idxOf.set(d.key, d.metricsIndex);
+    }
+  }
+  const latIdx = idxOf.get("directLatitude");
+  const lonIdx = idxOf.get("directLongitude");
+  if (latIdx === undefined || lonIdx === undefined) {
+    throw new Error(NO_GPS_TRACK_ERROR);
+  }
+  const distIdx = idxOf.get("sumDistance");
+  const elapsedIdx = idxOf.get("sumElapsedDuration");
+  const durationIdx = idxOf.get("sumDuration");
+  const tsIdx = idxOf.get("directTimestamp");
+  const speedIdx = idxOf.get("directSpeed");
+
+  const metricRows = raw.activityDetailMetrics
+    .map((r) => (isRec(r) && Array.isArray(r.metrics) ? r.metrics : null))
+    .filter((r): r is unknown[] => r !== null);
+
+  // Anchor wall-clock timestamps before dropping pre-GPS-lock rows so
+  // elapsedSeconds stays relative to activity start, not first GPS fix.
+  let firstTimestamp: number | null = null;
+  if (tsIdx !== undefined) {
+    for (const m of metricRows) {
+      const ts = num(m[tsIdx]);
+      if (ts !== null && (firstTimestamp === null || ts < firstTimestamp)) firstTimestamp = ts;
+    }
+  }
+
+  interface ParsedTrackRow {
+    order: number;
+    t: number | null;
+    dist: number | null;
+    speed: number | null;
+    lat: number | null;
+    lon: number | null;
+    cumDist: number;
+  }
+
+  const parsed: ParsedTrackRow[] = metricRows.map((m, order) => {
+    const elapsed = elapsedIdx !== undefined ? num(m[elapsedIdx]) : null;
+    const ts = tsIdx !== undefined ? num(m[tsIdx]) : null;
+    const dur = durationIdx !== undefined ? num(m[durationIdx]) : null;
+    const t =
+      elapsed !== null && elapsed >= 0
+        ? elapsed
+        : firstTimestamp !== null && ts !== null
+          ? Math.max(0, (ts - firstTimestamp) / 1000)
+          : dur !== null && dur >= 0
+            ? dur
+            : null;
+    return {
+      order,
+      t,
+      dist: distIdx !== undefined ? num(m[distIdx]) : null,
+      speed: speedIdx !== undefined ? num(m[speedIdx]) : null,
+      lat: num(m[latIdx]),
+      lon: num(m[lonIdx]),
+      cumDist: 0,
+    };
+  });
+
+  const hasTime = parsed.some((r) => r.t !== null);
+  if (hasTime) {
+    parsed.sort((a, b) => {
+      if (a.t === null && b.t === null) return a.order - b.order;
+      if (a.t === null) return 1;
+      if (b.t === null) return -1;
+      return a.t - b.t || a.order - b.order;
+    });
+  }
+
+  // Forward-fill monotonic cumulative distance across all samples before
+  // filtering out rows without GPS lock.
+  let lastDist = 0;
+  let prevT: number | null = null;
+  for (const r of parsed) {
+    if (r.dist !== null && r.dist >= 0) {
+      lastDist = Math.max(lastDist, r.dist);
+    } else if (r.speed !== null && r.speed >= 0 && prevT !== null && r.t !== null && r.t > prevT) {
+      lastDist += r.speed * (r.t - prevT);
+    }
+    r.cumDist = lastDist;
+    if (r.t !== null) prevT = r.t;
+  }
+
+  // Keep valid WGS84 fixes; drop (0, 0) (Null Island / no-lock sentinel)
+  // while keeping valid Prime Meridian (lon === 0) or Equator (lat === 0) fixes.
+  // Also drop duplicate timestamps (e.g. auto-lap marks).
+  const valid: ParsedTrackRow[] = [];
+  for (const r of parsed) {
+    if (
+      r.lat === null ||
+      r.lon === null ||
+      r.lat < -90 ||
+      r.lat > 90 ||
+      r.lon < -180 ||
+      r.lon > 180 ||
+      (r.lat === 0 && r.lon === 0)
+    ) {
+      continue;
+    }
+    if (hasTime && r.t !== null && valid.length > 0 && valid.at(-1)!.t === r.t) continue;
+    valid.push(r);
+  }
+
+  if (valid.length === 0) {
+    throw new Error(NO_GPS_TRACK_ERROR);
+  }
+
+  const sourcePointCount = valid.length;
+  const maxPoints = Math.max(1, Math.floor(opts.maxPoints));
+  const selected =
+    sourcePointCount <= maxPoints
+      ? valid
+      : maxPoints === 1
+        ? [valid[0]!]
+        : Array.from(
+            { length: maxPoints },
+            (_, i) => valid[Math.round((i * (sourcePointCount - 1)) / (maxPoints - 1))]!,
+          );
+
+  const points: TrackPoint[] = selected.map((p) => [
+    round6(p.lat!),
+    round6(p.lon!),
+    Math.round(p.cumDist) || 0,
+    Math.round(p.t ?? 0) || 0,
+  ]);
+
+  const details = isRec(opts.details) ? opts.details : null;
+  const summary = details && isRec(details.summaryDTO) ? details.summaryDTO : null;
+  const activityId = num(raw.activityId) ?? num(details?.activityId) ?? opts.activityId;
+  const activityName =
+    typeof details?.activityName === "string" && details.activityName
+      ? details.activityName
+      : undefined;
+  const startTimeLocal =
+    typeof summary?.startTimeLocal === "string" && summary.startTimeLocal
+      ? summary.startTimeLocal
+      : undefined;
+  const summaryDistance = num(summary?.distance);
+  const summaryDuration = num(summary?.duration);
+  const distanceMeters =
+    summaryDistance !== null && summaryDistance >= 0
+      ? Math.round(summaryDistance) || 0
+      : Math.round(valid.at(-1)!.cumDist) || 0;
+  const durationSeconds =
+    summaryDuration !== null && summaryDuration >= 0
+      ? Math.round(summaryDuration) || 0
+      : Math.round(valid.at(-1)!.t ?? 0) || 0;
+
+  return {
+    activityId,
+    ...(activityName !== undefined ? { activityName } : {}),
+    ...(startTimeLocal !== undefined ? { startTimeLocal } : {}),
+    distanceMeters,
+    durationSeconds,
+    pointCount: points.length,
+    sourcePointCount,
+    ...(opts.summaryUnavailableReason
+      ? { summaryUnavailableReason: opts.summaryUnavailableReason }
+      : {}),
+    points,
+  };
+}
+
 // ── Daily wellness series ─────────────────────────────────────────────────
 
 /**

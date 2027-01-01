@@ -114,6 +114,7 @@ export const unrecordedToolArgs: Record<string, Record<string, unknown>> = {
   },
   "list-courses": {},
   "delete-course": { courseId: 12345 },
+  "get-activity-track": { activityId: 9999990001 },
   "garmin-get-run-map": { activityId: 1 },
   "garmin-get-replay-asset": { file: "manifest.json" },
 };

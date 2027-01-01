@@ -8,12 +8,13 @@ import {
   type GarminClient,
 } from "garmin-connect";
 import { SignInRequiredError, type ServerDeps } from "../deps.js";
-import { secondaryFailure, signedIn } from "./data.js";
+import { needsSignIn, secondaryFailure, signedIn } from "./data.js";
 import { today } from "../today.js";
 import { collectGearStats } from "../lib/gear-stats.js";
 import {
   prune,
   shapeActivities,
+  shapeActivityTrack,
   shapeActivityTypes,
   shapeActivityWeather,
   shapeCalendar,
@@ -161,6 +162,8 @@ const MAX_ACTIVE_PLANS = 3;
 const MAX_PLAN_DAYS = 28;
 /** Most gear items one get-gear call fetches lifetime stats for. */
 const MAX_GEAR_STATS = 20;
+/** Upstream sample target for get-activity-track before local downsampling (at least 2x maxPoints). */
+const MAX_TRACK_FETCH_POINTS = 2000;
 
 const activityId = z.union([z.string(), z.number()]).describe("Garmin activity ID");
 
@@ -432,6 +435,50 @@ export function registerInsightTools(server: McpServer, deps: ServerDeps) {
           c.getActivityChartDetails(a.activityId, a.maxPoints ?? 200),
         ),
       ),
+  );
+  tool(
+    "get-activity-track",
+    "Get Activity Track",
+    "GPS track of an activity as downsampled [lat, lon, distanceMeters, elapsedSeconds] points (default 400, max 1000), for map rendering or comparing against a planned course. Indoor activities have no track and return an error. Costs one extra Garmin request (activity details, for activityName, startTimeLocal and summary distance/duration); if that secondary fetch fails (403, rate limit), the track still answers from chart data alone with summaryUnavailableReason naming the status. durationSeconds is the activity's timer duration when summary details are available, while point elapsedSeconds is wall-clock seconds since activity start (pauses included).",
+    {
+      activityId,
+      maxPoints: z
+        .number()
+        .int()
+        .min(10)
+        .max(1000)
+        .optional()
+        .describe("Max points to return (default 400, max 1000)"),
+    },
+    async (c, a) => {
+      const [chartResult, detailsResult] = await Promise.allSettled([
+        activityDetail("Activity GPS track", () =>
+          c.getActivityChartDetails(a.activityId, MAX_TRACK_FETCH_POINTS),
+        ),
+        c.getActivityDetails(a.activityId),
+      ]);
+      if (chartResult.status === "rejected") {
+        // Surface a refused/expired sign-in from either request over an API error
+        if (detailsResult.status === "rejected" && needsSignIn(detailsResult.reason)) {
+          throw detailsResult.reason;
+        }
+        throw chartResult.reason;
+      }
+      let summaryUnavailableReason: string | undefined;
+      if (detailsResult.status === "rejected") {
+        const failure = secondaryFailure(detailsResult.reason);
+        if (failure === null) throw detailsResult.reason;
+        summaryUnavailableReason = `Activity details unavailable (${failure}), so activityName and startTimeLocal are omitted and distanceMeters/durationSeconds are derived from the GPS track.`;
+      }
+      return shapeActivityTrack(chartResult.value, {
+        activityId: a.activityId,
+        maxPoints: a.maxPoints ?? 400,
+        details: detailsResult.status === "fulfilled" ? detailsResult.value : undefined,
+        summaryUnavailableReason,
+      });
+    },
+    // 6-decimal GPS coordinates must not pass through prune(), which rounds floats to 3 decimals (~111 m)
+    { keepNulls: true },
   );
   tool(
     "get-activity-gear",

@@ -240,6 +240,10 @@
       "description": "Time series (HR, pace, cadence, elevation...) of an activity as columns + rows (metrics, units, samples), downsampled, where an error for indoor/treadmill activities means missing data, not zero"
     },
     {
+      "name": "get-activity-track",
+      "description": "GPS track of an activity as downsampled [lat, lon, distanceMeters, elapsedSeconds] points (default 400, max 1000), for map rendering or comparing against a planned course"
+    },
+    {
       "name": "get-activity-gear",
       "description": "Gear (e.g. shoes) used for an activity"
     },

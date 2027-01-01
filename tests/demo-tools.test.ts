@@ -120,6 +120,28 @@ describe("demo mode: tools with a view", () => {
     expect(data.hrZones).toHaveLength(5);
   });
 
+  it("get-activity-track returns a downsampled 6-decimal GPS track", async () => {
+    const { data } = await call("get-activity-track", {
+      activityId: latestRun.plan.id,
+      maxPoints: 120,
+    });
+    expect(data.activityId).toBe(latestRun.plan.id);
+    expect(data.activityName).toBe(latestRun.plan.name);
+    expect(data.startTimeLocal).toBeTruthy();
+    expect(Math.abs(data.distanceMeters - latestRun.summary.distance)).toBeLessThanOrEqual(1);
+    expect(Math.abs(data.durationSeconds - latestRun.summary.duration)).toBeLessThanOrEqual(1);
+    expect(data.pointCount).toBeLessThanOrEqual(120);
+    expect(data.pointCount).toBe(data.points.length);
+    expect(data.sourcePointCount).toBeGreaterThanOrEqual(data.pointCount);
+    // Non-zero 6-decimal coordinates
+    expect(data.points.some(([lat, lon]: number[]) => lat !== 0 && lon !== 0)).toBe(true);
+    expect(
+      data.points.some(
+        ([lat, lon]: number[]) => Math.round(lat * 1000) / 1000 !== lat || Math.round(lon * 1000) / 1000 !== lon,
+      ),
+    ).toBe(true);
+  });
+
   it("get-daily-briefing has every metric (no gaps on screen)", async () => {
     const { data } = await call("get-daily-briefing");
     expect(data.failed).toEqual([]);

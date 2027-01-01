@@ -62,6 +62,8 @@ export class FakeGarmin {
     if (this.outage) return new Response("", { status: this.outage });
     const course = await this.course(request, url);
     if (course) return course;
+    const track = this.syntheticTrack(request, url);
+    if (track) return track;
     return fixtureAnswer(request.method, request.url);
   }
 
@@ -124,6 +126,48 @@ export class FakeGarmin {
     }
     if (/^\/course-service\/course\/\d+$/.test(url.pathname) && request.method === "DELETE") {
       return new Response(null, { status: 204 });
+    }
+    return null;
+  }
+
+  /**
+   * Synthetic GPS activity for get-activity-track parity: recorded chart
+   * fixtures scrub all coordinates to (0, 0), so a dedicated synthetic ID
+   * exercises a real 6-decimal track on both stdio and Worker without
+   * interfering with the recorded activity ID.
+   */
+  private syntheticTrack(request: Request, url: URL): Response | null {
+    if (request.method !== "GET") return null;
+    if (url.pathname === "/activity-service/activity/9999990001") {
+      return Response.json({
+        activityId: 9999990001,
+        activityName: "Synthetic Loop",
+        summaryDTO: {
+          startTimeLocal: "2026-10-03T08:00:00.0",
+          distance: 1000.4,
+          duration: 300.2,
+        },
+      });
+    }
+    if (url.pathname === "/activity-service/activity/9999990001/details") {
+      return Response.json({
+        activityId: 9999990001,
+        metricDescriptors: [
+          { metricsIndex: 0, key: "directLatitude", unit: { key: "dd" } },
+          { metricsIndex: 1, key: "directLongitude", unit: { key: "dd" } },
+          { metricsIndex: 2, key: "sumDistance", unit: { key: "meter" } },
+          { metricsIndex: 3, key: "sumElapsedDuration", unit: { key: "second" } },
+        ],
+        activityDetailMetrics: Array.from({ length: 20 }, (_, i) => ({
+          metrics: [
+            60.186512 + i * 0.000123,
+            24.977123 + i * 0.000234,
+            (i / 19) * 1000.4,
+            (i / 19) * 300.2,
+          ],
+        })),
+        geoPolylineDTO: null,
+      });
     }
     return null;
   }

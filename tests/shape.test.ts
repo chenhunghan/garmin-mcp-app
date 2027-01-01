@@ -9,6 +9,7 @@ import {
   shapeActivities,
   shapeActivityDetails,
   shapeActivityHrZones,
+  shapeActivityTrack,
   shapeActivityWeather,
   shapeCalendar,
   shapeChartData,
@@ -2153,5 +2154,141 @@ describe("review round 4 fixes", () => {
         statusCode: 500,
       },
     ]);
+  });
+});
+
+describe("shapeActivityTrack", () => {
+  const descriptors = [
+    { metricsIndex: 0, key: "directLatitude", unit: { key: "dd" } },
+    { metricsIndex: 1, key: "directLongitude", unit: { key: "dd" } },
+    { metricsIndex: 2, key: "sumDistance", unit: { key: "meter" } },
+    { metricsIndex: 3, key: "sumElapsedDuration", unit: { key: "second" } },
+    { metricsIndex: 4, key: "directTimestamp", unit: { key: "gmt" } },
+  ];
+
+  it("extracts compact 6-decimal tuples with summary metadata and even-index downsampling", () => {
+    const raw = {
+      activityId: 25578374863,
+      metricDescriptors: descriptors,
+      activityDetailMetrics: Array.from({ length: 100 }, (_, i) => ({
+        metrics: [
+          60.1865124 + i * 0.0001,
+          24.9771234 + i * 0.0002,
+          i * 69.08,
+          i * 34.27,
+          1700000000000 + i * 34270,
+        ],
+      })),
+    };
+    const track = shapeActivityTrack(raw, {
+      activityId: 25578374863,
+      maxPoints: 10,
+      details: {
+        activityName: "Helsinki Running",
+        summaryDTO: {
+          startTimeLocal: "2027-01-01T17:12:16.0",
+          distance: 6839.4,
+          duration: 3392.6,
+        },
+      },
+    });
+    expect(track.activityId).toBe(25578374863);
+    expect(track.activityName).toBe("Helsinki Running");
+    expect(track.startTimeLocal).toBe("2027-01-01T17:12:16.0");
+    expect(track.distanceMeters).toBe(6839);
+    expect(track.durationSeconds).toBe(3393);
+    expect(track.pointCount).toBe(10);
+    expect(track.sourcePointCount).toBe(100);
+    expect(track.points).toHaveLength(10);
+    // Preserves 6-decimal precision and exact first/last points
+    expect(track.points[0]).toEqual([60.186512, 24.977123, 0, 0]);
+    expect(track.points.at(-1)).toEqual([60.196412, 24.996923, 6839, 3393]);
+  });
+
+  it("drops null/(0,0) fixes, keeps Prime Meridian and Equator fixes, sorts and dedups timestamps", () => {
+    const t0 = 1700000000000;
+    const raw = {
+      activityId: 42,
+      metricDescriptors: [
+        { metricsIndex: 0, key: "directLatitude" },
+        { metricsIndex: 1, key: "directLongitude" },
+        { metricsIndex: 2, key: "sumDistance" },
+        { metricsIndex: 3, key: "directTimestamp" },
+      ],
+      activityDetailMetrics: [
+        // Pre-GPS-lock at t=0 (sets firstTimestamp, then dropped)
+        { metrics: [0, 0, 0, t0] },
+        { metrics: [null, null, 20, t0 + 10_000] },
+        // Out of order + duplicate timestamp (auto-lap)
+        { metrics: [0, -78.467838, 120.4, t0 + 40_000] }, // Equator (lat === 0)
+        { metrics: [51.477928, 0, 60.2, t0 + 25_000] }, // Prime Meridian (lon === 0)
+        { metrics: [51.477928, 0, 60.2, t0 + 25_000] }, // duplicate timestamp
+        { metrics: [51.478511, 0.001234, null, t0 + 55_000] }, // missing distance -> forward-filled
+        { metrics: [95, 10, 150, t0 + 60_000] }, // out-of-range lat -> dropped
+      ],
+    };
+    const track = shapeActivityTrack(raw, { activityId: 42, maxPoints: 400 });
+    expect(track.pointCount).toBe(3);
+    expect(track.sourcePointCount).toBe(3);
+    expect(track.points).toEqual([
+      [51.477928, 0, 60, 25],
+      [0, -78.467838, 120, 40],
+      [51.478511, 0.001234, 120, 55],
+    ]);
+    // Falls back to track end when details are absent
+    expect(track.distanceMeters).toBe(120);
+    expect(track.durationSeconds).toBe(55);
+    expect(track).not.toHaveProperty("activityName");
+    expect(track).not.toHaveProperty("startTimeLocal");
+  });
+
+  it("throws when there are no valid GPS coordinates (indoor/treadmill/204)", () => {
+    expect(() => shapeActivityTrack(undefined, { activityId: 1, maxPoints: 400 })).toThrow(
+      /No GPS track/,
+    );
+    expect(() =>
+      shapeActivityTrack(
+        {
+          activityId: 1,
+          metricDescriptors: [{ metricsIndex: 0, key: "directHeartRate" }],
+          activityDetailMetrics: [{ metrics: [140] }],
+        },
+        { activityId: 1, maxPoints: 400 },
+      ),
+    ).toThrow(/No GPS track/);
+    expect(() =>
+      shapeActivityTrack(
+        {
+          activityId: 1,
+          metricDescriptors: descriptors,
+          activityDetailMetrics: [
+            { metrics: [0, 0, 0, 0, 1700000000000] },
+            { metrics: [null, null, 100, 30, 1700000030000] },
+          ],
+        },
+        { activityId: 1, maxPoints: 400 },
+      ),
+    ).toThrow(/No GPS track/);
+  });
+
+  it("preserves summaryUnavailableReason when summary details degraded", () => {
+    const track = shapeActivityTrack(
+      {
+        activityId: 7,
+        metricDescriptors: descriptors,
+        activityDetailMetrics: [
+          { metrics: [60.186512, 24.977123, 0, 0, 1700000000000] },
+          { metrics: [60.187204, 24.978451, 112.4, 41.2, 1700000041200] },
+        ],
+      },
+      {
+        activityId: 7,
+        maxPoints: 400,
+        summaryUnavailableReason: "Activity details unavailable (Garmin returned 500)",
+      },
+    );
+    expect(track.summaryUnavailableReason).toContain("500");
+    expect(track.distanceMeters).toBe(112);
+    expect(track.durationSeconds).toBe(41);
   });
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.3...garmin-mcp-app-v0.20.0) (2027-01-01)
+
+
+### Features
+
+* add get-activity-track tool for downsampled GPS tracks ([#123](https://github.com/chenhunghan/garmin-mcp-app/issues/123)) ([e960c5f](https://github.com/chenhunghan/garmin-mcp-app/commit/e960c5f8c3492283a65fdb2ef49445471f09cb47))
+* **skills:** add course-routes workflow skill ([#121](https://github.com/chenhunghan/garmin-mcp-app/issues/121)) ([bf17f38](https://github.com/chenhunghan/garmin-mcp-app/commit/bf17f38a114fde73ef40c9dc98d4a9150681895d))
+
 ## [0.19.3](https://github.com/chenhunghan/garmin-mcp-app/compare/garmin-mcp-app-v0.19.2...garmin-mcp-app-v0.19.3) (2026-12-31)
 
 
